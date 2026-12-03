@@ -98,3 +98,11 @@ body.vc-has-comments .vc-comments { display: block; }
 /* A comment carried over from the earlier version of the screen */
 .vc-comment:has(.vc-from) { flex-wrap: wrap; border-left-color: #8e8e93; }
 .vc-from { order: -1; flex: 0 0 100%; font-size: 10px; color: #6e6e73; }
+
+/* Mix and match: "Use this header" on each [data-part] of an option. */
+[data-vc-mixable] { position: relative; }
+.vc-part-use { position: absolute; top: 4px; right: 4px; z-index: 5; font: 600 11px/1.2 system-ui, sans-serif; padding: 3px 8px; border-radius: 10px; border: 1px solid #0a84ff; background: #fff; color: #0a84ff; cursor: pointer; opacity: 0; transition: opacity .12s; }
+[data-vc-mixable]:hover > .vc-part-use, .vc-part-use:focus-visible, .vc-part-use[aria-pressed="true"] { opacity: 1; }
+.vc-part-use[aria-pressed="true"] { background: #0a84ff; color: #fff; }
+[data-vc-mixed] { outline: 2px dashed #0a84ff; outline-offset: 3px; }
+@media (hover: none) { .vc-part-use { opacity: 1; } }

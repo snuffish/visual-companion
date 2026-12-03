@@ -16,3 +16,4 @@ token_file="${HOME}/.claude/settings.api-key.json"
 if [[ ! -f "$token_file" ]]; then
   echo "Next: run \`claude setup-token\` and save the token as env.CLAUDE_CODE_OAUTH_TOKEN in $token_file (chmod 600)."
 fi
+echo "Check the setup any time with: vc doctor"

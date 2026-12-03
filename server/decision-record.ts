@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Contract, ContractStore } from "./contract.js";
-import { readResultsLog, type PickLine } from "./decisions.js";
+import { mixText, readResultsLog, type PickLine } from "./decisions.js";
 import type { SessionFiles } from "./session-files.js";
 
 /** Where records go, relative to the repository root. */
@@ -48,9 +48,11 @@ export function renderDecisionRecord(r: RecordInput): string {
   out.push(`- **Build approved at:** ${r.approved?.head ? `\`${r.approved.head.slice(0, 12)}\`` : "not recorded"}`);
   if (r.session) out.push(`- **Claude Code session:** \`${r.session}\``);
   out.push("", "## Decision", "");
-  if (pick && (pick.choices?.length || pick.recommended?.length)) {
+  if (pick && (pick.choices?.length || pick.recommended?.length || pick.mix)) {
     const choices = pick.choices ?? [];
     out.push(`- **Picked:** ${choices.length ? choices.map((v) => named(v, pick.labels)).join(", ") : "no option"}`);
+    const mix = mixText(pick);
+    if (mix) out.push(`- **Mixed in:** ${mix}`);
     if (pick.recommended?.length) {
       const verdict = pick.followedRecommendation === true ? "followed" : pick.followedRecommendation === false ? "overridden" : "no option picked";
       out.push(`- **Recommended:** ${pick.recommended.map((v) => named(v, pick.labels)).join(", ")} (${verdict})`);

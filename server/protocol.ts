@@ -6,8 +6,10 @@ export type ScreenResult = {
   ranks: Record<string, string[]>;
   sliders: Record<string, number>;
   /** `carried`: the comment came over from the earlier version and the user kept it. */
-  comments: { selector: string; note: string; carried?: boolean }[];
+  comments: { selector: string; note: string; carried?: boolean; choice?: string; part?: string }[];
   message: string;
+  /** Mix and match: `data-part` name → the choice whose version of that part the user took. */
+  mix?: Record<string, string>;
   /** Picked and recommended choice values → the option's title, as the screen showed it. */
   labels?: Record<string, string>;
   /** Choice values the screen marked `.recommended`. */
@@ -43,7 +45,7 @@ export type ScreenCard = {
 };
 
 /** The parts of a sent result that carry over to a new version of the screen. */
-export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments">;
+export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | "mix">;
 
 export type AuthState = "starting" | "subscription" | "failed";
 

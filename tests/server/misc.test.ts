@@ -40,6 +40,7 @@ describe("server/args.ts vc", () => {
       open: false,
       port: 4242,
       help: false,
+      doctor: false,
       permissionMode: null,
     });
     expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
@@ -49,6 +50,11 @@ describe("server/args.ts vc", () => {
     expect(parseArgs(["--permission-mode=plan"]).permissionMode).toBe("plan");
     expect(() => parseArgs(["--permission-mode", "bypassPermissions"])).toThrow(/must be one of/);
     expect(() => parseArgs(["--permission-mode", "dontAsk"])).toThrow(UsageError);
+  });
+  it("doctor is a subcommand with no arguments", () => {
+    expect(parseArgs(["doctor"]).doctor).toBe(true);
+    expect(() => parseArgs(["doctor", "--port", "1"])).toThrow(/no arguments/);
+    expect(() => parseArgs(["--no-open", "doctor"])).toThrow(/Unknown argument/);
   });
   it("--continue takes --force; neither goes with --fork, and --force needs --continue", () => {
     expect(parseArgs(["--continue"])).toMatchObject({ continue: true, force: false, fork: null });

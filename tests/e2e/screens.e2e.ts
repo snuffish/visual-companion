@@ -1,0 +1,124 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import type { Contract } from "../../server/contract.js";
+import type { ScreenOutcome } from "../../server/show-screen.js";
+import { tempDir } from "../server/helpers.js";
+import { canRun, closeBrowser, frame, openApp, type App } from "./harness.js";
+
+const OPTIONS = (v = "") => `
+<div class="options">
+  <div class="option" data-choice="a"><div class="letter">A</div><div class="content"><h3>Plain${v}</h3>
+    <div data-part="header" id="ha" style="background:#555;color:#fff;padding:10px">Plain header</div></div></div>
+  <div class="option" data-choice="b"><div class="letter">B</div><div class="content"><h3>Split${v} <span class="recommended">Recommended</span></h3>
+    <div data-part="header" id="hb" style="background:#2b6cb0;color:#fff;padding:10px">Split header</div></div></div>
+</div>
+<div class="section"><input type="range" name="height" min="40" max="100" value="60" data-unit="px"></div>
+<div class="section"><textarea name="notes"></textarea></div>`;
+
+let app: App | null = null;
+afterEach(async () => {
+  await app?.close();
+  app = null;
+});
+afterAll(closeBrowser);
+
+const sent = async (p: Promise<ScreenOutcome>) => {
+  const o = await p;
+  if (o.status !== "sent") throw new Error(`screen ${o.status}`);
+  return o.result;
+};
+
+describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => {
+  it("pick, slider, field and comment survive a reload, then Send returns them", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const outcome = hub.screens.show("headers.html", OPTIONS());
+    const f = frame(page);
+    await f.locator('[data-choice="b"] h3').click();
+    await f.locator('input[name="height"]').fill("80");
+    await f.locator('textarea[name="notes"]').fill("keep it calm");
+    await page.getByRole("button", { name: /Comment/ }).click();
+    await f.locator("#ha").click();
+    await f.locator(".vc-comment textarea").fill("too dark");
+    await page.waitForTimeout(300);
+
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect.poll(() => frame(page).locator(".selected[data-choice]").getAttribute("data-choice")).toBe("b");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    const r = await sent(outcome);
+    expect(r).toMatchObject({
+      choices: ["b"],
+      sliders: { height: 80 },
+      fields: { notes: "keep it calm" },
+      comments: [{ selector: "#ha", note: "too dark", choice: "a", part: "header" }],
+      recommended: ["b"],
+    });
+  });
+
+  it("mix and match: keep B, take A's header", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const outcome = hub.screens.show("mix.html", OPTIONS());
+    const f = frame(page);
+    await f.locator('[data-choice="b"] h3').click();
+    await f.locator("#ha").hover();
+    await f.locator("#ha .vc-part-use").click();
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("header from Plain");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(outcome)).toMatchObject({ choices: ["b"], mix: { header: "a" }, labels: { a: "Plain", b: "Split" } });
+  });
+
+  it("a new version starts from the earlier answer; compare and pixel diff work", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const v1 = hub.screens.show("headers.html", OPTIONS());
+    await frame(page).locator('[data-choice="a"] h3').click();
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    await sent(v1);
+
+    const v2 = hub.screens.show("headers-v2.html", OPTIONS(" v2"));
+    await expect.poll(() => frame(page).locator(".selected[data-choice]").getAttribute("data-choice")).toBe("a");
+    await expect(page.getByText("↳ from headers.html").isVisible()).resolves.toBe(true);
+
+    await page.getByRole("button", { name: "⇆ Compare" }).click();
+    for (const mode of ["Onion skin", "Swipe", "Side by side"]) await page.getByRole("button", { name: mode }).click();
+    await expect.poll(() => page.locator("iframe.compare-before, iframe.compare-after").count()).toBe(2);
+    await page.getByRole("button", { name: "Diff" }).click();
+    await expect.poll(() => page.locator(".diff-summary").innerText(), { timeout: 30_000 }).toMatch(/% match\s+at \d+px/);
+    await expect(page.locator("img.diff-image").getAttribute("src")).resolves.toMatch(/^data:image\/png;base64,/);
+    await page.getByRole("button", { name: "Back to the current screen" }).click();
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(v2)).toMatchObject({ choices: ["a"] });
+  });
+
+  it("an approval card answered in the page reaches the tool call", async () => {
+    app = await openApp();
+    const decision = app.hub.cards.canUseTool("Bash", { command: "npm test" }, { signal: new AbortController().signal, toolUseID: "t1" } as never);
+    await app.page.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(decision).resolves.toMatchObject({ behavior: "allow" });
+  });
+
+  it("Save to repo asks for the folder once, writes the record and marks the chip", async () => {
+    const repo = tempDir("vc-e2e-repo-");
+    app = await openApp({ repoRoot: async () => repo });
+    const { hub, page } = app;
+    const contract: Contract = {
+      screen: "headers.html",
+      version: 1,
+      state: "approved",
+      reminded: false,
+      file: "contract-headers-1.html",
+      rows: [{ id: "r0", region: "Header", label: "Save", look: "dark, filled", content: "Save", lines: 1, replaces: "", agreed: true, note: "" }],
+      updatedAt: Date.now(),
+    };
+    hub.contracts.save(contract);
+    await page.getByRole("button", { name: "Save to repo" }).click();
+    await page.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect.poll(() => (existsSync(join(repo, "docs", "decisions")) ? readdirSync(join(repo, "docs", "decisions")) : [])).toEqual(["0001-headers.md"]);
+    expect(readFileSync(join(repo, "docs", "decisions", "0001-headers.md"), "utf8")).toContain("# 0001. headers");
+    await expect.poll(() => page.locator(".contract-chip").innerText()).toContain("Saved");
+    await expect(page.getByRole("button", { name: "Save to repo" }).count()).resolves.toBe(0);
+  });
+});

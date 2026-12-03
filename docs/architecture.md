@@ -31,6 +31,7 @@ flowchart LR
 | Screens | `server/show-screen.ts`, `server/session-files.ts` | The in-process `show_screen` MCP tool. One screen at a time; a new one supersedes the old. |
 | Compare | `server/compare.ts`, `server/browser.ts` | The `compare_screen` tool: screenshots the agreed mockup (from its cap URL, built server-side from the screen name) and the running page in a lazily started headless Chromium (`playwright-core`), clips both to one size, diffs them with `pixelmatch` (overall and 3×3), probes contract rows with a selector, and shows a generated `compare-<stem>-<n>.html` screen. Only Approve on that screen moves the contract to approved and logs a `compare-approved` line with the HEAD commit. |
 | Build contract | `server/contract.ts` | The `submit_contract` tool: rows checked with zod (at most 24, no state keys), shown as a generated `contract-<stem>-<n>.html` screen whose field names the server owns, merged by row index into server-held rows. `ContractStore` keeps the state (agreed, built, compared, approved) and the once-per-contract Stop-hook reminder. |
+| Doctor | `server/doctor.ts` | `vc doctor`: checks Node against the SDK's minimum, the build, the token file (`loadToken`), `claude --version`, Chrome (`resolveChrome` plus `--version`), a write to the artifact folder, a bind on 127.0.0.1 and the browser opener. No prompt is sent. Exits 1 when a check fails; Chrome and the opener only warn. |
 | Decision records | `server/decision-record.ts` | "Save to repo" on an approved contract (`save-decision` from the chip): asks once per repository with an approval card (allowed roots kept in `.visual-companion/decision-records.json`), renders `docs/decisions/NNNN-<mockup>.md` at the git top folder from the contract, the last pick and the `compare-approved` line, writes it with `wx` so no record is overwritten, and stores the path as the contract's `recorded`. Never commits. |
 | Session menu | `web/src/SessionMenu.tsx`, `Hub.changeSetting`, `Agent.control` | `set-model`, `set-mode` and `set-effort` over the socket. The hub checks them (a model from `supportedModels()`, a mode from `PERMISSION_MODES`, an effort the model's `supportedEffortLevels` lists), applies them with `setModel`, `setPermissionMode` and `applyFlagSettings({effortLevel})` (built server-side; Query has no effort setter) and broadcasts `session-settings` with the values in effect. main starts every later session with them. |
 | Agent | `server/agent.ts`, `server/agui.ts`, `server/env.ts` | Runs the SDK `query()` with the appended `prompt.md`, the token and the chosen permission mode. Each `send()` is a turn; its messages go through `translateSdkStream` and come out as AG-UI chunks. |
@@ -56,7 +57,7 @@ Approvals, questions, trust and screens do not go through AG-UI; they stay `card
 2. `ScreenBroker.show` saves the file and broadcasts a `screen` message to every tab.
 3. The app loads the screen in an iframe from the screen port. The server wraps the fragment with the frame CSS and the runtime script, under a per-response nonce.
 4. The runtime tracks picks and posts the state to the app. **Send to Claude** submits it over the WebSocket.
-5. `ScreenBroker.submit` checks the result against the size caps (titles in `labels` only for picked or recommended choices), writes `result.json` atomically (temp file, then rename; and appends a line to `results.jsonl` with `followedRecommendation` and the `head` commit read by `server/git.ts` when the screen was shown), rewrites `decisions.md` from `results.jsonl` (`server/decisions.ts`), and resolves the tool call with `{status: "sent", file, result}`. Lines with a `type` field in `results.jsonl` are other events (`SessionFiles.appendLog`) and are not picks.
+5. `ScreenBroker.submit` checks the result against the size caps (titles in `labels` only for choices the result names: picked, recommended, mixed in or commented on), writes `result.json` atomically (temp file, then rename; and appends a line to `results.jsonl` with `followedRecommendation` and the `head` commit read by `server/git.ts` when the screen was shown), rewrites `decisions.md` from `results.jsonl` (`server/decisions.ts`), and resolves the tool call with `{status: "sent", file, result}`. Lines with a `type` field in `results.jsonl` are other events (`SessionFiles.appendLog`) and are not picks.
 
 `SessionFiles` stamps the Claude Code `session` on every `results.jsonl` line, and `ContractStore.save` stamps it on each contract. When a run picks up a session (`vc --fork`, `vc --continue`, Resume, a fork from History), `main.ts`'s `restoreSession` does four things:
 - `Hub.continueFrom` writes a `{t: "continues", session, from}` line to `screens.jsonl` once the new session id is known (nothing for an in-place resume).
@@ -79,3 +80,14 @@ Each run also appends to `screens.jsonl` in its app-session folder: a `shown` li
 ## Tests
 
 `npm test` runs Vitest with `query()` mocked: no network and no token. Server tests cover the HTTP routes, auth, the hub, permissions and the agent wrapper; web tests cover the screen runtime and the frame isolation.
+
+`npm run test:e2e` (after `npm run build`) runs `tests/e2e/*.e2e.ts` against the real `AppServer`, `Hub` and built web app in headless Chrome, with a stand-in agent and no Claude session. The tests cover:
+- the screen loop through a reload and Send;
+- mix and match;
+- a new version starting from the earlier answer, with the compare modes and a real pixel diff;
+- an approval card answered in the page;
+- Save to repo with its folder card.
+
+Locally the suite is skipped when no Chrome (`VC_CHROME`, `CHROME` or the usual paths) or no build is found. In CI either one missing is an error.
+
+CI (`.github/workflows/ci.yml`) runs typecheck, `npm test`, the build and the end-to-end suite on every pull request and on pushes to `main`.

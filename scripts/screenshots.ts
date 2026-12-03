@@ -58,6 +58,19 @@ const HEADERS_V2 = `
 <div class="section"><div class="label">Header height</div><input type="range" name="header_height" min="48" max="96" value="64" data-unit="px"></div>
 <div class="section"><div class="label">Anything else?</div><textarea name="notes" placeholder="Optional note for Claude"></textarea></div>`;
 
+/** Three page layouts whose header and body are marked as parts, so the user can mix them. */
+const part = (name: string, style: string, body: string) => `<div data-part="${name}" style="${style}">${body}</div>`;
+const layout = (letter: string, title: string, desc: string, head: string, body: string, rec = false) => `
+  <div class="option" data-choice="${letter.toLowerCase()}"><div class="letter">${letter}</div><div class="content"><h3>${title}${rec ? ' <span class="recommended">Recommended</span>' : ""}</h3><p>${desc}</p>
+    <div style="border:1px solid #ccc;border-radius:6px;background:#fff;color:#222">${head}${body}</div></div></div>`;
+const MIX = `
+<div class="recommend"><b>My recommendation: B.</b> Two columns keep the form short on desktop. Hover a header or body to take it from another option.</div>
+<div class="options">
+${layout("A", "Single column", "Everything in one column, plain title.", part("header", "padding:10px 12px;border-bottom:1px solid #ddd;font-weight:600", "Account"), part("body", "padding:12px;font-size:13px", "Name · Email · Password · Notifications"))}
+${layout("B", "Two columns", "Profile left, security right, sticky save bar.", part("header", "padding:10px 12px;background:#2b6cb0;color:#fff;font-weight:600;display:flex;justify-content:space-between", "Account <span style=\"background:#fff;color:#2b6cb0;padding:0 8px;border-radius:4px\">Save</span>"), part("body", "padding:12px;font-size:13px;display:grid;grid-template-columns:1fr 1fr;gap:8px", "<span>Name · Email</span><span>Password · 2FA</span>"), true)}
+${layout("C", "Tabbed", "Tabs for Profile, Security and Billing.", part("header", "padding:10px 12px;border-bottom:1px solid #ddd", "<b>Account</b><div style=\"display:flex;gap:14px;font-size:12px;margin-top:6px\"><b style=\"border-bottom:2px solid #2b6cb0\">Profile</b><span>Security</span><span>Billing</span></div>"), part("body", "padding:12px;font-size:13px", "Name · Email"))}
+</div>`;
+
 /** Shows the first header screen and sends it with a pick, a slider value and a comment, as the user would. */
 async function sendFirstRound(hub: Hub): Promise<void> {
   const shown = hub.screens.show("headers.html", HEADERS);
@@ -169,6 +182,21 @@ const STAGES: Stage[] = [
       await page.getByRole("button", { name: "Swipe" }).click();
       await page.getByLabel("Where the swipe line sits").fill("45");
       await page.waitForTimeout(600);
+    },
+  },
+  {
+    name: "mix",
+    setup: (hub) => {
+      intro(hub, "Lay out the account settings page", "Three layouts on screen. Each header and body can be taken from another option.");
+      void hub.screens.show("account-layout.html", MIX);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="b"] h3').click();
+      const tabs = frame.locator('[data-choice="c"] [data-part="header"]');
+      await tabs.hover();
+      await tabs.locator(".vc-part-use").click();
+      await frame.locator('[data-choice="a"] [data-part="body"]').hover();
     },
   },
   {

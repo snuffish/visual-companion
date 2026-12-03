@@ -39,6 +39,15 @@ describe("show_screen carries the earlier version's answer", () => {
     expect(card.carry).toEqual({ from: "layout.html", state: { choices: ["b"], fields: { title: "X" }, ranks: { w: ["2", "1"] }, sliders: { gap: 12 }, comments: [{ selector: "#hdr", note: "taller" }] } });
   });
 
+  it("a mixed-in part carries over too", async () => {
+    const hub = setup();
+    const v1 = hub.screens.show("hdr.html", "<p>1</p>");
+    hub.handle(tab(), { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["b"], mix: { header: "c" } } });
+    await v1;
+    void hub.screens.show("hdr-v2.html", "<p>2</p>");
+    expect(hub.screens.current()!.carry?.state.mix).toEqual({ header: "c" });
+  });
+
   it("replaces names any earlier screen; one never sent carries nothing", async () => {
     const hub = setup();
     void hub.screens.show("colors.html", "<p>c</p>");
