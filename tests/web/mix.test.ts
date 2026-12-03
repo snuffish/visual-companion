@@ -61,9 +61,9 @@ describe("web/src/screen-runtime/runtime.ts mix and match", () => {
     rt.setCommentMode(true);
     click($("#ha"));
     click($("#pa"));
-    expect(rt.state().comments.map(({ choice, part }) => ({ choice, part }))).toEqual([
-      { choice: "a", part: "header" },
-      { choice: "a", part: undefined },
+    expect(rt.state().comments.map(({ selector, choice, part }) => ({ selector, choice, part }))).toEqual([
+      { selector: "#ha", choice: "a", part: "header" },
+      { selector: "#pa", choice: "a", part: undefined },
     ]);
     expect(rt.state().labels).toEqual({ a: "Plain" });
     // The Use button is not commentable markup: clicking it in comment mode still mixes.
@@ -77,6 +77,6 @@ describe("web/src/screen-runtime/runtime.ts mix and match", () => {
     rt.apply({ choices: ["a"], mix: { header: "c", footer: "c", gone: "b", bad: 3 } });
     expect(rt.state().mix).toEqual({ header: "c" });
     expect(use("c", "header").classList.contains("vc-part-use")).toBe(true);
-    expect($('[data-choice="c"] [data-part="header"]').classList.contains("vc-part-on")).toBe(true);
+    expect($('[data-choice="c"] [data-part="header"]').hasAttribute("data-vc-mixed")).toBe(true);
   });
 });

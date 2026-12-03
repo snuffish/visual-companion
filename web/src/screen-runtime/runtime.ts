@@ -124,7 +124,8 @@ export function install(doc: Document, post: Post): Runtime {
     const button = doc.createElement("button");
     button.type = "button";
     button.className = "vc-part-use";
-    el.classList.add("vc-part");
+    // An attribute, not a vc- class: selectorFor skips vc- classed elements as the runtime's own.
+    el.setAttribute("data-vc-mixable", "");
     el.appendChild(button);
     partButtons.push({ button, el, ...at });
   }
@@ -134,7 +135,7 @@ export function install(doc: Document, post: Post): Runtime {
       b.button.textContent = on ? `✓ ${b.part} from here` : `Use this ${b.part}`;
       b.button.setAttribute("aria-pressed", String(on));
       b.button.title = on ? `Your pick takes its ${b.part} from this option; click to undo` : `Take this ${b.part} into your pick, whichever option you picked`;
-      b.el.classList.toggle("vc-part-on", on);
+      b.el.toggleAttribute("data-vc-mixed", on);
     }
   };
   showMix();
