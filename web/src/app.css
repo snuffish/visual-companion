@@ -112,7 +112,18 @@ body.resizing iframe { pointer-events: none; }
 .msg-tool[data-status="running"]::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px; vertical-align: -1px; border: 1.5px solid #0a84ff; border-right-color: transparent; border-radius: 50%; animation: vc-spin .8s linear infinite; }
 .msg-tool[data-status="done"] { border-left-color: #30d158; }
 .msg-tool[data-status="error"] { border-left-color: #ff453a; color: #ff6961; }
-@media (prefers-reduced-motion: reduce) { .dots i, .msg-tool::after { animation: none; } }
+/* A folded run of tool calls; its border carries the run's status like a single line's. */
+.msg-tools { font-family: ui-monospace, monospace; font-size: 11px; color: #a1a1a6; border-left: 2px solid #424245; }
+.msg-tools > summary { cursor: pointer; padding: 3px 8px; overflow-wrap: anywhere; }
+.msg-tools > summary:hover { color: #d1d1d6; }
+.msg-tools[data-status="running"] { border-left-color: #0a84ff; }
+.msg-tools[data-status="done"] { border-left-color: #30d158; }
+.msg-tools[data-status="error"] { border-left-color: #ff453a; }
+.tools-failed { color: #ff6961; }
+.tools-now { display: block; color: #d1d1d6; margin-top: 2px; }
+.tools-now::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px; vertical-align: -1px; border: 1.5px solid #0a84ff; border-right-color: transparent; border-radius: 50%; animation: vc-spin .8s linear infinite; }
+.tools-list { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 4px 8px; }
+@media (prefers-reduced-motion: reduce) { .dots i, .msg-tool::after, .tools-now::after { animation: none; } }
 
 .card-amber { background: #2a2418; border: 1px solid #ff9f0a; border-radius: 8px; padding: 9px 10px; }
 .card-h { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #ffb340; margin-bottom: 4px; }

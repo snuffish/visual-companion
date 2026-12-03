@@ -86,6 +86,41 @@ describe("chat over useChat and AG-UI", () => {
     expect(screen.queryByText(/AskUserQuestion/)).toBeNull();
   });
 
+  it("folds a run of three or more tool calls into one group; shorter runs stay as lines", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    const call = (id: string, name: string, input: Record<string, unknown>) => ({ type: "tool-call", id, name, arguments: JSON.stringify(input), input, state: "input-complete" });
+    const result = (id: string, state = "complete") => ({ type: "tool-result", toolCallId: id, content: "", state });
+    await s.push(
+      hello([
+        {
+          id: "a1",
+          role: "assistant",
+          parts: [
+            call("c1", "Read", { file_path: "/a.ts" }),
+            result("c1"),
+            call("c2", "Read", { file_path: "/b.ts" }),
+            { type: "thinking", content: "" },
+            call("c3", "Bash", { command: "git status" }),
+            result("c3", "error"),
+            { type: "text", content: "Found it." },
+            call("c4", "Bash", { command: "ls" }),
+            call("c5", "Bash", { command: "pwd" }),
+          ],
+        },
+      ]),
+    );
+    await tick();
+    const groups = document.querySelectorAll("details.msg-tools");
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.querySelector("summary")!.textContent).toBe("3 tool calls · Read 2, Bash · 1 failed");
+    expect(groups[0]!.getAttribute("data-status")).toBe("error");
+    expect(groups[0]!.querySelectorAll(".msg-tool")).toHaveLength(3);
+    expect(screen.getByText("▸ Bash · ls").closest("details")).toBeNull();
+    expect(screen.getByText("▸ Bash · pwd").closest("details")).toBeNull();
+  });
+
   it("a snapshot from the server replaces the optimistic user bubble: one bubble, no duplicate", async () => {
     const s = fakeSocket();
     render(<App />);

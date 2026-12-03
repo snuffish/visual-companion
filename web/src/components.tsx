@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { UsageMeter } from "./UsageMeter";
 import { dataUrl, imageFiles, type Attachment } from "./images";
@@ -148,28 +148,84 @@ export function ChatItem({
   }
   if (message.role !== "assistant") return null;
   const lastIndex = message.parts.length - 1;
+  const out: ReactNode[] = [];
+  let run: { start: number; calls: ToolCallPart[] } | null = null;
+  const flush = () => {
+    if (!run) return;
+    if (run.calls.length >= GROUP_MIN) out.push(<ToolGroup key={`g${run.start}`} calls={run.calls} results={results} live={live} />);
+    else for (const c of run.calls) out.push(<ToolLine key={c.id} part={c} results={results} live={live} />);
+    run = null;
+  };
+  message.parts.forEach((part, i) => {
+    // The question card shows AskUserQuestion; a tool line would repeat it. Results show as the line's status.
+    if (part.type === "tool-result" || (part.type === "tool-call" && part.name === "AskUserQuestion")) return;
+    if (part.type === "tool-call" && part.name !== SHOW_SCREEN) {
+      run ??= { start: i, calls: [] };
+      run.calls.push(part);
+      return;
+    }
+    const isLive = live && i === lastIndex;
+    // Parts that render nothing do not split a run of tool calls.
+    if (part.type === "text" && !part.content.trim()) return;
+    if (part.type === "thinking" && !part.content.trim() && !isLive) return;
+    if (part.type !== "text" && part.type !== "thinking" && part.type !== "tool-call") return;
+    flush();
+    if (part.type === "text") {
+      out.push(
+        <div key={i} className="msg-ai md">
+          <ChatMarkdown source={part.content} />
+        </div>,
+      );
+    } else if (part.type === "thinking") out.push(<Thinking key={i} text={part.content} live={isLive} />);
+    else out.push(<ToolLine key={i} part={part} results={results} live={live} />);
+  });
+  flush();
+  return <>{out}</>;
+}
+
+type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>;
+
+/** Runs of this many tool calls or more fold into one collapsible group. */
+const GROUP_MIN = 3;
+
+function ToolLine({ part, results, live }: { part: ToolCallPart; results: Map<string, "done" | "error">; live: boolean }) {
   return (
-    <>
-      {message.parts.map((part, i) => {
-        if (part.type === "text") {
-          return part.content.trim() ? (
-            <div key={i} className="msg-ai md">
-              <ChatMarkdown source={part.content} />
-            </div>
-          ) : null;
-        }
-        if (part.type === "thinking") return <Thinking key={i} text={part.content} live={live && i === lastIndex} />;
-        // The question card shows AskUserQuestion; a tool line would repeat it.
-        if (part.type === "tool-call" && part.name !== "AskUserQuestion") {
-          return (
-            <div key={i} className="msg-tool" data-status={toolStatus(part, results, live)}>
-              {toolLine(part)}
-            </div>
-          );
-        }
-        return null;
-      })}
-    </>
+    <div className="msg-tool" data-status={toolStatus(part, results, live)}>
+      {toolLine(part)}
+    </div>
+  );
+}
+
+/** `mcp__server__tool` → `tool`, for the group's tally. */
+const shortName = (name: string) => name.replace(/^mcp__.+?__/, "");
+
+/**
+ * A run of tool calls, folded: `12 tool calls · Read 6, Bash 6`. While one is running the
+ * summary also shows that call, so the fold never hides what Claude is doing now.
+ */
+function ToolGroup({ calls, results, live }: { calls: ToolCallPart[]; results: Map<string, "done" | "error">; live: boolean }) {
+  const statuses = calls.map((c) => toolStatus(c, results, live));
+  const failed = statuses.filter((s) => s === "error").length;
+  const running = calls.find((_, i) => statuses[i] === "running");
+  const status = running ? "running" : failed ? "error" : statuses.includes("idle") ? "idle" : "done";
+  const tally = new Map<string, number>();
+  for (const c of calls) tally.set(shortName(c.name), (tally.get(shortName(c.name)) ?? 0) + 1);
+  const names = [...tally].map(([n, k]) => (k > 1 ? `${n} ${k}` : n)).join(", ");
+  return (
+    <details className="msg-tools" data-status={status}>
+      <summary>
+        {calls.length} tool calls · {names}
+        {failed > 0 && <span className="tools-failed"> · {failed} failed</span>}
+        {running && <span className="tools-now">{toolLine(running)}</span>}
+      </summary>
+      <div className="tools-list">
+        {calls.map((c, i) => (
+          <div key={c.id || i} className="msg-tool" data-status={statuses[i]}>
+            {toolLine(c)}
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }
 
