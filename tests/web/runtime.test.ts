@@ -157,6 +157,27 @@ describe("web/src/screen-runtime/runtime.ts result shape", () => {
     expect(pin.style.left).toBe("90px");
   });
 
+  it("each note sits beside its pin; the top-right index jumps to and removes comments", () => {
+    const rt = install(document, (m) => posted.push(m));
+    const target = $("#hdr") as HTMLElement;
+    target.getBoundingClientRect = () => ({ left: 100, top: 50, width: 200, height: 20, right: 300, bottom: 70, x: 100, y: 50, toJSON: () => ({}) }) as DOMRect;
+    rt.handle({ vc: "parent", type: "comment-mode", on: true });
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 150, clientY: 60 }));
+    const card = $(".vc-comment") as HTMLElement;
+    expect([card.style.left, card.style.top]).toEqual(["166px", "50px"]);
+    const note = card.querySelector("textarea")!;
+    note.value = "tighten";
+    note.dispatchEvent(new Event("input"));
+    const item = $(".vc-comments .vc-index-item") as HTMLElement;
+    expect(item.textContent).toContain("tighten");
+    (document.activeElement as HTMLElement).blur();
+    item.click();
+    expect(document.activeElement).toBe(note);
+    item.querySelector("button")!.click();
+    expect(rt.state().comments).toHaveLength(0);
+    expect(document.querySelector(".vc-comment")).toBeNull();
+  });
+
   it("collect answers with the full state", () => {
     const rt = install(document, (m) => posted.push(m));
     click($('[data-choice="a"]'));

@@ -1,12 +1,12 @@
-// Runs inside the sandboxed screen frame (sandbox="allow-scripts", opaque origin, CSP: no network).
+// Runs inside the screen frame (served from the screen port, cross-origin to the app; CSP: no network).
 // It reports screen state to the parent with postMessage and nothing else.
 import "./frame.css";
-import type { FrameMsg, ParentMsg, ScreenState } from "../frame-protocol";
+import { QUOTE_MAX, type FrameMsg, type ParentMsg, type ScreenState } from "../frame-protocol";
 
 type Post = (m: FrameMsg) => void;
 
 /** fx/fy: where the pin sits inside its element, as a fraction of its box, so the pin follows the element. */
-type Comment = { n: number; el: Element; fx: number; fy: number; note: string; pin: HTMLElement; outline: HTMLElement; row: HTMLElement };
+type Comment = { n: number; el: Element; fx: number; fy: number; note: string; pin: HTMLElement; outline: HTMLElement; card: HTMLElement; item: HTMLElement; label: HTMLElement };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -244,6 +244,13 @@ export function install(doc: Document, post: Post): Runtime {
     c.outline.style.height = `${r.height + 6}px`;
     c.pin.style.left = `${r.left + c.fx * r.width + win.scrollX}px`;
     c.pin.style.top = `${r.top + c.fy * r.height + win.scrollY}px`;
+    // The note lives beside its dot; flip to the left of the dot when it would run off the right edge.
+    const px = r.left + c.fx * r.width + win.scrollX;
+    const vw = doc.documentElement.clientWidth;
+    const flip = vw > 0 && px + 16 + c.card.offsetWidth > vw + win.scrollX && px - 16 - c.card.offsetWidth >= win.scrollX;
+    c.card.classList.toggle("vc-flip", flip);
+    c.card.style.left = `${flip ? px - 16 - c.card.offsetWidth : px + 16}px`;
+    c.card.style.top = `${r.top + c.fy * r.height + win.scrollY - 10}px`;
   };
   // Sliders, rank moves, CSS transitions and window resizes all move elements: re-place every pin.
   const relayout = () => comments.forEach(place);
@@ -254,10 +261,11 @@ export function install(doc: Document, post: Post): Runtime {
     comments.forEach((c, i) => {
       c.n = i + 1;
       c.pin.textContent = String(c.n);
-      c.row.querySelector("b")!.textContent = String(c.n);
+      c.card.querySelector("b")!.textContent = String(c.n);
+      c.item.querySelector("b")!.textContent = String(c.n);
     });
-    // The list gets its own column beside the content (contract: comments listed beside the mockup),
-    // so it never covers what it comments on. The author's markup is left untouched: selectors stay valid.
+    // The top-right index is an anchor list (jump to, remove, overview); the editable note sits beside its dot.
+    // It floats over the page, so the author's markup is left untouched: selectors stay valid.
     doc.body.classList.toggle("vc-has-comments", comments.length > 0);
     relayout();
   };
@@ -267,8 +275,8 @@ export function install(doc: Document, post: Post): Runtime {
     pin.className = "vc-pin";
     const outline = doc.createElement("div");
     outline.className = "vc-outline";
-    const row = doc.createElement("div");
-    row.className = "vc-comment";
+    const card = doc.createElement("div");
+    card.className = "vc-comment";
     const num = doc.createElement("b");
     const text = doc.createElement("textarea");
     text.rows = 1;
@@ -278,27 +286,64 @@ export function install(doc: Document, post: Post): Runtime {
     del.type = "button";
     del.title = "Remove comment";
     del.textContent = "×";
-    row.append(num, text, del);
-    list.appendChild(row);
-    doc.body.append(outline, pin);
+    card.append(num, text, del);
+    const item = doc.createElement("div");
+    item.className = "vc-index-item";
+    item.tabIndex = 0;
+    item.setAttribute("role", "button");
+    const inum = doc.createElement("b");
+    const label = doc.createElement("span");
+    const idel = doc.createElement("button");
+    idel.type = "button";
+    idel.title = "Remove comment";
+    idel.textContent = "×";
+    item.append(inum, label, idel);
+    list.appendChild(item);
+    doc.body.append(outline, pin, card);
     const r = el.getBoundingClientRect();
-    const c: Comment = { n: ++counter, el, fx: fraction(x, r.left, r.width), fy: fraction(y, r.top, r.height), note, pin, outline, row };
+    const c: Comment = { n: ++counter, el, fx: fraction(x, r.left, r.width), fy: fraction(y, r.top, r.height), note, pin, outline, card, item, label };
     comments.push(c);
+    const showLabel = () => {
+      c.label.textContent = c.note.trim() || "(no note yet)";
+      c.item.classList.toggle("empty", !c.note.trim());
+    };
+    showLabel();
     renumberComments();
     place(c);
     resized?.observe(el);
     text.addEventListener("input", () => {
       c.note = text.value;
+      showLabel();
       report();
     });
-    del.addEventListener("click", () => {
+    const remove = (e: Event) => {
+      e.stopPropagation();
       comments.splice(comments.indexOf(c), 1);
       if (!comments.some((o) => o.el === el)) resized?.unobserve(el);
-      row.remove();
+      card.remove();
+      item.remove();
       pin.remove();
       outline.remove();
       renumberComments();
       report();
+    };
+    del.addEventListener("click", remove);
+    idel.addEventListener("click", remove);
+    const jump = () => {
+      pin.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      text.focus({ preventScroll: true });
+      for (const k of [pin, card, outline]) {
+        k.classList.remove("vc-flash");
+        void k.offsetWidth;
+        k.classList.add("vc-flash");
+      }
+    };
+    item.addEventListener("click", jump);
+    item.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target === item) {
+        e.preventDefault();
+        jump();
+      }
     });
     text.focus();
     post({ vc: "screen", type: "event", event: { type: "comment", selector: selectorFor(el, root) } });
@@ -315,7 +360,7 @@ export function install(doc: Document, post: Post): Runtime {
     "click",
     (e) => {
       const target = e.target as Element | null;
-      if (!target || list.contains(target)) return;
+      if (!target || list.contains(target) || target.closest(".vc-comment")) return;
       if (commenting) {
         if (!root.contains(target)) return;
         e.preventDefault();
@@ -343,6 +388,21 @@ export function install(doc: Document, post: Post): Runtime {
   root.addEventListener("change", report);
   win.addEventListener("resize", relayout);
   doc.addEventListener("transitionend", relayout);
+
+  // Selected text, so the app can offer to quote it. The user decides whether it reaches the composer.
+  let selTimer: ReturnType<typeof setTimeout> | undefined;
+  const reportSelection = () => {
+    clearTimeout(selTimer);
+    selTimer = setTimeout(() => {
+      const sel = win.getSelection();
+      const text = sel && !sel.isCollapsed && sel.rangeCount ? sel.toString().trim() : "";
+      if (!text || (sel?.anchorNode && (list.contains(sel.anchorNode) || sel.anchorNode.parentElement?.closest(".vc-comment")))) return post({ vc: "screen", type: "selection", text: "", rect: null });
+      const r = sel!.getRangeAt(0).getBoundingClientRect();
+      post({ vc: "screen", type: "selection", text: text.slice(0, QUOTE_MAX), rect: { x: r.left, y: r.top, w: r.width, h: r.height } });
+    }, 120);
+  };
+  doc.addEventListener("selectionchange", reportSelection);
+  win.addEventListener("scroll", reportSelection, true);
 
   const handle = (m: ParentMsg) => {
     if (m.type === "collect") {

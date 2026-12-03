@@ -39,4 +39,4 @@ npm run build
 npm run docs:screenshots   # regenerates docs/images from canned data; set CHROME to your browser binary
 ```
 
-`server/` is the Node app (HTTP, WebSocket, SDK session), `web/` the React client and the screen runtime that runs inside each sandboxed screen frame, `prompt.md` the system prompt appended for the agent.
+`server/` is the Node app (HTTP, WebSocket, SDK session), `web/` the React client and the screen runtime that runs inside each screen frame (served from its own port), `prompt.md` the system prompt appended for the agent.

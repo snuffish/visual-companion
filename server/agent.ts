@@ -2,7 +2,9 @@ import {
   query as sdkQuery,
   type CanUseTool,
   type McpSdkServerConfigWithInstance,
+  type ModelUsage,
   type Options,
+  type SDKRateLimitInfo,
   type Query,
   type SDKMessage,
   type SDKUserMessage,
@@ -13,6 +15,17 @@ import { EventType, type StreamChunk } from "@tanstack/ai";
 import { translateSdkStream, type AgentSdkMessage } from "@tanstack/ai-claude-code";
 import { Channel, normalizeResult, toAgentSdk } from "./agui.js";
 import { assertAccount, assertSubscription } from "./env.js";
+import type { UsageUpdate } from "./hub.js";
+import type { ImageInput, RateLimit, SlashCommandInfo, UsageInfo } from "./protocol.js";
+
+/** A plain string, or image blocks followed by the text when the user pasted images. */
+export function userContent(text: string, images: ImageInput[]): SDKUserMessage["message"]["content"] {
+  if (!images.length) return text;
+  return [
+    ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mimeType as "image/png", data: i.data } })),
+    ...(text ? [{ type: "text" as const, text }] : []),
+  ];
+}
 
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
@@ -22,6 +35,8 @@ export type AgentConfig = {
   cwd: string;
   /** Session to fork from; null for a bare start. */
   forkOf: string | null;
+  /** With forkOf: keep the forked conversation only up to this message uuid (a rewind). */
+  resumeAt?: string | null;
   /** Bare start only: the user trusted this folder's project settings. */
   trusted: boolean;
   appendPrompt: string;
@@ -41,7 +56,32 @@ export type AgentEvents = {
   onAuthFailed: (error: Error) => void;
   onBusy: (busy: boolean) => void;
   onExit: (error?: Error) => void;
+  /** Model, context fill, cost estimate, tokens and plan limits as they become known. */
+  onUsage?: (update: UsageUpdate) => void;
+  /** The slash commands and skills the session offers. */
+  onCommands?: (commands: SlashCommandInfo[]) => void;
 };
+
+/** Token totals across every model the session used (main loop, subagents, compaction). */
+export function sumModelUsage(modelUsage: Record<string, ModelUsage> | undefined): UsageInfo["tokens"] {
+  const t = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  for (const m of Object.values(modelUsage ?? {})) {
+    t.input += m.inputTokens ?? 0;
+    t.output += m.outputTokens ?? 0;
+    t.cacheRead += m.cacheReadInputTokens ?? 0;
+    t.cacheWrite += m.cacheCreationInputTokens ?? 0;
+  }
+  return t;
+}
+
+/**
+ * A rate_limit_event as a meter reading. The SDK does not document the scale of `utilization`
+ * on this event (the /usage API uses 0-100), so a value of 1 or less is read as a fraction.
+ */
+export function rateLimitReading(info: SDKRateLimitInfo): RateLimit {
+  const u = typeof info.utilization === "number" ? (info.utilization <= 1 ? info.utilization * 100 : info.utilization) : null;
+  return { window: info.rateLimitType ?? "plan", utilization: u === null ? null : Math.round(u), resetsAt: info.resetsAt ?? null, status: info.status };
+}
 
 /**
  * Project and local settings run hooks on start. A fork's cwd was already trusted by the CLI;
@@ -64,10 +104,12 @@ export function buildOptions(cfg: AgentConfig): Options {
     mcpServers: { vc: cfg.mcp },
     toolConfig: { askUserQuestion: { previewFormat: "html" } },
     systemPrompt: { type: "preset", preset: "claude_code", append: cfg.appendPrompt },
-    ...(cfg.forkOf ? { resume: cfg.forkOf, forkSession: true } : {}),
+    ...(cfg.forkOf ? { resume: cfg.forkOf, forkSession: true, ...(cfg.resumeAt ? { resumeSessionAt: cfg.resumeAt } : {}) } : {}),
     ...(cfg.permissionMode ? { permissionMode: cfg.permissionMode } : {}),
   };
 }
+
+const stamp = (uuid?: string): Pick<SDKUserMessage, "uuid"> => (uuid ? { uuid: uuid as SDKUserMessage["uuid"] } : {});
 
 /** One send() to result pair. Its messages go through their own translator, so each turn is one AG-UI run. */
 type Turn = { chan: Channel<AgentSdkMessage> };
@@ -110,6 +152,44 @@ export class Agent {
       return;
     }
     this.events.onReady(this.sessionId);
+    void this.refreshContext();
+    void this.refreshCommands();
+  }
+
+  /** Lists the session's slash commands and skills for the composer's `/` menu. */
+  private async refreshCommands(): Promise<void> {
+    if (!this.q || this.closed || !this.events.onCommands) return;
+    try {
+      const list = await this.q.supportedCommands();
+      this.events.onCommands(list.map((c) => ({ name: c.name, description: c.description ?? "", argumentHint: c.argumentHint ?? "" })));
+    } catch {
+      // An older CLI or a closing session: the menu stays empty.
+    }
+  }
+
+  /** Asks the CLI how full the context window is; the cheap summary, no token-count calls. */
+  private async refreshContext(): Promise<void> {
+    if (!this.q || this.closed || !this.events.onUsage) return;
+    try {
+      const c = await this.q.getContextUsage({ detail: "summary" });
+      this.events.onUsage({ fields: { model: c.model || null, context: { tokens: c.totalTokens, max: c.rawMaxTokens, percent: c.percentage } } });
+    } catch {
+      // An older CLI or a closing session: the meter keeps its last reading.
+    }
+  }
+
+  private turnsDone = 0;
+
+  private onUsageMessage(msg: SDKMessage): void {
+    if (!this.events.onUsage) return;
+    if (msg.type === "system" && msg.subtype === "init") this.events.onUsage({ fields: { model: msg.model } });
+    else if (msg.type === "rate_limit_event") this.events.onUsage({ rateLimit: rateLimitReading(msg.rate_limit_info) });
+    else if (msg.type === "result") {
+      this.events.onUsage({
+        fields: { costUsd: msg.total_cost_usd, tokens: sumModelUsage(msg.modelUsage), turns: ++this.turnsDone, lastTurnMs: msg.duration_ms },
+      });
+      void this.refreshContext();
+    }
   }
 
   private fail(error: Error): void {
@@ -138,6 +218,7 @@ export class Agent {
           this.sessionId = msg.session_id;
           this.events.onSessionId(msg.session_id);
         }
+        this.onUsageMessage(msg);
         const head = this.turns[0];
         if (head) {
           head.chan.push(toAgentSdk(normalizeResult(msg)));
@@ -176,14 +257,24 @@ export class Agent {
     });
   }
 
-  /** `runId` is the id the browser made for this turn; without one the server makes its own. */
-  send(text: string, runId?: string): void {
+  /**
+   * `runId` is the id the browser made for this turn; without one the server makes its own.
+   * `uuid` becomes the message's id in the stored session, so a rewind can find it there.
+   */
+  send(text: string, runId?: string, images: ImageInput[] = [], uuid?: string): void {
     if (this.closed) throw new Error("the agent has stopped");
     const turn: Turn = { chan: new Channel<AgentSdkMessage>() };
     this.turns.push(turn);
     this.runTurn(turn, runId ?? `run-${randomUUID()}`);
-    this.queue.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
+    this.queue.push({ type: "user", message: { role: "user", content: userContent(text, images) }, parent_tool_use_id: null, ...stamp(uuid) });
     this.setBusy(true);
+    this.wake?.();
+  }
+
+  /** Adds a user message to the conversation without starting a turn: Claude reads it with the next prompt. */
+  append(text: string, uuid?: string): void {
+    if (this.closed) throw new Error("the agent has stopped");
+    this.queue.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null, shouldQuery: false, ...stamp(uuid) });
     this.wake?.();
   }
 

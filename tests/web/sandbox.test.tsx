@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QuestionCard, ScreenCard } from "../../server/protocol";
 import { App } from "../../web/src/App";
 import { ApprovalCardView, BackToCliDialog, HandoverPage } from "../../web/src/components";
-import { previewDoc, screenMessage } from "../../web/src/frame-protocol";
+import { previewDoc, screenMessage, screenOrigin } from "../../web/src/frame-protocol";
 import { QuestionPane } from "../../web/src/QuestionPane";
 import { ScreenPane } from "../../web/src/ScreenPane";
 
@@ -13,11 +13,23 @@ afterEach(cleanup);
 const card: ScreenCard = { id: "s1", file: "header-styles.html", index: 2, total: 2, url: "/cap/c/s1" };
 
 describe("web sandbox", () => {
-  it("screen iframe sandbox is exactly allow-scripts", () => {
-    const { container } = render(<ScreenPane screen={card} disabled={false} onSend={() => {}} onEvent={() => {}} />);
+  it("screen iframe has no sandbox attribute: the screen port's origin isolates it", () => {
+    // The Claude desktop app's browser never loads a sandboxed iframe (2026-12-03).
+    const remote: ScreenCard = { ...card, url: "http://127.0.0.1:5001/cap/c/s1" };
+    const { container } = render(<ScreenPane screen={remote} disabled={false} onSend={() => {}} onEvent={() => {}} />);
     const frame = container.querySelector("iframe")!;
-    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
-    expect(frame.getAttribute("src")).toBe("/cap/c/s1");
+    expect(frame.hasAttribute("sandbox")).toBe(false);
+    expect(frame.getAttribute("src")).toBe("http://127.0.0.1:5001/cap/c/s1");
+  });
+
+  it("parent messages go only to the screen's origin", () => {
+    const remote: ScreenCard = { ...card, url: "http://127.0.0.1:5001/cap/c/s1" };
+    expect(screenOrigin(remote.url)).toBe("http://127.0.0.1:5001");
+    const { container } = render(<ScreenPane screen={remote} disabled={false} onSend={() => {}} onEvent={() => {}} />);
+    const win = container.querySelector("iframe")!.contentWindow!;
+    const spy = vi.spyOn(win, "postMessage").mockImplementation(() => {});
+    fireEvent.click(screen.getByText("✎ Comment (C)"));
+    expect(spy).toHaveBeenCalledWith({ vc: "parent", type: "comment-mode", on: true }, "http://127.0.0.1:5001");
   });
 
   it("question previews: sandbox with no permissions and a no-network CSP", () => {

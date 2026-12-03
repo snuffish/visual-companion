@@ -23,7 +23,7 @@ export const HOST = "127.0.0.1";
 export type AppServerOptions = {
   hub: Hub;
   key: string;
-  /** Separate secret for the sandboxed screen frames: it reads screens and files, nothing else. */
+  /** Separate secret for the screen frames: it reads screens and files, nothing else. */
   screenCap: string;
   webDist: string;
   contentDir: string;
@@ -56,14 +56,22 @@ export function screenDocument(fragment: string, css: string, runtimeJs: string,
   return `<!DOCTYPE html><html><head><meta charset="utf-8">${style}</head><body><main id="vc-screen">${fragment}</main>${script}</body></html>`;
 }
 
+/**
+ * Two loopback listeners. `http` serves the app (key cookie, WebSocket). `screens` serves only
+ * the screen frames and their files, behind the screen cap: its own port makes every screen
+ * cross-origin to the app, so the frame needs no `sandbox` attribute to stay isolated.
+ */
 export class AppServer {
   readonly http: Server;
+  readonly screens: Server;
   private wss: WebSocketServer;
   private port = 0;
+  private screenPort = 0;
   private runtime: { css: string; js: string } | null = null;
 
   constructor(private opts: AppServerOptions) {
     this.http = createServer((req, res) => this.route(req, res));
+    this.screens = createServer((req, res) => this.screenRoute(req, res));
     this.wss = new WebSocketServer({ noServer: true, maxPayload: CAPS.wsPayload });
     this.http.on("upgrade", (req, socket, head) => {
       if (pathnameOf(req.url ?? "") !== "/ws" || !this.authorized(req) || !isAllowedOrigin(req.headers, this.port)) {
@@ -75,12 +83,15 @@ export class AppServer {
     });
   }
 
+  /** Starts the app on `port` (0: any free port) and the screen listener on a free port. */
   async listen(port = 0): Promise<number> {
-    await new Promise<void>((resolve, reject) => {
-      this.http.once("error", reject);
-      this.http.listen(port, HOST, () => resolve());
-    });
-    this.port = (this.http.address() as AddressInfo).port;
+    const start = (server: Server, p: number) =>
+      new Promise<number>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(p, HOST, () => resolve((server.address() as AddressInfo).port));
+      });
+    this.port = await start(this.http, port);
+    this.screenPort = await start(this.screens, 0);
     return this.port;
   }
 
@@ -88,16 +99,28 @@ export class AppServer {
     return `http://${HOST}:${this.port}/?key=${encodeURIComponent(this.opts.key)}`;
   }
 
-  /** `/cap/<cap>/<id>`, so a screen's relative `files/<name>` resolves to the files route. */
+  /** Where screen frames load from: a different port, so a different origin from the app. */
+  get screenOrigin(): string {
+    return `http://${HOST}:${this.screenPort}`;
+  }
+
+  /** Origins the app can be opened at; the only ones allowed to frame a screen. */
+  private get appOrigins(): string[] {
+    return [`http://${HOST}:${this.port}`, `http://localhost:${this.port}`];
+  }
+
+  /** Absolute `<screen origin>/cap/<cap>/<id>`, so a screen's relative `files/<name>` resolves to the files route. */
   screenUrl(id: string): string {
-    return `/cap/${this.opts.screenCap}/${id}`;
+    return `${this.screenOrigin}/cap/${this.opts.screenCap}/${id}`;
   }
 
   async close(): Promise<void> {
     for (const ws of this.wss.clients) ws.terminate();
     await new Promise<void>((resolve) => this.wss.close(() => resolve()));
-    this.http.closeAllConnections?.();
-    await new Promise<void>((resolve) => this.http.close(() => resolve()));
+    for (const server of [this.http, this.screens]) {
+      server.closeAllConnections?.();
+      if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   }
 
   private authorized(req: IncomingMessage): boolean {
@@ -142,15 +165,24 @@ export class AppServer {
     res.end(body);
   }
 
+  private appHeaders(contentType: string, extra: Record<string, string> = {}): Record<string, string> {
+    return appHeaders(contentType, this.screenOrigin, extra);
+  }
+
+  /** The screen listener: `/cap/<cap>/<id>` and `/cap/<cap>/files/<name>`, nothing else. */
+  private screenRoute(req: IncomingMessage, res: ServerResponse): void {
+    if (req.method !== "GET" && req.method !== "HEAD") return this.send(res, 405, plainHeaders(), "Method not allowed");
+    const cap = /^\/cap\/([^/]+)\/(?:files\/([^/]+)|([^/]+))$/.exec(pathnameOf(req.url ?? "/"));
+    if (!cap) return this.send(res, 404, plainHeaders(), "Not found");
+    return this.capRoute(res, cap[1]!, cap[2] !== undefined ? "files" : "screen", cap[2] ?? cap[3]!);
+  }
+
   private route(req: IncomingMessage, res: ServerResponse): void {
     const url = req.url ?? "/";
     const path = pathnameOf(url);
     if (req.method !== "GET" && req.method !== "HEAD") return this.send(res, 405, plainHeaders(), "Method not allowed");
 
-    const cap = /^\/cap\/([^/]+)\/(?:files\/([^/]+)|([^/]+))$/.exec(path);
-    if (cap) return this.capRoute(res, cap[1]!, cap[2] !== undefined ? "files" : "screen", cap[2] ?? cap[3]!);
-
-    if (!this.authorized(req)) return this.send(res, 403, appHeaders("text/html; charset=utf-8"), FORBIDDEN_PAGE);
+    if (!this.authorized(req)) return this.send(res, 403, this.appHeaders("text/html; charset=utf-8"), FORBIDDEN_PAGE);
 
     const key = queryKey(url);
     if (path === "/" && key) {
@@ -164,13 +196,13 @@ export class AppServer {
     if (path === "/") {
       const index = join(this.opts.webDist, "index.html");
       if (!existsSync(index)) return this.send(res, 500, plainHeaders(), "web/dist is missing: run `npm run build` in the visual-companion project.");
-      return this.send(res, 200, appHeaders("text/html; charset=utf-8"), readFileSync(index));
+      return this.send(res, 200, this.appHeaders("text/html; charset=utf-8"), readFileSync(index));
     }
     const asset = /^\/assets\/([^/]+)$/.exec(path);
     if (asset) {
       const file = safeFile(join(this.opts.webDist, "assets"), asset[1]!);
       if (!file) return this.send(res, 404, plainHeaders(), "Not found");
-      return this.send(res, 200, appHeaders(MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream"), readFileSync(file));
+      return this.send(res, 200, this.appHeaders(MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream"), readFileSync(file));
     }
     return this.send(res, 404, plainHeaders(), "Not found");
   }
@@ -180,12 +212,9 @@ export class AppServer {
     if (kind === "files") {
       const file = safeFile(this.opts.contentDir, name);
       if (!file) return this.send(res, 404, plainHeaders(), "Not found");
-      // The sandboxed screen frame is a different (opaque) origin, so same-origin CORP would block its
-      // own images. The secret screen cap in the path is what guards these files.
-      const headers: Record<string, string> = {
-        ...plainHeaders(MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream"),
-        "Cross-Origin-Resource-Policy": "cross-origin",
-      };
+      // Same origin as the screen frame that shows them (same-origin CORP from plainHeaders holds).
+      // The secret screen cap in the path is what guards these files.
+      const headers = plainHeaders(MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream");
       delete headers["X-Frame-Options"];
       return this.send(res, 200, headers, readFileSync(file));
     }
@@ -198,6 +227,6 @@ export class AppServer {
       return this.send(res, 500, plainHeaders(), "web/dist/runtime is missing: run `npm run build`.");
     }
     const n = nonce();
-    return this.send(res, 200, screenHeaders(n, `http://${HOST}:${this.port}`), screenDocument(html, runtime.css, runtime.js, n));
+    return this.send(res, 200, screenHeaders(n, this.appOrigins), screenDocument(html, runtime.css, runtime.js, n));
   }
 }

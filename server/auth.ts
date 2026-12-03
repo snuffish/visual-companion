@@ -43,14 +43,17 @@ const BASE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 
-/** The app page: never framed by anyone (server.cjs:315-324). */
-export function appHeaders(contentType: string, extra: Record<string, string> = {}): Record<string, string> {
+/**
+ * The app page: never framed by anyone (server.cjs:315-324). `screenOrigin` is the screen
+ * listener's origin, the only place screen frames load from.
+ */
+export function appHeaders(contentType: string, screenOrigin: string, extra: Record<string, string> = {}): Record<string, string> {
   return {
     ...BASE_HEADERS,
     "Content-Type": contentType,
     "X-Frame-Options": "DENY",
     "Content-Security-Policy":
-      "default-src 'self'; frame-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+      `default-src 'self'; frame-src 'self' ${screenOrigin}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; ` +
       "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     ...extra,
   };
@@ -66,18 +69,20 @@ export function bootstrapHeaders(nonce: string): Record<string, string> {
   };
 }
 
-/** Screen route: framed only by the app, scripts only by nonce, no network. */
 /**
- * `origin` is the server's own `http://127.0.0.1:<port>`. The screen frame is sandboxed without
- * allow-same-origin, so its origin is opaque and `'self'` matches nothing: images must name the origin.
+ * Screen route, served from its own port so the frame is cross-origin to the app without a
+ * `sandbox` attribute (the Claude desktop app's browser never loads sandboxed iframes, 2026-12-03).
+ * Framed only by the app's origins (`appOrigins`), scripts only by nonce, no network.
+ * The app frames it from another port, so CORP is same-site rather than same-origin.
  */
-export function screenHeaders(nonce: string, origin: string): Record<string, string> {
+export function screenHeaders(nonce: string, appOrigins: string[]): Record<string, string> {
   return {
     ...BASE_HEADERS,
     "Content-Type": "text/html; charset=utf-8",
+    "Cross-Origin-Resource-Policy": "same-site",
     "Content-Security-Policy":
-      `default-src 'none'; img-src ${origin} data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; ` +
-      "connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+      `default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; ` +
+      `connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors ${appOrigins.join(" ")}`,
   };
 }
 

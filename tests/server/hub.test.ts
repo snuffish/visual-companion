@@ -149,6 +149,22 @@ describe("server/hub.ts Back to CLI", () => {
     expect(h.originalId).toBeNull();
   });
 
+  it("interrupt during a turn denies open cards and interrupts the agent; when idle it does nothing", async () => {
+    const { hub } = setup();
+    const a = tab();
+    hub.connect(a);
+    const interrupt = vi.fn(async () => {});
+    hub.attachAgent({ sessionId: null, send: vi.fn(), interrupt, close: vi.fn() });
+    hub.handle(a, { type: "interrupt" });
+    expect(interrupt).not.toHaveBeenCalled();
+
+    hub.setBusy(true);
+    const pending = approval(hub);
+    hub.handle(a, { type: "interrupt" });
+    expect(interrupt).toHaveBeenCalledOnce();
+    expect(await pending).toMatchObject({ behavior: "deny" });
+  });
+
   it("after hand-over, messages are refused", async () => {
     const { hub } = setup();
     const a = tab();

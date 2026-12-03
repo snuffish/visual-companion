@@ -1,5 +1,11 @@
-// Messages between the app (parent) and the sandboxed screen frame. The frame can only report
-// screen state; nothing it sends reaches approvals, questions or the chat.
+// Messages between the app (parent) and the cross-origin screen frame. The frame can only report
+// screen state; nothing it sends reaches approvals, questions or the chat. Selected text only
+// reaches the composer when the user clicks Quote.
+
+/** Longest quote taken from a selection. */
+export const QUOTE_MAX = 4000;
+
+export type SelectionRect = { x: number; y: number; w: number; h: number };
 
 export type ScreenState = {
   choices: string[];
@@ -13,11 +19,13 @@ export type FrameMsg =
   | { vc: "screen"; type: "state"; state: ScreenState; summary: string }
   | { vc: "screen"; type: "collected"; state: ScreenState; summary: string }
   | { vc: "screen"; type: "event"; event: { type: string; [k: string]: unknown } }
-  | { vc: "screen"; type: "comment-mode"; on: boolean };
+  | { vc: "screen"; type: "comment-mode"; on: boolean }
+  /** Text selected in the frame, with its box in frame coordinates; empty text when the selection ends. */
+  | { vc: "screen"; type: "selection"; text: string; rect: SelectionRect | null };
 
 export type ParentMsg = { vc: "parent"; type: "collect" } | { vc: "parent"; type: "comment-mode"; on: boolean };
 
-const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode"]);
+const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "selection"]);
 
 /** Accept only messages whose source is the current screen frame's window and whose type is a screen type. */
 export function screenMessage(e: MessageEvent, frame: Window | null | undefined): FrameMsg | null {
@@ -27,7 +35,15 @@ export function screenMessage(e: MessageEvent, frame: Window | null | undefined)
   return d as FrameMsg;
 }
 
-export const SCREEN_SANDBOX = "allow-scripts";
+/**
+ * Origin of a screen frame's URL. Screens load from the server's screen port, a different origin
+ * from the app: that boundary isolates them, not a `sandbox` attribute, which the Claude desktop
+ * app's browser refuses to load (2026-12-03).
+ */
+export function screenOrigin(url: string, base = typeof location === "undefined" ? "http://localhost" : location.href): string {
+  return new URL(url, base).origin;
+}
+
 export const PREVIEW_SANDBOX = "";
 
 /** Question previews: no scripts, no network, inline styles and data: images only. */

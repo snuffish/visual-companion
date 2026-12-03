@@ -1,17 +1,26 @@
 import { useChat } from "@tanstack/ai-react";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from "react";
 import type { Card, ClientMsg, QuestionCard } from "../../server/protocol";
+import { clampRail, Splitter, useRailWidth } from "./Splitter";
+import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
+import { AppHotkeysRoot, ShortcutsDialog } from "./hotkeys";
+import { toolResults, Working } from "./progress";
+import { attachmentProblem, readImage, type Attachment } from "./images";
+import { appendQuote, QuoteButton, quoteBlock, useChatSelection, type QuoteSelection } from "./quote";
+import type { ContentPart } from "@tanstack/ai";
 import {
   ApprovalCardView,
   BackToCliDialog,
   ChatItem,
   Composer,
   HandoverPage,
+  partText,
   QuestionStub,
   TopBar,
   TrustCardView,
 } from "./components";
 import { ChatConnection } from "./chat-connection";
+import { HistoryPanel } from "./HistoryPanel";
 import { Connection } from "./connection";
 import { QuestionPane } from "./QuestionPane";
 import { ScreenPane, type ScreenPaneHandle } from "./ScreenPane";
@@ -30,27 +39,84 @@ function Rail(props: {
   live: boolean;
   send: (m: ClientMsg) => void;
   sendScreen: () => Promise<void>;
+  onError: (message: string) => void;
+  focusSignal: number;
 }) {
   const { state, send } = props;
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const attach = async (files: File[]) => {
+    try {
+      const next = [...attachments, ...(await Promise.all(files.map(readImage)))];
+      const problem = attachmentProblem(next);
+      if (problem) props.onError(problem);
+      else setAttachments(next);
+    } catch (e) {
+      props.onError((e as Error).message);
+    }
+  };
   const { messages, sendMessage } = useChat({ connection: props.chatConn, threadId: props.threadId, live: true });
   const chatEnd = useRef<HTMLDivElement>(null);
+  const results = useMemo(() => toolResults(messages), [messages]);
+  const [since, setSince] = useState(() => Date.now());
+  useEffect(() => {
+    if (state.busy) setSince(Date.now());
+  }, [state.busy]);
+  const working = state.busy && !state.cards.length && !state.screen;
+  const stop = () => send({ type: "interrupt" });
 
   // Braces matter: Chromium's scrollIntoView returns a Promise, and an effect's return value is its cleanup.
   useEffect(() => {
     chatEnd.current?.scrollIntoView?.({ block: "end" });
-  }, [messages, state.cards.length]);
+  }, [messages, state.cards.length, working]);
+
+  /** The user's sent messages, oldest first, for Arrow Up in the composer. */
+  const sent = useMemo(() => {
+    const list: string[] = [];
+    for (const m of messages) {
+      if (m.role !== "user") continue;
+      const text = partText(m);
+      if (text.trim() && list[list.length - 1] !== text) list.push(text);
+    }
+    return list;
+  }, [messages]);
+
+  const canRewind = props.live && !state.busy;
+  const rewind = (m: (typeof messages)[number]) => {
+    send({ type: "rewind", messageId: m.id });
+    props.setDraft(partText(m));
+  };
 
   const onComposerSend = (text: string) => {
     if (state.screen) return void props.sendScreen();
-    void sendMessage(text);
+    const bash = /^\s*!([\s\S]*)$/.exec(text);
+    if (bash && !attachments.length) {
+      const command = bash[1]!.trim();
+      if (command) {
+        send({ type: "bash", command });
+        props.setDraft("");
+      }
+      return;
+    }
+    if (attachments.length) {
+      const content: ContentPart[] = attachments.map((a) => ({ type: "image", source: { type: "data", value: a.data, mimeType: a.mimeType } }));
+      if (text.trim()) content.push({ type: "text", content: text });
+      void sendMessage({ content });
+      setAttachments([]);
+    } else void sendMessage(text);
     props.setDraft("");
   };
 
   return (
     <div className="rail">
       <div className="chat" aria-live="polite">
-        {messages.map((m) => (
-          <ChatItem key={m.id} message={m} />
+        {messages.map((m, i) => (
+          <ChatItem
+            key={m.id}
+            message={m}
+            results={results}
+            live={state.busy && i === messages.length - 1}
+            onRewind={canRewind && m.role === "user" ? () => rewind(m) : undefined}
+          />
         ))}
         {state.cards.map((card: Card) =>
           card.kind === "approval" ? (
@@ -61,37 +127,75 @@ function Rail(props: {
             <QuestionStub key={card.id} count={card.questions.length} />
           ),
         )}
-        {state.busy && !state.cards.length && !state.screen && <div className="working">Claude is working…</div>}
+        {working && <Working messages={messages} results={results} since={since} onStop={stop} />}
         <div ref={chatEnd} />
       </div>
-      <Composer disabled={!props.live} value={props.draft} onChange={props.setDraft} onSend={onComposerSend} />
+      <Composer
+        disabled={!props.live}
+        value={props.draft}
+        onChange={props.setDraft}
+        onSend={onComposerSend}
+        onEscape={state.busy ? stop : undefined}
+        attachments={attachments}
+        onAttach={(files) => void attach(files)}
+        onRemoveAttachment={(id) => setAttachments((list) => list.filter((a) => a.id !== id))}
+        focusSignal={props.focusSignal}
+        commands={state.commands}
+        history={sent}
+      />
     </div>
   );
 }
 
 export function App({ connect = true }: { connect?: boolean }) {
+  return (
+    <AppHotkeysRoot>
+      <AppBody connect={connect} />
+    </AppHotkeysRoot>
+  );
+}
+
+const RAIL_HOTKEY_STEP = 48;
+
+function AppBody({ connect }: { connect: boolean }) {
   const [state, dispatch] = useReducer(reduce, initialState);
   const [draft, setDraft] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [railWidth, setRailWidth] = useRailWidth();
   const conn = useRef<Connection | null>(null);
   const pane = useRef<ScreenPaneHandle>(null);
-  const chatConn = useMemo(() => new ChatConnection((m) => conn.current?.send(m)), []);
+  // One ChatConnection per thread: after a session switch the old Rail must not swallow the new snapshot.
+  const newChat = useCallback((threadId: string) => ({ threadId, conn: new ChatConnection((m) => conn.current?.send(m)) }), []);
+  const chatRef = useRef(newChat(""));
+  const [chatConn, setChatConn] = useState(chatRef.current.conn);
 
   useEffect(() => {
     if (!connect) return;
     const c = new Connection(
       (m) => {
+        if (m.type === "hello" && m.threadId !== chatRef.current.threadId) {
+          chatRef.current = newChat(m.threadId);
+          setChatConn(chatRef.current.conn);
+        }
         dispatch(m);
         // useChat applies the transcript and the live chunks; a hello is a fresh snapshot of the transcript.
-        if (m.type === "hello") chatConn.push({ type: "MESSAGES_SNAPSHOT", messages: m.messages, timestamp: Date.now() });
-        else if (m.type === "agui") chatConn.push(m.chunk);
+        if (m.type === "hello") chatRef.current.conn.push({ type: "MESSAGES_SNAPSHOT", messages: m.messages, timestamp: Date.now() });
+        else if (m.type === "agui") chatRef.current.conn.push(m.chunk);
       },
       (connected) => dispatch({ type: "connected", connected }),
     );
     conn.current = c;
     c.open();
     return () => c.close();
-  }, [connect, chatConn]);
+  }, [connect, newChat]);
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const openHistory = () => {
+    setHistoryOpen(true);
+    send({ type: "list-sessions" });
+  };
+  // A switch (or a new session) arrives as a hello with a new thread id: that ends the panel's job.
+  useEffect(() => setHistoryOpen(false), [state.threadId]);
 
   useEffect(() => {
     if (!state.error) return;
@@ -99,7 +203,23 @@ export function App({ connect = true }: { connect?: boolean }) {
     return () => clearTimeout(t);
   }, [state.error]);
 
+  const [quote, setQuote] = useState<QuoteSelection | null>(null);
+  const [focusSignal, setFocusSignal] = useState(0);
+  const chatRoot = useCallback(() => document.querySelector(".rail .chat"), []);
+  const onChatSelection = useCallback((q: QuoteSelection | null) => setQuote((prev) => q ?? (prev?.source === "chat" ? null : prev)), []);
+  const onScreenSelection = useCallback((q: QuoteSelection | null) => setQuote((prev) => q ?? (prev?.source === "screen" ? null : prev)), []);
+  const dismissQuote = useCallback(() => setQuote(null), []);
+  useChatSelection(chatRoot, onChatSelection);
+  const insertQuote = () => {
+    if (!quote) return;
+    setDraft((d) => appendQuote(d, quoteBlock(quote.text, quote.file)));
+    setQuote(null);
+    document.getSelection()?.removeAllRanges();
+    setFocusSignal((n) => n + 1);
+  };
+
   const send = useCallback((m: ClientMsg) => conn.current?.send(m), []);
+  const onError = useCallback((message: string) => dispatch({ type: "error", message }), []);
   const onScreenEvent = useCallback((event: unknown) => {
     if (state.screen) send({ type: "screen-event", id: state.screen.id, event });
   }, [send, state.screen]);
@@ -125,6 +245,55 @@ export function App({ connect = true }: { connect?: boolean }) {
   const question = state.cards.find((c): c is QuestionCard => c.kind === "question");
   const live = !state.stopped && state.auth !== "failed";
 
+  // Stepping back through earlier screens: `viewing` is the earlier screen in view, null for the current one.
+  const active = state.screen ?? state.sentScreen;
+  const [viewing, setViewing] = useState<string | null>(null);
+  // A new screen from Claude takes the pane back.
+  useEffect(() => setViewing(null), [state.screen?.id]);
+  const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
+  const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
+  const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
+  const shownIndex = previewed ? viewIndex : activeIndex;
+  const stepScreen = (d: -1 | 1) => {
+    // From the empty pane, back goes to the last screen.
+    const to = (shownIndex >= 0 ? shownIndex : state.screens.length) + d;
+    if (to < 0 || to >= state.screens.length) return;
+    setViewing(to === activeIndex ? null : state.screens[to]!.id);
+  };
+  const nav =
+    shownIndex >= 0
+      ? {
+          index: shownIndex + 1,
+          total: state.screens.length,
+          onBack: shownIndex > 0 ? () => stepScreen(-1) : undefined,
+          onForward: shownIndex < state.screens.length - 1 ? () => stepScreen(1) : undefined,
+        }
+      : undefined;
+
+  // App shortcuts. Each overlay mounts an exclusive hotkey scope, which suspends these while it is open.
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const hotkeys = useAppHotkeys();
+  const inApp = !state.handover;
+  const scrollChat = (top: boolean) => {
+    const chat = chatRoot();
+    chat?.scrollTo?.({ top: top ? 0 : chat.scrollHeight });
+  };
+  const resizeRail = (delta: number) => {
+    const total = document.querySelector(".body")?.clientWidth || window.innerWidth;
+    setRailWidth(clampRail(railWidth + delta, total));
+  };
+  useHotkey(hotkeys["chat.focus"], () => setFocusSignal((n) => n + 1), { enabled: inApp && live && Boolean(state.threadId) });
+  useHotkey(hotkeys["chat.stop"], () => send({ type: "interrupt" }), { enabled: inApp && state.busy });
+  useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
+  useHotkey(hotkeys["chat.end"], () => scrollChat(false), { enabled: inApp });
+  useHotkey(hotkeys["screen.send"], () => void sendScreen(), { enabled: inApp && live && Boolean(state.screen) });
+  useHotkey(hotkeys["screen.back"], () => stepScreen(-1), { enabled: inApp && !question && state.screens.length > 0 });
+  useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && !question && state.screens.length > 0 });
+  useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp });
+  useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp });
+  useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: inApp && !state.stopped });
+  useHotkey(hotkeys["app.shortcuts"], () => setShowShortcuts(true));
+
   return (
     <div className="app">
       <TopBar
@@ -135,11 +304,14 @@ export function App({ connect = true }: { connect?: boolean }) {
         connected={state.connected}
         backPressed={confirming}
         onBack={() => setConfirming(true)}
+        onShortcuts={() => setShowShortcuts(true)}
+        onHistory={state.threadId ? openHistory : undefined}
+        usage={state.threadId ? state.usage : undefined}
       />
       {state.handover ? (
         <HandoverPage handover={state.handover} />
       ) : (
-        <div className="body">
+        <div className="body" style={{ "--rail-w": `${railWidth}px` } as CSSProperties}>
           {state.threadId ? (
             <Rail
               key={state.threadId}
@@ -151,6 +323,8 @@ export function App({ connect = true }: { connect?: boolean }) {
               live={live}
               send={send}
               sendScreen={sendScreen}
+              onError={onError}
+              focusSignal={focusSignal}
             />
           ) : (
             <div className="rail">
@@ -158,21 +332,70 @@ export function App({ connect = true }: { connect?: boolean }) {
               <Composer disabled value="" onChange={() => {}} onSend={() => {}} />
             </div>
           )}
+          <Splitter width={railWidth} onChange={setRailWidth} />
           {question ? (
             <QuestionPane key={question.id} card={question} onAnswer={(answer) => send({ type: "answer", id: question.id, answer })} />
-          ) : state.screen ? (
-            <ScreenPane ref={pane} screen={state.screen} disabled={!live} onSend={() => void sendScreen()} onEvent={onScreenEvent} />
           ) : (
-            <div className="pane">
-              <div className="pane-empty">
-                {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
-              </div>
-            </div>
+            <>
+              {active && (
+                // The same element for a waiting and a sent screen, so the frame stays loaded after Send.
+                // Hidden, not unmounted, while an earlier screen is previewed: the picks so far survive.
+                <ScreenPane
+                  ref={pane}
+                  screen={active}
+                  sent={state.screen ? null : { busy: state.busy }}
+                  disabled={!live}
+                  onSend={() => void sendScreen()}
+                  onEvent={onScreenEvent}
+                  onSelection={onScreenSelection}
+                  nav={previewed ? undefined : nav}
+                  hidden={previewed !== null}
+                />
+              )}
+              {previewed && (
+                <ScreenPane
+                  key={previewed.id}
+                  screen={previewed}
+                  disabled
+                  onSend={() => {}}
+                  onEvent={() => {}}
+                  onSelection={onScreenSelection}
+                  nav={nav}
+                  preview={{ onExit: () => setViewing(null), exitLabel: active ? "Back to the current screen" : "Close" }}
+                />
+              )}
+              {!active && !previewed && (
+                <div className="pane">
+                  <div className="pane-empty">
+                    {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
+                    {state.screens.length > 0 && (
+                      <button className="btn-ghost step-back" onClick={() => stepScreen(-1)}>
+                        ‹ Step back to the last screen
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
+      {quote && !state.handover && <QuoteButton at={quote} onQuote={insertQuote} onDismiss={dismissQuote} />}
       {confirming && !state.handover && (
         <BackToCliDialog cards={state.cards} screenFile={state.screen?.file ?? null} onStay={() => setConfirming(false)} onGo={() => void goBack()} />
+      )}
+      {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {historyOpen && !state.handover && (
+        <HistoryPanel
+          sessions={state.sessions?.list ?? null}
+          current={state.sessions?.current ?? state.context?.sessionId ?? null}
+          currentCwd={state.context?.cwd ?? null}
+          preview={state.preview}
+          onPreview={(sessionId) => send({ type: "preview-session", sessionId })}
+          onContinue={(sessionId) => send({ type: "switch-session", sessionId })}
+          onNew={() => send({ type: "new-session" })}
+          onClose={() => setHistoryOpen(false)}
+        />
       )}
       {state.error && (
         <div className="error-toast" role="alert" onClick={() => dispatch({ type: "dismiss-error" })}>

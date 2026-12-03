@@ -1,4 +1,4 @@
-import type { AuthState, Card, Handover, ScreenCard, ServerMsg, SessionContext } from "../../server/protocol";
+import { EMPTY_USAGE, type AuthState, type Card, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SlashCommandInfo, type UsageInfo } from "../../server/protocol";
 
 export type State = {
   connected: boolean;
@@ -8,10 +8,19 @@ export type State = {
   threadId: string;
   cards: Card[];
   screen: ScreenCard | null;
+  /** The screen the user last sent: shown dimmed until Claude shows the next one. */
+  sentScreen: ScreenCard | null;
+  /** Every screen shown so far, oldest first: the pane can step back through them. */
+  screens: ScreenCard[];
   busy: boolean;
+  usage: UsageInfo;
+  commands: SlashCommandInfo[];
   handover: Handover | null;
   stopped: boolean;
   error: string | null;
+  /** History panel data: the session list (null until asked) and the last preview loaded. */
+  sessions: { list: SessionSummary[]; current: string | null } | null;
+  preview: { sessionId: string; cwd: string; messages: unknown[] } | null;
 };
 
 export const initialState: State = {
@@ -21,10 +30,16 @@ export const initialState: State = {
   threadId: "",
   cards: [],
   screen: null,
+  sentScreen: null,
+  screens: [],
   busy: false,
+  usage: EMPTY_USAGE,
+  commands: [],
   handover: null,
   stopped: false,
   error: null,
+  sessions: null,
+  preview: null,
 };
 
 export type Action = ServerMsg | { type: "connected"; connected: boolean } | { type: "dismiss-error" };
@@ -41,7 +56,12 @@ export function reduce(s: State, a: Action): State {
         threadId: a.threadId,
         cards: a.cards,
         screen: a.screen,
+        // A new thread id is another session: the last session's sent screen does not belong to it.
+        sentScreen: a.screen || a.threadId !== s.threadId ? null : s.sentScreen,
+        screens: a.screens ?? s.screens,
         busy: a.busy,
+        usage: a.usage ?? s.usage,
+        commands: a.commands ?? [],
         handover: a.handover,
         stopped: a.stopped,
       };
@@ -52,23 +72,36 @@ export function reduce(s: State, a: Action): State {
     case "card-closed":
       return { ...s, cards: s.cards.filter((c) => c.id !== a.id) };
     case "screen":
-      return { ...s, screen: a.screen };
+      return {
+        ...s,
+        screen: a.screen,
+        sentScreen: null,
+        screens: s.screens.some((x) => x.id === a.screen.id) ? s.screens : [...s.screens, a.screen],
+      };
     case "screen-closed":
-      return s.screen?.id === a.id ? { ...s, screen: null } : s;
+      return s.screen?.id === a.id ? { ...s, screen: null, sentScreen: a.status === "sent" ? s.screen : null } : s;
     case "auth":
       return { ...s, auth: a.auth };
     case "context":
       return { ...s, context: a.context };
     case "busy":
       return { ...s, busy: a.busy };
+    case "usage":
+      return { ...s, usage: a.usage };
+    case "commands":
+      return { ...s, commands: a.commands };
     case "handover":
-      return { ...s, handover: a.handover, stopped: true, cards: [], screen: null, busy: false };
+      return { ...s, handover: a.handover, stopped: true, cards: [], screen: null, sentScreen: null, busy: false };
     case "server-stopped":
-      return { ...s, stopped: true, cards: [], screen: null, busy: false };
+      return { ...s, stopped: true, cards: [], screen: null, sentScreen: null, busy: false };
     case "error":
       return { ...s, error: a.message };
     case "dismiss-error":
       return { ...s, error: null };
+    case "sessions":
+      return { ...s, sessions: { list: a.sessions, current: a.current } };
+    case "session-preview":
+      return { ...s, preview: { sessionId: a.sessionId, cwd: a.cwd, messages: a.messages } };
   }
 }
 

@@ -37,7 +37,9 @@ afterEach(async () => {
   await server.close();
 });
 
-const get = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers, redirect: "manual" });
+const get = (path: string, headers: Record<string, string> = {}) => fetch(/^https?:/.test(path) ? path : base + path, { headers, redirect: "manual" });
+/** A path on the screen-only listener. */
+const sget = (path: string) => get(server.screenOrigin + path);
 const cookie = () => ({ cookie: `${cookieName(port)}=${KEY}` });
 
 function wsOpen(opts: { path?: string; origin?: string | null; host?: string } = {}): Promise<{ ws: WebSocket; first: Promise<ServerMsg> } | number> {
@@ -93,8 +95,12 @@ describe("server/http.ts Origin and Host", () => {
 });
 
 describe("server/http.ts bind", () => {
-  it("listens on 127.0.0.1 only", () => {
+  it("listens on 127.0.0.1 only, screens on a second port", () => {
     expect((server.http.address() as { address: string }).address).toBe("127.0.0.1");
+    const screens = server.screens.address() as { address: string; port: number };
+    expect(screens.address).toBe("127.0.0.1");
+    expect(screens.port).not.toBe(port);
+    expect(server.screenOrigin).toBe(`http://127.0.0.1:${screens.port}`);
   });
 });
 
@@ -103,20 +109,24 @@ describe("server/http.ts headers", () => {
     const r = await get("/", cookie());
     expect(r.headers.get("x-frame-options")).toBe("DENY");
     expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(r.headers.get("content-security-policy")).toContain(`frame-src 'self' ${server.screenOrigin};`);
   });
-  it("screen route: CSP with nonce, no network, framed by self only", async () => {
+  it("screen route: on the screen port, CSP with nonce, no network, framed by the app only", async () => {
     const shown = hub.screens.show("layout.html", "<h2>Pick</h2><script>alert(1)</script>");
     const id = hub.screens.current()!.id;
+    // Cross-origin to the app: that isolates the frame now that it has no sandbox (desktop browser, 2026-12-03).
+    expect(new URL(server.screenUrl(id)).origin).toBe(server.screenOrigin);
+    expect(server.screenOrigin).not.toBe(base);
     const r = await get(server.screenUrl(id));
     expect(r.status).toBe(200);
     const csp = r.headers.get("content-security-policy")!;
     expect(csp).toMatch(/script-src 'nonce-[^']+'/);
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("connect-src 'none'");
-    expect(csp).toContain("frame-ancestors 'self'");
-    // The sandboxed frame's origin is opaque, so 'self' would block every files/ image (Phase 5 compare, 2026-12-03).
-    expect(csp).toContain(`img-src http://127.0.0.1:${new URL(server.url).port} data:`);
-    expect(csp).not.toContain("img-src 'self'");
+    expect(csp).toContain(`frame-ancestors ${base} http://localhost:${port}`);
+    expect(csp).not.toContain("frame-ancestors 'self'");
+    expect(csp).toContain("img-src 'self' data:");
+    expect(r.headers.get("cross-origin-resource-policy")).toBe("same-site");
     expect(r.headers.get("x-frame-options")).toBeNull();
     const nonce = /nonce-([^']+)/.exec(csp)![1]!;
     const body = await r.text();
@@ -128,8 +138,19 @@ describe("server/http.ts headers", () => {
   it("screen route needs the screen cap, not the session key", async () => {
     void hub.screens.show("a.html", "<p>x</p>");
     const id = hub.screens.current()!.id;
-    expect((await get(`/cap/${KEY}/${id}`)).status).toBe(403);
-    expect((await get(`/cap/${CAP}/unknown-id`)).status).toBe(404);
+    expect((await sget(`/cap/${KEY}/${id}`)).status).toBe(403);
+    expect((await sget(`/cap/${CAP}/unknown-id`)).status).toBe(404);
+    hub.screens.cancel();
+  });
+  it("the app port no longer serves screens; the screen port serves nothing else", async () => {
+    void hub.screens.show("a.html", "<p>x</p>");
+    const id = hub.screens.current()!.id;
+    expect((await get(`/cap/${CAP}/${id}`)).status).toBe(403);
+    expect((await get(`/cap/${CAP}/${id}`, cookie())).status).toBe(404);
+    expect((await sget(`/cap/${CAP}/${id}`)).status).toBe(200);
+    expect((await sget("/")).status).toBe(404);
+    expect((await sget(`/?key=${KEY}`)).status).toBe(404);
+    expect((await sget("/assets/app.js")).status).toBe(404);
     hub.screens.cancel();
   });
 });
@@ -142,11 +163,11 @@ describe("server/http.ts files", () => {
     symlinkSync(join(files.dir, "outside.txt"), join(files.content, "link.txt"));
     writeFileSync(join(files.content, "hard-src.txt"), "h");
     linkSync(join(files.content, "hard-src.txt"), join(files.content, "hard.txt"));
-    const f = (n: string) => get(`/cap/${CAP}/files/${n}`).then((r) => r.status);
+    const f = (n: string) => sget(`/cap/${CAP}/files/${n}`).then((r) => r.status);
     expect(await f("shot.png")).toBe(200);
-    // Readable by the opaque-origin screen frame (Phase 5 compare: same-origin CORP blocked every image).
-    expect((await get(`/cap/${CAP}/files/shot.png`)).headers.get("cross-origin-resource-policy")).toBe("cross-origin");
-    expect((await get(`/cap/wrong-cap/files/shot.png`)).status).toBe(403);
+    // Same origin as the screen frame that shows them, so same-origin CORP holds.
+    expect((await sget(`/cap/${CAP}/files/shot.png`)).headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect((await sget(`/cap/wrong-cap/files/shot.png`)).status).toBe(403);
     expect(await f("..%2Foutside.txt")).toBe(404);
     expect(await f(".secret")).toBe(404);
     expect(await f("link.txt")).toBe(404);

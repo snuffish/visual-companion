@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ScreenCard } from "../../server/protocol";
-import { SCREEN_SANDBOX, screenMessage, type ParentMsg, type ScreenState } from "./frame-protocol";
+import { QUOTE_MAX, screenMessage, screenOrigin, type ParentMsg, type ScreenState } from "./frame-protocol";
+import type { QuoteSelection } from "./quote";
 
 export type ScreenPaneHandle = {
   /** Current picks from the frame (asks it, falls back to the last state it reported). */
@@ -11,13 +12,44 @@ const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, co
 
 type Props = {
   screen: ScreenCard;
+  /** Set once the user sent this screen: it stays in view, dimmed, until Claude shows the next one. */
+  sent?: { busy: boolean } | null;
   disabled: boolean;
   onSend: () => void;
   onEvent: (event: unknown) => void;
+  /** Text selected in the frame, placed in viewport coordinates; null when the selection ends. */
+  onSelection?: (q: QuoteSelection | null) => void;
+  /** Where this screen sits among every screen shown, with the step buttons (absent at either end). */
+  nav?: ScreenNav;
+  /** An earlier screen, looked at again: read-only, nothing reaches Claude. `onExit` returns to the current one. */
+  preview?: { onExit: () => void; exitLabel: string } | null;
+  /** Kept mounted but out of view while an earlier screen is previewed, so its picks survive. */
+  hidden?: boolean;
 };
 
-/** The screen pane: header, sandboxed frame, footer summary and Send (pick A layout, pick B comments). */
-export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, disabled, onSend, onEvent }, ref) {
+export type ScreenNav = { index: number; total: number; onBack?: () => void; onForward?: () => void };
+
+/** ‹ screen 2 of 5 › */
+export function ScreenSteps({ nav }: { nav: ScreenNav }) {
+  return (
+    <span className="steps">
+      <button aria-label="Previous screen" title="Step back to the previous screen" disabled={!nav.onBack} onClick={nav.onBack}>
+        ‹
+      </button>
+      <span>
+        screen {nav.index} of {nav.total}
+      </span>
+      <button aria-label="Next screen" title="Step forward to the next screen" disabled={!nav.onForward} onClick={nav.onForward}>
+        ›
+      </button>
+    </span>
+  );
+}
+
+const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+
+/** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
+export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const last = useRef<ScreenState>(EMPTY);
   const waiters = useRef<((s: ScreenState) => void)[]>([]);
@@ -39,13 +71,21 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         setSummary(m.summary);
         if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
       } else if (m.type === "comment-mode") setCommentMode(m.on);
-      else if (m.type === "event") onEvent(m.event);
+      else if (m.type === "event") {
+        if (!preview) onEvent(m.event);
+      }
+      else if (m.type === "selection") {
+        const r = m.rect;
+        const box = frame.current?.getBoundingClientRect();
+        if (typeof m.text !== "string" || !m.text || !r || !box || ![r.x, r.y, r.w, r.h].every(num)) return onSelection?.(null);
+        onSelection?.({ text: m.text.slice(0, QUOTE_MAX), x: box.left + r.x + r.w / 2, y: box.top + r.y, source: "screen", file: screen.file });
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onEvent]);
+  }, [onEvent, onSelection, screen.file, preview]);
 
-  const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, "*");
+  const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, screenOrigin(screen.url));
 
   useImperativeHandle(ref, () => ({
     collect: () =>
@@ -70,24 +110,47 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   };
 
   return (
-    <div className="pane">
+    <div className={preview ? "pane preview" : sent ? "pane sent" : "pane"} hidden={hidden}>
       <div className="pane-h">
         <span>{screen.file}</span>
         <span className="row" style={{ alignItems: "center", gap: 10 }}>
-          <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
-            {commentMode ? "✎ Comment mode on (C)" : "✎ Comment (C)"}
-          </button>
-          <span>
-            screen {screen.index} of {screen.total}
-          </span>
+          {!sent && !preview && (
+            <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
+              {commentMode ? "✎ Comment mode on (C)" : "✎ Comment (C)"}
+            </button>
+          )}
+          {nav ? (
+            <ScreenSteps nav={nav} />
+          ) : (
+            <span>
+              screen {screen.index} of {screen.total}
+            </span>
+          )}
         </span>
       </div>
-      <iframe ref={frame} key={screen.id} className="screen-frame" title={screen.file} sandbox={SCREEN_SANDBOX} src={screen.url} />
+      <iframe ref={frame} key={screen.id} className="screen-frame" title={screen.file} src={screen.url} />
       <div className="sfoot">
-        <span>{summary}</span>
-        <button className="send" onClick={onSend} disabled={disabled}>
-          Send to Claude
-        </button>
+        <span>{preview ? "Earlier screen · read-only, nothing here reaches Claude" : summary}</span>
+        {preview ? (
+          <button className="send" onClick={preview.onExit}>
+            {preview.exitLabel}
+          </button>
+        ) : sent ? (
+          <span className="sent-note" role="status">
+            {sent.busy && (
+              <span className="dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
+            {sent.busy ? "Sent · Claude is working…" : "Sent to Claude"}
+          </span>
+        ) : (
+          <button className="send" onClick={onSend} disabled={disabled}>
+            Send to Claude
+          </button>
+        )}
       </div>
     </div>
   );

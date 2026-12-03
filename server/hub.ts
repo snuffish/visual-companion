@@ -1,16 +1,30 @@
 import { randomUUID } from "node:crypto";
 import { EventType, type StreamChunk } from "@tanstack/ai";
 import { STOPPED_CODE } from "./agui.js";
-import { checkMessage } from "./caps.js";
+import { checkImages, checkMessage } from "./caps.js";
 import { realClock, type Clock } from "./lifecycle.js";
 import { CardBroker } from "./permissions.js";
-import { CAPS, type AuthState, type ClientMsg, type Handover, type ServerMsg, type SessionContext } from "./protocol.js";
+import type { UIMessage } from "@tanstack/ai";
+import { SESSION_ID } from "./history.js";
+import { CAPS, EMPTY_USAGE, type SessionSummary, type AuthState, type ClientMsg, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "./protocol.js";
+
+/** One reading from the agent: fields to overwrite, and/or one rate-limit window. */
+export type UsageUpdate = { fields?: Partial<Omit<UsageInfo, "rateLimits">>; rateLimit?: RateLimit };
 import { Transcript } from "./transcript.js";
+import { bashContext, runShell, type ShellFn } from "./bash.js";
+import { promptText } from "./history.js";
 import { ScreenBroker } from "./show-screen.js";
 import type { SessionFiles } from "./session-files.js";
 
 export type Client = { send: (msg: ServerMsg) => void };
-export type AgentLike = { send: (text: string, runId?: string) => void; interrupt: () => Promise<void>; close: () => void; sessionId: string | null };
+export type AgentLike = {
+  send: (text: string, runId?: string, images?: ImageInput[], uuid?: string) => void;
+  /** Adds a message to the conversation without starting a turn. */
+  append?: (text: string, uuid?: string) => void;
+  interrupt: () => Promise<void>;
+  close: () => void;
+  sessionId: string | null;
+};
 
 export const DISCONNECT_GRACE_MS = 30_000;
 /** A client-made run id is echoed on the wire, so it must be a short plain token. */
@@ -35,9 +49,27 @@ export type HubOptions = {
   onClientsChanged?: (n: number) => void;
   onBusyChanged?: (busy: boolean) => void;
   onHandover?: (h: Handover) => void;
+  /** Past sessions for the History panel. */
+  history?: {
+    list: () => Promise<SessionSummary[]>;
+    preview: (sessionId: string) => Promise<{ cwd: string; messages: UIMessage[] }>;
+  };
+  /** Stop this session and start another: a fork of a past session, or a fresh one in the current folder. */
+  onSwitch?: (target: SwitchTarget) => Promise<void>;
+  /** Runs `! <cmd>` commands; the real shell by default. */
+  shell?: ShellFn;
   graceMs?: number;
   clock?: Clock;
 };
+
+export type SwitchTarget =
+  | { kind: "fork"; sessionId: string }
+  | { kind: "new" }
+  /** Continue this session cut just before one of the user's messages; `before` is the chat up to there. */
+  | { kind: "rewind"; sessionId: string; messageId: string; fromEnd: number; text: string; before: UIMessage[] };
+
+/** Messages that still work after the agent stopped: they are how the user moves on. */
+const HISTORY_TYPES = new Set(["list-sessions", "preview-session", "switch-session", "new-session"]);
 
 /**
  * The app session: browser tabs, chat log, cards, the current screen and the agent.
@@ -47,10 +79,13 @@ export class Hub {
   readonly cards: CardBroker;
   readonly screens: ScreenBroker;
   private clients = new Set<Client>();
-  readonly threadId: string;
+  /** Changes on a session switch, so every tab starts a fresh chat. */
+  threadId: string;
   private transcript = new Transcript();
   private auth: AuthState = "starting";
   private busy = false;
+  private usage: UsageInfo = EMPTY_USAGE;
+  private commands: SlashCommandInfo[] = [];
   private handover: Handover | null = null;
   private stopped = false;
   private agent: AgentLike | null = null;
@@ -95,7 +130,12 @@ export class Hub {
       this.clock.clearTimeout(this.grace);
       this.grace = null;
     }
-    client.send({
+    client.send(this.hello());
+    this.opts.onClientsChanged?.(this.clients.size);
+  }
+
+  private hello(): ServerMsg {
+    return {
       type: "hello",
       context: this.opts.context,
       auth: this.auth,
@@ -106,8 +146,55 @@ export class Hub {
       busy: this.busy,
       handover: this.handover,
       stopped: this.stopped,
-    });
-    this.opts.onClientsChanged?.(this.clients.size);
+      usage: this.usage,
+      commands: this.commands,
+      screens: this.screens.history(),
+    };
+  }
+
+  /**
+   * Leaves the current session for another: open cards are denied, a waiting screen is cancelled,
+   * and every tab gets a hello with a new thread id and the new session's history.
+   * The caller has already stopped the old agent; it attaches the new one when it is ready.
+   */
+  reset(context: SessionContext, history: UIMessage[] = []): void {
+    this.cards.cancelAll("The user switched to another session.");
+    this.screens.cancel();
+    this.agent = null;
+    this.opts.context = context;
+    this.threadId = randomUUID();
+    this.transcript = new Transcript(history);
+    this.auth = "starting";
+    this.usage = EMPTY_USAGE;
+    this.commands = [];
+    this.stopped = false;
+    if (this.busy) {
+      this.busy = false;
+      this.opts.onBusyChanged?.(false);
+    }
+    this.broadcast(this.hello());
+  }
+
+  private async answerHistory(client: Client, msg: ClientMsg): Promise<void> {
+    try {
+      if (msg.type === "list-sessions") {
+        if (!this.opts.history) throw new Error("History is not available.");
+        const sessions = await this.opts.history.list();
+        client.send({ type: "sessions", sessions, current: this.opts.context.sessionId });
+      } else if (msg.type === "preview-session") {
+        if (!this.opts.history) throw new Error("History is not available.");
+        if (typeof msg.sessionId !== "string" || !SESSION_ID.test(msg.sessionId)) throw new Error("That is not a session id.");
+        const { cwd, messages } = await this.opts.history.preview(msg.sessionId);
+        client.send({ type: "session-preview", sessionId: msg.sessionId, cwd, messages: JSON.parse(JSON.stringify(messages)) as unknown[] });
+      } else if (msg.type === "switch-session" || msg.type === "new-session") {
+        if (!this.opts.onSwitch) throw new Error("Switching sessions is not available.");
+        if (msg.type === "new-session") return await this.opts.onSwitch({ kind: "new" });
+        if (typeof msg.sessionId !== "string" || !SESSION_ID.test(msg.sessionId)) throw new Error("That is not a session id.");
+        await this.opts.onSwitch({ kind: "fork", sessionId: msg.sessionId });
+      }
+    } catch (e) {
+      client.send({ type: "error", message: (e as Error).message });
+    }
   }
 
   /** Last tab gone: after the grace period, deny approvals and cancel the screen. */
@@ -121,6 +208,11 @@ export class Hub {
       this.cards.cancelAll("The browser tab was closed before the user answered.");
       this.screens.cancel();
     }, this.opts.graceMs ?? DISCONNECT_GRACE_MS);
+  }
+
+  /** History and switching are wired after construction: they need the agent launcher in main. */
+  configure(extra: Pick<HubOptions, "history" | "onSwitch">): void {
+    Object.assign(this.opts, extra);
   }
 
   attachAgent(agent: AgentLike): void {
@@ -157,13 +249,73 @@ export class Hub {
     this.broadcastSnapshot();
   }
 
-  /** The user's message: into the transcript, to every tab, then to the agent. */
-  submit(text: string, runId?: string): void {
+  setCommands(commands: SlashCommandInfo[]): void {
+    this.commands = commands;
+    this.broadcast({ type: "commands", commands });
+  }
+
+  /** Merges a usage reading from the agent and sends the whole meter to every tab. */
+  updateUsage(update: UsageUpdate): void {
+    const u = this.usage;
+    const rateLimits = update.rateLimit
+      ? [...u.rateLimits.filter((r) => r.window !== update.rateLimit!.window), update.rateLimit]
+      : u.rateLimits;
+    this.usage = { ...u, ...update.fields, rateLimits };
+    this.broadcast({ type: "usage", usage: this.usage });
+  }
+
+  /** The user's message: into the transcript, to every tab, then to the agent, under one uuid. */
+  submit(text: string, runId?: string, images: ImageInput[] = []): void {
     if (!this.agent) throw new Error("no agent");
-    this.transcript.addUser(text);
+    const id = randomUUID();
+    this.transcript.addUser(text, images, id);
     this.broadcastSnapshot();
     this.setBusy(true);
-    this.agent.send(text, runId);
+    this.agent.send(text, runId, images, id);
+  }
+
+  /** The `! <cmd>` running now; Stop aborts it. */
+  private bashRun: AbortController | null = null;
+
+  /** Runs a `! <cmd>` in the session folder; the command and its output join the conversation without a turn. */
+  async runBash(command: string): Promise<void> {
+    const agent = this.agent;
+    if (!agent) throw new Error("no agent");
+    const thread = this.threadId;
+    const id = randomUUID();
+    const ctl = new AbortController();
+    this.bashRun = ctl;
+    this.transcript.addBashCommand(command, id);
+    this.broadcastSnapshot();
+    this.setBusy(true);
+    try {
+      const result = await (this.opts.shell ?? runShell)(command, this.opts.context.cwd, ctl.signal);
+      // A switch while it ran: the result belongs to a session that is gone.
+      if (thread !== this.threadId) return;
+      this.transcript.addBashOutput(result);
+      this.broadcastSnapshot();
+      if (this.agent === agent) agent.append?.(bashContext(result), id);
+    } finally {
+      if (this.bashRun === ctl) {
+        this.bashRun = null;
+        if (thread === this.threadId) this.setBusy(false);
+      }
+    }
+  }
+
+  /** Checks a rewind request and asks main to continue the session cut before that message. */
+  private async rewind(client: Client, messageId: unknown): Promise<void> {
+    try {
+      if (!this.opts.onSwitch) throw new Error("Rewinding is not available.");
+      if (this.busy) throw new Error("Stop the turn before rewinding.");
+      const sessionId = this.agent?.sessionId ?? this.opts.context.sessionId;
+      if (!sessionId) throw new Error("There is nothing to rewind yet.");
+      const hit = typeof messageId === "string" ? this.transcript.rewindTo(messageId) : null;
+      if (!hit) throw new Error("That message is no longer in the chat.");
+      await this.opts.onSwitch({ kind: "rewind", sessionId, messageId: hit.message.id, fromEnd: hit.fromEnd, text: promptText(hit.message), before: hit.before });
+    } catch (e) {
+      client.send({ type: "error", message: (e as Error).message });
+    }
   }
 
   /** One AG-UI chunk from the agent: into the transcript and out to every tab. */
@@ -190,13 +342,17 @@ export class Hub {
   handle(client: Client, raw: unknown): void {
     const msg = raw as ClientMsg;
     if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
-    if (this.stopped || this.handover) return client.send({ type: "error", message: "This session has stopped." });
+    if (this.handover) return client.send({ type: "error", message: "This session has stopped." });
+    if (HISTORY_TYPES.has(msg.type)) return void this.answerHistory(client, msg);
+    if (this.stopped) return client.send({ type: "error", message: "This session has stopped." });
     switch (msg.type) {
       case "send": {
-        const checked = checkMessage(msg.text);
+        const images = checkImages(msg.images);
+        if (!images.ok) return client.send({ type: "error", message: images.error });
+        const checked = checkMessage(msg.text, images.value.length > 0);
         if (!checked.ok) return client.send({ type: "error", message: checked.error });
         if (!this.agent) return client.send({ type: "error", message: "Answer the card about this folder's settings first." });
-        this.submit(checked.value, typeof msg.runId === "string" && RUN_ID.test(msg.runId) ? msg.runId : undefined);
+        this.submit(checked.value, typeof msg.runId === "string" && RUN_ID.test(msg.runId) ? msg.runId : undefined, images.value);
         return;
       }
       case "answer": {
@@ -215,6 +371,24 @@ export class Hub {
       }
       case "screen-event":
         if (typeof msg.id === "string") this.screens.event(msg.id, msg.event);
+        return;
+      case "bash": {
+        const checked = checkMessage(msg.command, false);
+        if (!checked.ok) return client.send({ type: "error", message: checked.error });
+        if (!this.agent) return client.send({ type: "error", message: "Answer the card about this folder's settings first." });
+        if (this.busy) return client.send({ type: "error", message: "Wait for Claude to finish, or stop the turn, before running a command." });
+        void this.runBash(checked.value.trim()).catch((e) => client.send({ type: "error", message: (e as Error).message }));
+        return;
+      }
+      case "rewind":
+        void this.rewind(client, msg.messageId);
+        return;
+      case "interrupt":
+        if (this.bashRun) return void this.bashRun.abort();
+        if (!this.agent || !this.busy) return;
+        this.cards.cancelAll("The user stopped the turn.");
+        this.screens.cancel();
+        void this.agent.interrupt();
         return;
       case "back-to-cli":
         void this.backToCli();

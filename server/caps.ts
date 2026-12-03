@@ -1,4 +1,4 @@
-import { CAPS, type ScreenResult } from "./protocol.js";
+import { CAPS, IMAGE_TYPES, type ImageInput, type ScreenResult } from "./protocol.js";
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -59,9 +59,31 @@ export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
   }
 }
 
-/** Chat text from the composer. */
-export function checkMessage(raw: unknown): Checked<string> {
-  if (typeof raw !== "string" || !raw.trim()) return { ok: false, error: "message is empty" };
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** Pasted images from the composer: known types, valid base64, within the per-image and total caps. */
+export function checkImages(raw: unknown): Checked<ImageInput[]> {
+  if (raw === undefined) return { ok: true, value: [] };
+  if (!Array.isArray(raw)) return { ok: false, error: "images must be a list" };
+  if (raw.length > CAPS.images) return { ok: false, error: `at most ${CAPS.images} images per message` };
+  let total = 0;
+  const out: ImageInput[] = [];
+  for (const [i, img] of raw.entries()) {
+    if (!isObj(img) || typeof img.mimeType !== "string" || typeof img.data !== "string") return { ok: false, error: `image ${i + 1} is malformed` };
+    if (!(IMAGE_TYPES as readonly string[]).includes(img.mimeType)) return { ok: false, error: `image ${i + 1} must be PNG, JPEG, GIF or WebP` };
+    if (img.data.length > CAPS.imageChars) return { ok: false, error: `image ${i + 1} is too large` };
+    if (!BASE64.test(img.data)) return { ok: false, error: `image ${i + 1} is not valid base64` };
+    total += img.data.length;
+    out.push({ mimeType: img.mimeType, data: img.data });
+  }
+  if (total > CAPS.imagesTotalChars) return { ok: false, error: "the images are too large together" };
+  return { ok: true, value: out };
+}
+
+/** Chat text from the composer. Empty text is fine when the message carries images. */
+export function checkMessage(raw: unknown, hasImages = false): Checked<string> {
+  if (hasImages && (raw === undefined || raw === "")) return { ok: true, value: "" };
+  if (typeof raw !== "string" || (!raw.trim() && !hasImages)) return { ok: false, error: "message is empty" };
   if (raw.length > CAPS.message) return { ok: false, error: `message is longer than ${CAPS.message} characters` };
   return { ok: true, value: raw };
 }

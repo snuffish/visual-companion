@@ -20,6 +20,8 @@ export class ScreenBroker {
   private waiting: Waiting | null = null;
   private paths = new Map<string, string>();
   private total = 0;
+  /** Every screen shown, oldest first: the pane can step back through them. */
+  private shown: ScreenCard[] = [];
 
   constructor(
     private files: SessionFiles,
@@ -30,6 +32,10 @@ export class ScreenBroker {
 
   current(): ScreenCard | null {
     return this.waiting?.card ?? null;
+  }
+
+  history(): ScreenCard[] {
+    return [...this.shown];
   }
 
   /** HTML of any screen shown in this session, for the screen route. */
@@ -45,6 +51,7 @@ export class ScreenBroker {
     this.paths.set(id, path);
     this.total += 1;
     const card: ScreenCard = { id, file, index: this.total, total: this.total, url: this.urlFor(id) };
+    this.shown.push(card);
     return new Promise((resolve) => {
       this.waiting = { card, resolve };
       this.events.onScreen(card);

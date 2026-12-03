@@ -80,10 +80,18 @@ input[type="checkbox"][role="switch"]:checked::after { left: 14px; }
 /* Comments: amber pins with white ring, dashed amber outline, cream list beside the mockup */
 .vc-pin { position: absolute; z-index: 1000; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: #ff9f0a; color: #1d1d1f; font: 700 11px/20px system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 .vc-outline { position: absolute; z-index: 999; border: 2px dashed #ff9f0a; border-radius: 4px; pointer-events: none; }
-.vc-comments { position: fixed; top: 8px; right: 8px; width: 220px; display: none; max-height: calc(100% - 16px); overflow-y: auto; z-index: 1001; font: 11px/1.4 system-ui, sans-serif; color: #1d1d1f; }
-body.vc-has-comments { padding-right: 244px; }
+.vc-comments { position: fixed; top: 8px; right: 8px; width: 200px; display: none; max-height: calc(100% - 16px); overflow-y: auto; z-index: 1002; font: 11px/1.4 system-ui, sans-serif; color: #1d1d1f; }
 body.vc-has-comments .vc-comments { display: block; }
-.vc-comment { display: flex; gap: 6px; align-items: flex-start; border-left: 3px solid #ff9f0a; padding: 3px 6px; margin-bottom: 4px; background: #fff8ec; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.vc-index-item { display: flex; gap: 6px; align-items: center; border-left: 3px solid #ff9f0a; padding: 3px 6px; margin-bottom: 3px; background: #fff8ec; box-shadow: 0 1px 3px rgba(0,0,0,.12); cursor: pointer; }
+.vc-index-item:hover, .vc-index-item:focus-visible { background: #ffefd0; outline: none; }
+.vc-index-item b { flex-shrink: 0; min-width: 1.2em; }
+.vc-index-item span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-index-item.empty span { color: #8e8e93; font-style: italic; }
+.vc-index-item button, .vc-comment button { border: none; background: none; color: #8e8e93; cursor: pointer; padding: 0 2px; font-size: 12px; }
+.vc-comment { position: absolute; z-index: 1001; width: 180px; box-sizing: border-box; display: flex; gap: 6px; align-items: flex-start; border-left: 3px solid #ff9f0a; padding: 3px 6px; background: #fff8ec; box-shadow: 0 2px 6px rgba(0,0,0,.18); font: 11px/1.4 system-ui, sans-serif; color: #1d1d1f; cursor: auto; }
+.vc-comment.vc-flip { border-left: none; border-right: 3px solid #ff9f0a; }
+.vc-comment:focus-within { z-index: 1003; }
 .vc-comment b { flex-shrink: 0; }
 .vc-comment textarea { flex: 1; min-width: 0; border: none; background: transparent; resize: vertical; font: inherit; color: inherit; padding: 0; min-height: 1.4em; }
-.vc-comment button { border: none; background: none; color: #8e8e93; cursor: pointer; padding: 0 2px; font-size: 12px; }
+.vc-flash { animation: vc-flash .9s ease-out; }
+@keyframes vc-flash { 0% { box-shadow: 0 0 0 6px #ff9f0a; } 100% { box-shadow: 0 0 0 0 transparent; } }

@@ -53,7 +53,7 @@ describe("chat over useChat and AG-UI", () => {
     );
     await tick();
     expect(screen.getByText("hi there").className).toBe("msg-user");
-    expect(screen.getByText("hello back").className).toBe("msg-ai");
+    expect(screen.getByText("hello back").closest(".msg-ai")).toBeTruthy();
     expect(screen.getByText("Stopped.").className).toBe("msg-notice");
   });
 
@@ -67,7 +67,7 @@ describe("chat over useChat and AG-UI", () => {
     await s.push(agui({ type: "TEXT_MESSAGE_START", messageId: "m1", role: "assistant" }));
     await s.push(agui({ type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: "Hel" }));
     await tick();
-    expect(screen.getByText("Hel").className).toBe("msg-ai");
+    expect(screen.getByText("Hel").closest(".msg-ai")).toBeTruthy();
     await s.push(agui({ type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: "lo" }));
     await s.push(agui({ type: "TEXT_MESSAGE_END", messageId: "m1" }));
     for (const [id, name, input] of [
@@ -80,7 +80,7 @@ describe("chat over useChat and AG-UI", () => {
     }
     await s.push(agui({ type: "RUN_FINISHED", runId: "r1", threadId: "t1", finishReason: "stop" }));
     await tick();
-    expect(screen.getByText("Hello").className).toBe("msg-ai");
+    expect(screen.getByText("Hello").closest(".msg-ai")).toBeTruthy();
     expect(screen.getByText("▸ Bash · ls -la").className).toBe("msg-tool");
     expect(screen.getByText("▸ show_screen · a.html · waiting for Send")).toBeTruthy();
     expect(screen.queryByText(/AskUserQuestion/)).toBeNull();
@@ -94,7 +94,7 @@ describe("chat over useChat and AG-UI", () => {
     await tick();
     const box = screen.getByLabelText("Message Claude") as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "build it" } });
-    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(box, { key: "Enter" });
     await tick();
     const send = s.sent.find((m) => m.type === "send")!;
     expect(send).toMatchObject({ type: "send", text: "build it" });
@@ -104,5 +104,20 @@ describe("chat over useChat and AG-UI", () => {
     await s.push(agui({ type: "RUN_FINISHED", runId: send.runId, threadId: "t1", finishReason: "stop" }));
     await tick();
     expect(screen.getAllByText("build it")).toHaveLength(1);
+  });
+
+  it("Ctrl+Enter adds a new line at the caret and sends nothing", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    await s.push(hello());
+    await tick();
+    const box = screen.getByLabelText("Message Claude") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "ab" } });
+    box.setSelectionRange(1, 1);
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await tick();
+    expect(box.value).toBe("a\nb");
+    expect(s.sent.find((m) => m.type === "send")).toBeUndefined();
   });
 });
