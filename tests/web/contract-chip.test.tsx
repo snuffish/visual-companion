@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ContractChip } from "../../web/src/ContractChip";
 import { initialState, reduce, type Action } from "../../web/src/state";
 
@@ -25,5 +25,17 @@ describe("build contract chip", () => {
     rerender(<ContractChip contract={{ screen: "a.html", state: "proposed", rows: 3, open: 2 }} />);
     expect(screen.getByText("2 open")).toBeTruthy();
     expect(container.querySelectorAll(".contract-step.done")).toHaveLength(0);
+  });
+
+  it("offers Save to repo once approved, and shows Saved after", () => {
+    const onSave = vi.fn();
+    const { rerender } = render(<ContractChip contract={{ screen: "a.html", state: "compared", rows: 3, open: 0 }} onSave={onSave} />);
+    expect(screen.queryByRole("button", { name: "Save to repo" })).toBeNull();
+    rerender(<ContractChip contract={{ screen: "a.html", state: "approved", rows: 3, open: 0 }} onSave={onSave} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save to repo" }));
+    expect(onSave).toHaveBeenCalledWith("a.html");
+    rerender(<ContractChip contract={{ screen: "a.html", state: "approved", rows: 3, open: 0, recorded: "docs/decisions/0001-a.md" }} onSave={onSave} />);
+    expect(screen.queryByRole("button", { name: "Save to repo" })).toBeNull();
+    expect(screen.getByTitle("Decision record: docs/decisions/0001-a.md").textContent).toContain("Saved");
   });
 });

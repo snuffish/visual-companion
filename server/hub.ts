@@ -6,7 +6,7 @@ import { realClock, type Clock } from "./lifecycle.js";
 import { CardBroker } from "./permissions.js";
 import type { UIMessage } from "@tanstack/ai";
 import { SESSION_ID } from "./history.js";
-import { CAPS, EFFORT_LEVELS, EMPTY_USAGE, PERMISSION_MODES, type EffortLevel, type ModelOption, type SessionSettings, type VcPermissionMode, type SessionSummary, type AuthState, type ClientMsg, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "./protocol.js";
+import { CAPS, EFFORT_LEVELS, EMPTY_USAGE, PERMISSION_MODES, type EffortLevel, type ModelOption, type SessionSettings, type VcPermissionMode, type SessionSummary, type AuthState, type ClientMsg, type ScreenDiffResult, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "./protocol.js";
 
 /** One reading from the agent: fields to overwrite, and/or one rate-limit window. */
 export type UsageUpdate = { fields?: Partial<Omit<UsageInfo, "rateLimits">>; rateLimit?: RateLimit };
@@ -17,6 +17,7 @@ import { ScreenBroker, type ScreenOutcome } from "./show-screen.js";
 import { restoredAnswerText, type FoundScreens } from "./screen-log.js";
 import { headSha } from "./git.js";
 import { ContractStore } from "./contract.js";
+import { saveDecision } from "./decision-record.js";
 import type { SessionFiles } from "./session-files.js";
 
 export type Client = { send: (msg: ServerMsg) => void };
@@ -60,6 +61,8 @@ export const TOKEN_REJECTED_NOTICE =
   "Claude rejected the token in ~/.claude/settings.api-key.json. Run `claude setup-token`, save the new token there, then restart vc.";
 
 export type HubOptions = {
+  /** Pixel diff of two shown screens for the compare view; absent when no browser is wired. */
+  diffScreens?: (before: string, after: string, width?: number) => Promise<ScreenDiffResult>;
   files: SessionFiles;
   context: SessionContext;
   screenUrl: (id: string) => string;
@@ -79,6 +82,8 @@ export type HubOptions = {
   shell?: ShellFn;
   /** Reads the HEAD commit of a folder for the decision log; git by default. */
   headSha?: (cwd: string) => Promise<string | null>;
+  /** The repository top folder for decision records; git by default. */
+  repoRoot?: (cwd: string) => Promise<string>;
   /** The model, effort and mode the first session starts with (null: the user's settings). */
   settings?: { model?: string | null; effort?: EffortLevel | null; mode?: string | null };
   graceMs?: number;
@@ -298,7 +303,9 @@ export class Hub {
   reset(context: SessionContext, history: UIMessage[] = []): void {
     this.cards.cancelAll("The user switched to another session.");
     this.screens.cancel("switch");
-    this.screens.setSession(context.sessionId);
+    this.continuing = null;
+    this.opts.files.inherited = [];
+    this.useSession(context.sessionId);
     this.contracts.clear();
     this.agent = null;
     this.opts.context = context;
@@ -353,7 +360,7 @@ export class Hub {
   }
 
   /** History and switching are wired after construction: they need the agent launcher in main. */
-  configure(extra: Pick<HubOptions, "history" | "onSwitch">): void {
+  configure(extra: Pick<HubOptions, "history" | "onSwitch" | "diffScreens">): void {
     Object.assign(this.opts, extra);
   }
 
@@ -369,8 +376,30 @@ export class Hub {
 
   setContext(patch: Partial<SessionContext>): void {
     Object.assign(this.opts.context, patch);
-    if ("sessionId" in patch) this.screens.setSession(patch.sessionId ?? null);
+    if ("sessionId" in patch) this.useSession(patch.sessionId ?? null);
     this.broadcast({ type: "context", context: this.opts.context });
+  }
+
+  /** The session this run continues, until the new one's id is known and the link is logged. */
+  private continuing: string | null = null;
+
+  /**
+   * This run goes on from `from` (a fork, Resume, --continue): once the agent reports its own
+   * session id, a `continues` line links the two, so a later fork of this session finds `from`'s
+   * contracts and decisions too. Nothing is written for an in-place resume (the same id).
+   */
+  continueFrom(from: string): void {
+    this.continuing = from;
+    this.useSession(this.opts.context.sessionId);
+  }
+
+  private useSession(id: string | null): void {
+    this.opts.files.session = id;
+    this.screens.setSession(id);
+    const from = this.continuing;
+    if (!id || !from) return;
+    this.continuing = null;
+    if (from !== id) this.opts.files.appendScreenLog({ t: "continues", session: id, from, at: Date.now() });
   }
 
   setBusy(busy: boolean): void {
@@ -378,6 +407,45 @@ export class Hub {
     this.busy = busy;
     this.opts.onBusyChanged?.(busy);
     this.broadcast({ type: "busy", busy });
+  }
+
+  /** One screen diff at a time: each takes two headless screenshots. */
+  private diffing = false;
+
+  private async diffScreens(client: Client, msg: Extract<ClientMsg, { type: "diff-screens" }>): Promise<void> {
+    const { before, after } = msg;
+    if (typeof before !== "string" || typeof after !== "string") return;
+    const reply = (r: { diff?: ScreenDiffResult; error?: string }) => client.send({ type: "screen-diff", before, after, ...r });
+    if (!this.opts.diffScreens) return reply({ error: "Pixel diff is not available here." });
+    if (this.screens.html(before) === null || this.screens.html(after) === null) return reply({ error: "Both screens must be ones shown in this session." });
+    if (this.diffing) return reply({ error: "A diff is already running; try again in a moment." });
+    this.diffing = true;
+    try {
+      reply({ diff: await this.opts.diffScreens(before, after, typeof msg.width === "number" ? msg.width : undefined) });
+    } catch (e) {
+      reply({ error: (e as Error).message });
+    } finally {
+      this.diffing = false;
+    }
+  }
+
+  /** Screens whose decision record is being written: a second click waits for the first. */
+  private recording = new Set<string>();
+
+  private async saveDecision(client: Client, screen: unknown): Promise<void> {
+    if (typeof screen !== "string" || this.recording.has(screen)) return;
+    this.recording.add(screen);
+    try {
+      const path = await saveDecision(
+        { contracts: this.contracts, files: this.opts.files, cwd: this.opts.context.cwd, confirm: (t, d) => this.cards.confirm(t, d), repoRoot: this.opts.repoRoot },
+        screen,
+      );
+      this.notice(`Saved the decision for ${screen} to ${path}. vc does not commit it: commit it with the build.`);
+    } catch (e) {
+      client.send({ type: "error", message: (e as Error).message });
+    } finally {
+      this.recording.delete(screen);
+    }
   }
 
   /**
@@ -544,6 +612,12 @@ export class Hub {
       }
       case "screen-event":
         if (typeof msg.id === "string") this.screens.event(msg.id, msg.event);
+        return;
+      case "diff-screens":
+        void this.diffScreens(client, msg);
+        return;
+      case "save-decision":
+        void this.saveDecision(client, msg.screen);
         return;
       case "bash": {
         const checked = checkMessage(msg.command, false);

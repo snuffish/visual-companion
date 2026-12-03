@@ -6,7 +6,8 @@ import { QUOTE_MAX, type FrameMsg, type ParentMsg, type ScreenState } from "../f
 type Post = (m: FrameMsg) => void;
 
 /** fx/fy: where the pin sits inside its element, as a fraction of its box, so the pin follows the element. */
-type Comment = { n: number; el: Element; fx: number; fy: number; note: string; pin: HTMLElement; outline: HTMLElement; card: HTMLElement; item: HTMLElement; label: HTMLElement };
+/** `carried`: came over from the earlier version of the screen. */
+type Comment = { n: number; el: Element; fx: number; fy: number; note: string; carried: boolean; pin: HTMLElement; outline: HTMLElement; card: HTMLElement; item: HTMLElement; label: HTMLElement };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -74,7 +75,12 @@ export type Runtime = {
   setCommentMode: (on: boolean) => void;
   commentMode: () => boolean;
   handle: (m: ParentMsg) => void;
+  /** Puts saved picks back: choices, fields, rank order, sliders and comments. */
+  apply: (s: unknown, opts?: { from?: string; carried?: boolean }) => void;
 };
+
+/** Most comments a restore re-creates. */
+const RESTORE_MAX_COMMENTS = 100;
 
 export function install(doc: Document, post: Post): Runtime {
   const win = doc.defaultView!;
@@ -139,7 +145,7 @@ export function install(doc: Document, post: Post): Runtime {
       fields: fields(),
       ranks: ranks(),
       sliders: sliders(),
-      comments: comments.map((c) => ({ selector: selectorFor(c.el, root), note: c.note })),
+      comments: comments.map((c) => ({ selector: selectorFor(c.el, root), note: c.note, ...(c.carried ? { carried: true } : {}) })),
       // Titles of the picked and recommended options, so the decision log reads as words, not values.
       labels: Object.fromEntries([...new Set([...picked, ...rec])].map((v) => [v, title(v)])),
       recommended: rec,
@@ -283,7 +289,9 @@ export function install(doc: Document, post: Post): Runtime {
     relayout();
   };
 
-  const addComment = (el: Element, x: number, y: number, note = "") => {
+  /** `restoring`: put back from a saved state, so no focus jump and no click event for the log. */
+  /** `from`: the comment was carried over from that earlier screen (a tag on its card says so). */
+  const addComment = (el: Element, x: number, y: number, note = "", restoring = false, from: string | null = null) => {
     const pin = doc.createElement("div");
     pin.className = "vc-pin";
     const outline = doc.createElement("div");
@@ -300,6 +308,13 @@ export function install(doc: Document, post: Post): Runtime {
     del.title = "Remove comment";
     del.textContent = "×";
     card.append(num, text, del);
+    if (from !== null) {
+      const tag = doc.createElement("span");
+      tag.className = "vc-from";
+      tag.textContent = `from ${from}`;
+      tag.title = "Carried over from the earlier version; remove it with × if it no longer applies";
+      card.insertBefore(tag, text);
+    }
     const item = doc.createElement("div");
     item.className = "vc-index-item";
     item.tabIndex = 0;
@@ -314,7 +329,7 @@ export function install(doc: Document, post: Post): Runtime {
     list.appendChild(item);
     doc.body.append(outline, pin, card);
     const r = el.getBoundingClientRect();
-    const c: Comment = { n: ++counter, el, fx: fraction(x, r.left, r.width), fy: fraction(y, r.top, r.height), note, pin, outline, card, item, label };
+    const c: Comment = { n: ++counter, el, fx: fraction(x, r.left, r.width), fy: fraction(y, r.top, r.height), note, carried: from !== null, pin, outline, card, item, label };
     comments.push(c);
     const showLabel = () => {
       c.label.textContent = c.note.trim() || "(no note yet)";
@@ -358,6 +373,7 @@ export function install(doc: Document, post: Post): Runtime {
         jump();
       }
     });
+    if (restoring) return c;
     text.focus();
     post({ vc: "screen", type: "event", event: { type: "comment", selector: selectorFor(el, root) } });
     report();
@@ -417,11 +433,87 @@ export function install(doc: Document, post: Post): Runtime {
   doc.addEventListener("selectionchange", reportSelection);
   win.addEventListener("scroll", reportSelection, true);
 
+  /** The element a saved comment selector names, or null when it no longer exists. */
+  const findSelector = (sel: string): Element | null => {
+    try {
+      if (sel === ":scope" || (root.id && sel === `#${root.id}`)) return root;
+      const el = sel.startsWith(":scope") ? root.querySelector(sel) : doc.querySelector(sel);
+      return el && (el === root || root.contains(el)) ? el : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+  const apply = (raw: unknown, opts: { from?: string; carried?: boolean } = {}) => {
+    if (!isRecord(raw)) return;
+    const picked = new Set(strings(raw.choices));
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-choice]"))) el.classList.toggle("selected", picked.has(el.dataset.choice!));
+
+    const f = isRecord(raw.fields) ? raw.fields : {};
+    for (const el of Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input[name], select[name], textarea[name]"))) {
+      const v = f[el.name];
+      if (typeof v !== "string") continue;
+      if (el instanceof win.HTMLInputElement) {
+        if (el.type === "range") continue;
+        if (el.type === "radio") {
+          el.checked = el.value === v;
+          continue;
+        }
+        if (el.type === "checkbox") {
+          el.checked = v === "true";
+          continue;
+        }
+      }
+      el.value = v;
+    }
+
+    const r = isRecord(raw.ranks) ? raw.ranks : {};
+    for (const l of Array.from(root.querySelectorAll<HTMLElement>("[data-rank]"))) {
+      const order = strings(r[l.dataset.rank!]);
+      if (!order.length) continue;
+      const items = rankItems(l);
+      const before = items.map(rankLabel).join("\n");
+      const at = (item: Element) => {
+        const i = order.indexOf(rankLabel(item));
+        return i < 0 ? order.length : i;
+      };
+      // Items the saved order does not name keep their place after the named ones.
+      const sorted = items.map((item, i) => ({ item, i })).sort((a, b) => at(a.item) - at(b.item) || a.i - b.i);
+      for (const { item } of sorted) l.appendChild(item);
+      renumber(l);
+      if (rankItems(l).map(rankLabel).join("\n") !== before) rankTouched = true;
+    }
+
+    const sl = isRecord(raw.sliders) ? raw.sliders : {};
+    for (const el of Array.from(root.querySelectorAll<HTMLInputElement>('input[type="range"][name]'))) {
+      const v = sl[el.name];
+      if (typeof v !== "number" || !Number.isFinite(v)) continue;
+      el.value = String(v);
+      // Updates the value label and the CSS variables, as dragging does.
+      el.dispatchEvent(new win.Event("input"));
+    }
+
+    const saved = Array.isArray(raw.comments) ? raw.comments.slice(0, RESTORE_MAX_COMMENTS) : [];
+    for (const c of saved) {
+      if (!isRecord(c) || typeof c.selector !== "string" || typeof c.note !== "string") continue;
+      const el = findSelector(c.selector);
+      if (!el) continue;
+      const box = el.getBoundingClientRect();
+      const carried = opts.carried === true || c.carried === true;
+      addComment(el, box.left + box.width / 2, box.top + box.height / 2, c.note, true, carried ? (opts.from ?? "the earlier version") : null);
+    }
+    report();
+  };
+
   const handle = (m: ParentMsg) => {
     if (m.type === "collect") {
       const s = state();
       post({ vc: "screen", type: "collected", state: s, summary: summarize(s, rankTouched, title) });
     } else if (m.type === "comment-mode") setCommentMode(Boolean(m.on));
+    else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });
   };
 
   win.addEventListener("message", (e: MessageEvent) => {
@@ -431,7 +523,7 @@ export function install(doc: Document, post: Post): Runtime {
   });
 
   report();
-  return { state, setCommentMode, commentMode: () => commenting, handle };
+  return { state, setCommentMode, commentMode: () => commenting, handle, apply };
 }
 
 if (typeof window !== "undefined" && window.parent !== window) {

@@ -21,10 +21,12 @@ import {
 } from "./components";
 import { ChatConnection } from "./chat-connection";
 import { HistoryPanel } from "./HistoryPanel";
+import { clearScreenDraft, screenDraftKey } from "./screen-draft";
+import { ComparePane, previousVersion } from "./ComparePane";
 import { Connection, type Dropped } from "./connection";
 import { QuestionPane } from "./QuestionPane";
 import { ScreenPane, type ScreenPaneHandle } from "./ScreenPane";
-import { contextLine, initialState, reduce, type State } from "./state";
+import { contextLine, diffKey, initialState, reduce, type State } from "./state";
 import { useAttention } from "./attention";
 import { AlertsToggle } from "./AlertsToggle";
 import { ContractChip } from "./ContractChip";
@@ -235,6 +237,15 @@ function AppBody({ connect }: { connect: boolean }) {
     if (draftThread.current) saveDraft(draftThread.current, draft);
   }, [draft]);
 
+  // A screen that stops waiting (sent, superseded, cancelled) has no picks left to save.
+  const waitingDraft = useRef<{ id: string; key: string } | null>(null);
+  useEffect(() => {
+    const cur = state.screen && state.threadId ? { id: state.screen.id, key: screenDraftKey(state.threadId, state.screen.file) } : null;
+    const prev = waitingDraft.current;
+    if (prev && prev.id !== cur?.id) clearScreenDraft(prev.key);
+    waitingDraft.current = cur;
+  }, [state.screen, state.threadId]);
+
   const [historyOpen, setHistoryOpen] = useState(false);
   const openHistory = () => {
     setHistoryOpen(true);
@@ -296,8 +307,13 @@ function AppBody({ connect }: { connect: boolean }) {
   // Stepping back through earlier screens: `viewing` is the earlier screen in view, null for the current one.
   const active = state.screen ?? state.sentScreen;
   const [viewing, setViewing] = useState<string | null>(null);
+  /** Two screens in the compare view, older first; null when not comparing. */
+  const [comparing, setComparing] = useState<{ before: string; after: string } | null>(null);
   // A new screen from Claude takes the pane back.
-  useEffect(() => setViewing(null), [state.screen?.id]);
+  useEffect(() => {
+    setViewing(null);
+    setComparing(null);
+  }, [state.screen?.id]);
   const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
   const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
   const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
@@ -308,6 +324,12 @@ function AppBody({ connect }: { connect: boolean }) {
     if (to < 0 || to >= state.screens.length) return;
     setViewing(to === activeIndex ? null : state.screens[to]!.id);
   };
+  const shown = previewed ?? active;
+  const compareFrom = shown ? previousVersion(state.screens, shown) : null;
+  const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
+  const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
+  const compareAfter = comparing ? state.screens.find((s) => s.id === comparing.after) : undefined;
+  const inCompare = Boolean(compareBefore && compareAfter);
   const nav =
     shownIndex >= 0
       ? {
@@ -357,7 +379,7 @@ function AppBody({ connect }: { connect: boolean }) {
         onHistory={state.threadId ? openHistory : undefined}
         usage={state.threadId ? state.usage : undefined}
         alerts={<AlertsToggle />}
-        contract={state.contract ? <ContractChip contract={state.contract} /> : undefined}
+        contract={state.contract ? <ContractChip contract={state.contract} onSave={(screen) => send({ type: "save-decision", screen })} /> : undefined}
         sessionMenu={
           state.settings && state.threadId ? (
             <SessionMenu settings={state.settings} currentModel={state.usage.model} disabled={!live || !state.connected} send={send} />
@@ -405,12 +427,30 @@ function AppBody({ connect }: { connect: boolean }) {
                   onEvent={onScreenEvent}
                   onSelection={onScreenSelection}
                   nav={previewed ? undefined : nav}
-                  hidden={previewed !== null}
+                  hidden={previewed !== null || inCompare}
+                  onCompare={openCompare}
+                  draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
                 />
               )}
-              {previewed && (
+              {inCompare && (
+                <ComparePane
+                  screens={state.screens}
+                  before={compareBefore!}
+                  after={compareAfter!}
+                  onChange={(before, after) => setComparing({ before, after })}
+                  onExit={() => setComparing(null)}
+                  diff={state.diffs[diffKey(compareBefore!.id, compareAfter!.id)]}
+                  onDiff={(width) => {
+                    dispatch({ type: "diff-requested", before: compareBefore!.id, after: compareAfter!.id });
+                    send({ type: "diff-screens", before: compareBefore!.id, after: compareAfter!.id, width });
+                  }}
+                  exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+                />
+              )}
+              {previewed && !inCompare && (
                 <ScreenPane
                   key={previewed.id}
+                  onCompare={openCompare}
                   screen={previewed}
                   disabled
                   onSend={() => {}}

@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { CAPS, type ScreenCard } from "../../server/protocol";
 import { QUOTE_MAX, screenMessage, screenOrigin, type ParentMsg, type ScreenState } from "./frame-protocol";
 import type { QuoteSelection } from "./quote";
+import { loadScreenDraft, saveScreenDraft } from "./screen-draft";
 
 export type ScreenPaneHandle = {
   /** Current picks from the frame (asks it, falls back to the last state it reported). */
@@ -27,6 +28,10 @@ type Props = {
   preview?: { onExit: () => void; exitLabel: string } | null;
   /** Kept mounted but out of view while an earlier screen is previewed, so its picks survive. */
   hidden?: boolean;
+  /** Opens the compare view for this screen; absent when there is nothing to compare it with. */
+  onCompare?: () => void;
+  /** Set while the screen waits for the user: picks and the note are saved under it and put back after a reload. */
+  draftKey?: string;
 };
 
 export type ScreenNav = { index: number; total: number; onBack?: () => void; onForward?: () => void };
@@ -51,20 +56,38 @@ export function ScreenSteps({ nav }: { nav: ScreenNav }) {
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
-export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden }, ref) {
+export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const last = useRef<ScreenState>(EMPTY);
   const waiters = useRef<((s: ScreenState) => void)[]>([]);
   const [summary, setSummary] = useState("Nothing picked yet");
   const [commentMode, setCommentMode] = useState(false);
   const [note, setNote] = useState("");
+  /** No state from this frame yet: its first report is where saved picks go back in. */
+  const fresh = useRef(true);
+  const draft = useRef(draftKey);
+  draft.current = preview || sent ? undefined : draftKey;
+  const noteRef = useRef(note);
+  noteRef.current = note;
+  const carry = useRef(screen.carry);
+  carry.current = screen.carry;
+  /** The earlier version whose picks were put back on this screen, for the header. */
+  const [carriedFrom, setCarriedFrom] = useState<string | null>(null);
 
   useEffect(() => {
+    fresh.current = true;
+    setCarriedFrom(null);
     last.current = EMPTY;
     setSummary("Nothing picked yet");
     setCommentMode(false);
     setNote("");
   }, [screen.id]);
+
+  const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, screenOrigin(screen.url));
+
+  useEffect(() => {
+    if (draft.current && !fresh.current) saveScreenDraft(draft.current, { state: last.current, note });
+  }, [note]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -73,6 +96,26 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
       if (m.type === "state" || m.type === "collected") {
         last.current = m.state;
         setSummary(m.summary);
+        const key = draft.current;
+        if (key && m.type === "state") {
+          const fresh0 = fresh.current;
+          const saved = fresh0 ? loadScreenDraft(key) : null;
+          fresh.current = false;
+          const from = carry.current?.from;
+          if (saved) {
+            // The frame answers with a state report of its own, which is saved then.
+            post({ vc: "parent", type: "restore", state: saved.state, ...(from ? { from } : {}) });
+            last.current = saved.state;
+            if (saved.note) setNote(saved.note);
+            if (from && saved.state.comments.some((c) => c.carried)) setCarriedFrom(from);
+          } else if (fresh0 && carry.current) {
+            // A new version of a screen: it starts from what the user sent on the earlier one.
+            const state: ScreenState = { ...carry.current.state };
+            post({ vc: "parent", type: "restore", state, from: carry.current.from, carried: true });
+            last.current = state;
+            setCarriedFrom(carry.current.from);
+          } else saveScreenDraft(key, { state: m.state, note: noteRef.current });
+        }
         if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
       } else if (m.type === "comment-mode") setCommentMode(m.on);
       else if (m.type === "event") {
@@ -89,7 +132,6 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     return () => window.removeEventListener("message", onMessage);
   }, [onEvent, onSelection, screen.file, preview]);
 
-  const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, screenOrigin(screen.url));
 
   useImperativeHandle(ref, () => ({
     collect: () =>
@@ -122,6 +164,16 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           {!sent && !preview && (
             <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
               {commentMode ? "✎ Comment mode on (C)" : "✎ Comment (C)"}
+            </button>
+          )}
+          {carriedFrom && !preview && !sent && (
+            <span className="carried" title="Your picks and comments on the earlier version were put back here; change or remove what no longer applies">
+              ↳ from {carriedFrom}
+            </span>
+          )}
+          {onCompare && (
+            <button className="mode-off" title="Compare this screen with an earlier one" onClick={onCompare}>
+              ⇆ Compare
             </button>
           )}
           {nav ? (

@@ -41,6 +41,10 @@ export type Contract = {
   file: string;
   rows: ContractRowState[];
   updatedAt: number;
+  /** The Claude Code session it was saved in, so a fork or resume of that session finds it. */
+  session?: string | null;
+  /** Where "Save to repo" wrote its decision record, relative to the repository root. */
+  recorded?: string;
 };
 
 const ORDER: ContractState[] = ["proposed", "agreed", "built", "compared", "approved"];
@@ -71,13 +75,31 @@ export class ContractStore {
 
   status(): ContractStatus | null {
     const c = this.current();
-    return c ? { screen: c.screen, state: c.state, rows: c.rows.length, open: c.rows.filter((r) => !r.agreed).length } : null;
+    if (!c) return null;
+    const status: ContractStatus = { screen: c.screen, state: c.state, rows: c.rows.length, open: c.rows.filter((r) => !r.agreed).length };
+    if (c.recorded) status.recorded = c.recorded;
+    return status;
   }
 
   save(c: Contract): void {
-    this.byScreen.set(c.screen, c);
+    const saved = { ...c, session: this.files.session ?? c.session ?? null };
+    this.byScreen.set(c.screen, saved);
     this.active = c.screen;
-    this.files.writeJson(`contract-${c.screen.replace(/\.html$/, "")}.json`, c);
+    this.files.writeJson(`contract-${c.screen.replace(/\.html$/, "")}.json`, saved);
+    this.onChange(this.status());
+  }
+
+  /**
+   * Contracts from earlier runs of the session this run continues: the chip and the Stop hook pick up
+   * where they left off. The one updated last is the active one.
+   */
+  load(contracts: Contract[]): void {
+    for (const c of contracts) {
+      const have = this.byScreen.get(c.screen);
+      if (!have || have.updatedAt < c.updatedAt) this.byScreen.set(c.screen, c);
+    }
+    const latest = [...this.byScreen.values()].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    this.active = latest?.screen ?? null;
     this.onChange(this.status());
   }
 

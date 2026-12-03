@@ -12,7 +12,9 @@ const RESTORABLE = new Set<string>(["switch", "stopped", "tab-lost"]);
  */
 export type ScreenLogLine =
   | { t: "shown"; id: string; file: string; path: string; session: string; at: number }
-  | { t: "closed"; id: string; status: ScreenStatus; reason?: CancelReason; at: number };
+  | { t: "closed"; id: string; status: ScreenStatus; reason?: CancelReason; at: number }
+  /** This run's session continues `from` (a fork, or --continue after a hand-over): its history is this one's too. */
+  | { t: "continues"; session: string; from: string; at: number };
 
 export type FoundScreens = {
   /** Screens shown under the session, oldest first, whose files still exist. */
@@ -21,7 +23,23 @@ export type FoundScreens = {
   pending: boolean;
 };
 
-function readLog(path: string): ScreenLogLine[] {
+/** Every app-session folder under the artifact roots: `<root>/.visual-companion/<id>/`. */
+export function appSessionDirs(roots: string[]): string[] {
+  const out: string[] = [];
+  for (const root of new Set(roots)) {
+    const base = resolve(root, ".visual-companion");
+    let dirs: string[];
+    try {
+      dirs = readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    } catch {
+      continue;
+    }
+    for (const d of dirs) out.push(join(base, d));
+  }
+  return out;
+}
+
+export function readLog(path: string): ScreenLogLine[] {
   const out: ScreenLogLine[] = [];
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (!line.trim()) continue;

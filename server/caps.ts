@@ -50,7 +50,12 @@ export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
     );
     const comments = list(raw.comments, "comments").map((c, i) => {
       if (!isObj(c)) throw new Error(`comment ${i + 1} must be an object`);
-      return { selector: str(c.selector, CAPS.value, `comment ${i + 1} selector`), note: str(c.note, CAPS.value, `comment ${i + 1} note`) };
+      const comment: ScreenResult["comments"][number] = { selector: str(c.selector, CAPS.value, `comment ${i + 1} selector`), note: str(c.note, CAPS.value, `comment ${i + 1} note`) };
+      if (c.carried !== undefined) {
+        if (typeof c.carried !== "boolean") throw new Error(`comment ${i + 1} carried must be true or false`);
+        if (c.carried) comment.carried = true;
+      }
+      return comment;
     });
     const message = raw.message === undefined ? "" : str(raw.message, CAPS.message, "message");
     const value: ScreenResult = { choices, fields, ranks, sliders, comments, message };

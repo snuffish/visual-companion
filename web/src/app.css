@@ -73,6 +73,8 @@ body.resizing iframe { pointer-events: none; }
 .contract-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid #636366; color: #8e8e93; }
 .contract-step.done { color: #5ad27a; }
 .contract-step.open { color: #ff9f0a; margin-right: 4px; }
+.contract-save { margin-left: 6px; font-size: 11px; padding: 1px 8px; border-radius: 8px; border: 1px solid #5ad27a; background: transparent; color: #5ad27a; cursor: pointer; }
+.contract-save:hover { background: #5ad27a22; }
 .contract-arrow { color: #636366; margin-right: 4px; }
 /* Alerts bell (top bar), same popover as the meter */
 .alerts-pop { width: 280px; }
@@ -252,3 +254,24 @@ body.resizing iframe { pointer-events: none; }
 .slash-menu .hint { color: #8e8e93; flex-shrink: 0; }
 .slash-menu li.on .hint, .slash-menu li.on .desc { color: #e5f0ff; }
 .slash-menu .desc { color: #aeaeb2; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Compare view: two screens side by side, as an onion skin or with a swipe line */
+.pane.compare .pane-h { text-transform: none; letter-spacing: 0; flex-wrap: wrap; }
+.compare-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #6e6e73; }
+.compare-pick select { font-size: 12px; max-width: 220px; }
+.compare-modes { display: inline-flex; gap: 4px; }
+.compare-side { flex: 1; display: flex; gap: 8px; min-height: 0; }
+.compare-side .screen-frame { flex: 1; min-width: 0; }
+.compare-stack { flex: 1; position: relative; min-height: 0; }
+.compare-stack .screen-frame { position: absolute; inset: 0; height: 100%; pointer-events: none; }
+.compare-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff9f0a; pointer-events: none; }
+.compare-mix { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.pane-h .carried { text-transform: none; letter-spacing: 0; color: #6e6e73; }
+.compare-diff { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.diff-summary { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: #1d1d1f; }
+.diff-image { max-width: 100%; border: 1px solid #d1d1d6; border-radius: 8px; background: #fff; align-self: flex-start; }
+.diff-grid { border-collapse: collapse; font-size: 10px; margin-left: auto; }
+.diff-grid td { border: 1px solid #d1d1d6; padding: 1px 5px; text-align: right; }
+.diff-grid td.same { background: #e8f5e9; }
+.diff-grid td.near { background: #fff8e1; }
+.diff-grid td.off { background: #fdecea; }

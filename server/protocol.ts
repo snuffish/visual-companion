@@ -5,7 +5,8 @@ export type ScreenResult = {
   fields: Record<string, string>;
   ranks: Record<string, string[]>;
   sliders: Record<string, number>;
-  comments: { selector: string; note: string }[];
+  /** `carried`: the comment came over from the earlier version and the user kept it. */
+  comments: { selector: string; note: string; carried?: boolean }[];
   message: string;
   /** Picked and recommended choice values → the option's title, as the screen showed it. */
   labels?: Record<string, string>;
@@ -29,7 +30,20 @@ export type QuestionCard = { id: string; kind: "question"; questions: Question[]
 export type TrustCard = { id: string; kind: "trust"; cwd: string };
 export type Card = ApprovalCard | QuestionCard | TrustCard;
 
-export type ScreenCard = { id: string; file: string; index: number; total: number; url: string };
+export type ScreenCard = {
+  id: string;
+  file: string;
+  index: number;
+  total: number;
+  url: string;
+  /** The earlier screen this one is a new version of: named by Claude, or by the `-vN` file name. */
+  replaces?: string;
+  /** What the user sent on that earlier version, put back on this one as a starting point. */
+  carry?: { from: string; state: CarriedState };
+};
+
+/** The parts of a sent result that carry over to a new version of the screen. */
+export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments">;
 
 export type AuthState = "starting" | "subscription" | "failed";
 
@@ -52,7 +66,8 @@ export type SessionSettings = { model: string | null; effort: EffortLevel | null
 /** A build contract's progress: rows proposed, all agreed, code written, compared, approved by the user. */
 export type ContractState = "proposed" | "agreed" | "built" | "compared" | "approved";
 /** What the header chip shows of the current contract. */
-export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number };
+/** `recorded`: the decision record "Save to repo" wrote, relative to the repository root. */
+export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number; recorded?: string };
 
 export type SessionContext = {
   cwd: string;
@@ -147,7 +162,9 @@ export type ServerMsg =
   | { type: "error"; message: string }
   | { type: "server-stopped"; resumable?: boolean }
   | { type: "contract"; contract: ContractStatus | null }
-  | { type: "session-settings"; settings: SessionSettings };
+  | { type: "session-settings"; settings: SessionSettings }
+  /** Pixel diff of two screens, to the tab that asked; `error` when it could not be made. */
+  | { type: "screen-diff"; before: string; after: string; diff?: ScreenDiffResult; error?: string };
 
 export type ScreenStatus = "sent" | "superseded" | "cancelled";
 
@@ -189,7 +206,11 @@ export type ClientMsg =
   | { type: "rewind"; messageId: string }
   /** `! <cmd>`: run a shell command in the session folder and add it and its output to the conversation. */
   | { type: "bash"; command: string }
-  | { type: "back-to-cli" };
+  | { type: "back-to-cli" }
+  /** Screenshot two shown screens at `width` px and diff them (compare view). */
+  | { type: "diff-screens"; before: string; after: string; width?: number }
+  /** Write a decision record for an approved contract into the repository (asks once per repository). */
+  | { type: "save-decision"; screen: string };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";
@@ -211,3 +232,6 @@ export const CAPS = {
   /** Base64 characters of all images in one message, so the frame stays under wsPayload. */
   imagesTotalChars: 9_000_000,
 } as const;
+
+/** A pixel diff of two screens: match %, a 3×3 grid of the same, and the diff image as a data: URL. */
+export type ScreenDiffResult = { percent: number; grid: number[][]; sizeMismatch: boolean; width: number; height: number; image: string };

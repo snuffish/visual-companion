@@ -256,3 +256,97 @@ describe("web/src/screen-runtime/runtime.ts labels and recommendation", () => {
     expect(rt.state().labels).toEqual({});
   });
 });
+
+describe("web/src/screen-runtime/runtime.ts restore after a reload", () => {
+  /** Makes picks of every kind on a fresh screen and returns the state the frame reported. */
+  function pick() {
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="b"]'));
+    click($('[data-choice="x"]'));
+    click($('[data-choice="y"]'));
+    ($('input[name="title"]') as HTMLInputElement).value = "Renamed";
+    ($('input[name="empty"]') as HTMLInputElement).checked = false;
+    ($('input[name="size"][value="s"]') as HTMLInputElement).checked = true;
+    ($("select") as HTMLSelectElement).value = "light";
+    document.querySelectorAll("[data-rank] > li")[2]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true }));
+    const range = $('input[name="spacing"]') as HTMLInputElement;
+    range.value = "20";
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    rt.handle({ vc: "parent", type: "comment-mode", on: true });
+    click($("#hdr"));
+    const note = $(".vc-comment textarea") as HTMLTextAreaElement;
+    note.value = "taller";
+    note.dispatchEvent(new Event("input"));
+    return rt.state();
+  }
+
+  /** The page reloads: same markup, a new runtime, nothing picked. */
+  function reload() {
+    document.documentElement.removeAttribute("style");
+    document.body.className = "";
+    document.body.innerHTML = SCREEN;
+    posted = [];
+    return install(document, (m) => posted.push(m));
+  }
+
+  it("apply puts back choices, fields, rank order, sliders and comments", () => {
+    const saved = pick();
+    const rt = reload();
+    expect(rt.state().choices).toEqual([]);
+    rt.handle({ vc: "parent", type: "restore", state: saved });
+    const s = rt.state();
+    expect(s.choices).toEqual(saved.choices);
+    expect(s.fields).toEqual({ title: "Renamed", empty: "false", size: "s", theme: "light" });
+    expect(s.ranks).toEqual(saved.ranks);
+    expect(s.sliders).toEqual({ spacing: 20 });
+    expect(s.comments).toEqual([{ selector: "#hdr", note: "taller" }]);
+    expect($(".vc-slider-value").textContent).toBe("20 px");
+    expect(document.documentElement.style.getPropertyValue("--spacing")).toBe("20px");
+    expect(document.documentElement.style.getPropertyValue("--rank-widgets-Team_load")).toBe("2");
+    expect((posted.filter((m) => m.type === "state").at(-1) as { summary: string }).summary).toContain("Rank set");
+  });
+
+  it("restoring logs no clicks or comments as events and does not steal focus", () => {
+    const saved = pick();
+    const rt = reload();
+    rt.apply(saved);
+    expect(posted.filter((m) => m.type === "event")).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("skips what no longer fits the screen and ignores junk", () => {
+    const rt = reload();
+    rt.apply({
+      choices: ["a", "gone", 7],
+      fields: { title: 5, nope: "x" },
+      ranks: { widgets: ["Team load", "Unknown"] },
+      sliders: { spacing: "wide" },
+      comments: [{ selector: "#missing", note: "x" }, { selector: "<<bad", note: "y" }, { selector: "#hdr" }, { selector: "#hdr", note: "kept" }],
+    });
+    const s = rt.state();
+    expect(s.choices).toEqual(["a"]);
+    expect(s.fields.title).toBe("Team overview");
+    expect(s.ranks.widgets).toEqual(["Team load", "Open tickets", "Activity"]);
+    expect(s.sliders).toEqual({ spacing: 8 });
+    expect(s.comments).toEqual([{ selector: "#hdr", note: "kept" }]);
+    for (const junk of [null, "x", [], 3]) expect(() => rt.apply(junk)).not.toThrow();
+  });
+
+  it("carried comments are tagged with their screen and come back as carried: true", () => {
+    const rt = reload();
+    rt.handle({ vc: "parent", type: "restore", state: { choices: ["b"], fields: {}, ranks: {}, sliders: {}, comments: [{ selector: "#hdr", note: "taller" }] }, from: "layout.html", carried: true });
+    expect(rt.state().choices).toEqual(["b"]);
+    expect(rt.state().comments).toEqual([{ selector: "#hdr", note: "taller", carried: true }]);
+    expect($(".vc-comment .vc-from").textContent).toBe("from layout.html");
+    // A reload restores the draft: the flag rides along in the state, the tag comes back.
+    const draft = rt.state();
+    const again = reload();
+    again.handle({ vc: "parent", type: "restore", state: draft, from: "layout.html" });
+    expect(again.state().comments).toEqual([{ selector: "#hdr", note: "taller", carried: true }]);
+    expect($(".vc-comment .vc-from").textContent).toBe("from layout.html");
+    // A comment the user adds on the new version is not carried.
+    again.handle({ vc: "parent", type: "comment-mode", on: true });
+    click($("section"));
+    expect(again.state().comments.map((c) => c.carried ?? false)).toEqual([true, false]);
+  });
+});
