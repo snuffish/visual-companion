@@ -74,7 +74,17 @@ export class SessionFiles {
     renameSync(tmp, path);
   }
 
-  writeResult(value: unknown): void {
+  /** The Claude Code session the run is in now; stamped on every result and log line. */
+  session: string | null = null;
+  /** Pick and compare lines from earlier runs of this session's chain, for `decisions.md`. */
+  inherited: Record<string, unknown>[] = [];
+
+  private stamp(value: unknown): unknown {
+    return this.session && value && typeof value === "object" && !Array.isArray(value) && !("session" in value) ? { ...value, session: this.session } : value;
+  }
+
+  writeResult(raw: unknown): void {
+    const value = this.stamp(raw);
     // Written beside it, then renamed over it: a crash mid-write never leaves a half file.
     const tmp = `${this.resultPath}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
@@ -89,7 +99,7 @@ export class SessionFiles {
    * `result.json` keeps the latest pick only, so these go here alone.
    */
   appendLog(line: { type: string } & Record<string, unknown>): void {
-    appendFileSync(join(this.dir, "results.jsonl"), JSON.stringify(line) + "\n", { mode: 0o600 });
+    appendFileSync(join(this.dir, "results.jsonl"), JSON.stringify(this.stamp(line)) + "\n", { mode: 0o600 });
   }
 
   /** Which screens ran under which Claude Code session, so a later fork can bring them back. */

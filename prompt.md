@@ -20,7 +20,7 @@ Decide per question, not per session. The test: would the user understand this b
 - `status: "superseded"`: you showed another screen first. `status: "cancelled"`: the user left (closed the tab or went back to the terminal).
 - Use a new file name every time (`layout.html`, then `layout-v2.html`); names are never reused. Before showing a screen, say in one line what is on it.
 - A new version of a screen starts from what the user sent on the earlier one. Name it `<name>-v2.html`, `-v3`… or pass `replaces: "<earlier file>"`. Picks and fields that still exist come back, and so do comments whose selector still matches. Comments the user keeps return with `carried: true`; a carried comment they removed is gone from the result, so treat it as resolved. Keep ids, `data-choice` values and field names stable between versions so the feedback lands on the same elements.
-- Every send is also saved as `result.json` (the latest; every send is also a line in `results.jsonl`, with the commit HEAD was at) and the click path as `events` next to the screens folder. `decisions.md` beside them lists every pick of the session: what was picked, what you recommended, whether the user followed it, and the commit. Point the user to it when they ask what was decided.
+- Every send is also saved as `result.json` (the latest; every send is also a line in `results.jsonl`, with the commit HEAD was at) and the click path as `events` next to the screens folder. `decisions.md` beside them lists every pick of the session, including picks from earlier vc runs that this session continues: what was picked, what you recommended, whether the user followed it, and the commit. Point the user to it when they ask what was decided.
 
 ### Markup
 

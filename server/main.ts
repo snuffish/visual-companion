@@ -23,6 +23,8 @@ import { showScreenServer } from "./show-screen.js";
 import { CompareBrowser, resolveChrome } from "./browser.js";
 import { compareScreen } from "./compare.js";
 import { diffScreens } from "./screen-diff.js";
+import { findContracts, findDecisionLines, lineage } from "./session-history.js";
+import { writeDecisions } from "./decisions.js";
 import { headSha } from "./git.js";
 import { continueTarget, markHandedOver, readLastSession, resumeLine, writeLastSession, type ContinueTarget } from "./last-session.js";
 
@@ -204,14 +206,28 @@ async function main(): Promise<number> {
   if (args.open && !openBrowser(server.url)) process.stdout.write("Open the URL above in your browser.\n");
 
   /** Screens an earlier vc run showed in the session being forked: back in the pane, the waiting one waiting again. */
-  const restoreScreens = (sessionId: string, sessionCwdNow: string) => {
+  /**
+   * Picks up a session vc ran before (fork, Resume, --continue): its screens, the latest build contract
+   * per mockup, and its decisions, through every session it continues in turn.
+   */
+  const restoreSession = (sessionId: string, sessionCwdNow: string) => {
+    const roots = [artifactRoot(sessionCwdNow), files.root];
+    hub.continueFrom(sessionId);
     try {
-      hub.restoreScreens(findScreens([artifactRoot(sessionCwdNow), files.root], sessionId));
+      hub.restoreScreens(findScreens(roots, sessionId));
     } catch (e) {
       process.stderr.write(`vc: could not bring back screens: ${(e as Error).message}\n`);
     }
+    try {
+      const chain = new Set(lineage(roots, sessionId));
+      hub.contracts.load(findContracts(roots, chain));
+      files.inherited = findDecisionLines(roots, chain, files.dir);
+      if (files.inherited.length) writeDecisions(files.dir, files.inherited);
+    } catch (e) {
+      process.stderr.write(`vc: could not bring back contracts and decisions: ${(e as Error).message}\n`);
+    }
   };
-  if (startFork ?? startResume) restoreScreens((startFork ?? startResume)!, cwd);
+  if (startFork ?? startResume) restoreSession((startFork ?? startResume)!, cwd);
 
   /** The trust answer per folder, so a new session in a folder asks only once. */
   const trustByCwd = new Map<string, boolean>();
@@ -389,7 +405,7 @@ async function main(): Promise<number> {
       const resumeId = next.resume && !next.resume.fork ? next.resume.id : null;
       hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: resumeId, ...(resumeId ? { resumed: true } : {}) }, next.history);
       // A fork or an in-place Resume continues that session: its screens come back, a waiting one waits again.
-      if (target.kind === "fork" || target.kind === "resume") restoreScreens(target.sessionId, next.cwd);
+      if (target.kind === "fork" || target.kind === "resume") restoreSession(target.sessionId, next.cwd);
       let trust = next.trusted;
       if (trust === null) {
         trust = await hub.cards.askTrust(next.cwd);

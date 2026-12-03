@@ -80,11 +80,15 @@ export function renderDecisions(lines: LogLine[]): string {
   return out.join("\n");
 }
 
-/** Rewrites `decisions.md` beside `results.jsonl`: temp file, then rename, mode 0600. */
-export function writeDecisions(dir: string): void {
+/**
+ * Rewrites `decisions.md` beside `results.jsonl`: temp file, then rename, mode 0600. `inherited` are the
+ * lines of earlier runs this session continues (vc --continue, Resume, a fork from History).
+ */
+export function writeDecisions(dir: string, inherited: LogLine[] = []): void {
   const path = join(dir, "decisions.md");
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, renderDecisions(readResultsLog(dir)), { mode: 0o600 });
+  // Earlier runs of the same session first: their lines are all older than this run's.
+  writeFileSync(tmp, renderDecisions([...inherited, ...readResultsLog(dir)]), { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, path);
 }

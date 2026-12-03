@@ -57,6 +57,12 @@ Approvals, questions, trust and screens do not go through AG-UI; they stay `card
 4. The runtime tracks picks and posts the state to the app. **Send to Claude** submits it over the WebSocket.
 5. `ScreenBroker.submit` checks the result against the size caps (titles in `labels` only for picked or recommended choices), writes `result.json` atomically (temp file, then rename; and appends a line to `results.jsonl` with `followedRecommendation` and the `head` commit read by `server/git.ts` when the screen was shown), rewrites `decisions.md` from `results.jsonl` (`server/decisions.ts`), and resolves the tool call with `{status: "sent", file, result}`. Lines with a `type` field in `results.jsonl` are other events (`SessionFiles.appendLog`) and are not picks.
 
+`SessionFiles` stamps the Claude Code `session` on every `results.jsonl` line, and `ContractStore.save` stamps it on each contract. When a run picks up a session (`vc --fork`, `vc --continue`, Resume, a fork from History), `main.ts`'s `restoreSession` does four things:
+- `Hub.continueFrom` writes a `{t: "continues", session, from}` line to `screens.jsonl` once the new session id is known (nothing for an in-place resume).
+- `lineage` follows those lines back through every session the chain continues.
+- `findContracts` loads the latest contract per mockup into the store, so the chip and the Stop-hook reminder pick up again.
+- `findDecisionLines` collects the pick and compare lines that other runs wrote under those sessions. They become `files.inherited`, which `writeDecisions` puts before this run's own lines.
+
 Each run also appends to `screens.jsonl` in its app-session folder: a `shown` line for each screen, with its path and the Claude Code session it belongs to (logged once the agent reports the session id), and a `closed` line with the status and, for a cancel, the reason. When vc forks a session (`vc --fork`, or History), `findScreens` looks through every app-session folder under the artifact roots for that session's screens. `Hub.restoreScreens` puts them back in the pane under new ids. If the last screen has no `closed` line (a crash), or was cancelled by a stop, a session switch or a lost tab, it waits again. Its answer goes to Claude as a user message from `restoredAnswerText`, because the `show_screen` call that made it ended with the old process. Only paths inside a `.visual-companion` folder are accepted from the log.
 
 ## Security

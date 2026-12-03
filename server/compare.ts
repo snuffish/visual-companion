@@ -185,7 +185,7 @@ export async function compareScreen(deps: CompareDeps, raw: unknown): Promise<Co
     if (deps.contracts.get(screen)) deps.contracts.advance(screen, "approved");
     deps.files.appendLog({ type: "compare-approved", screen, compare: file, head, timestamp: Date.now() });
     try {
-      writeDecisions(deps.files.dir);
+      writeDecisions(deps.files.dir, deps.files.inherited);
     } catch {
       // the pick lines are the record; decisions.md is rebuilt on the next send
     }

@@ -300,7 +300,9 @@ export class Hub {
   reset(context: SessionContext, history: UIMessage[] = []): void {
     this.cards.cancelAll("The user switched to another session.");
     this.screens.cancel("switch");
-    this.screens.setSession(context.sessionId);
+    this.continuing = null;
+    this.opts.files.inherited = [];
+    this.useSession(context.sessionId);
     this.contracts.clear();
     this.agent = null;
     this.opts.context = context;
@@ -371,8 +373,30 @@ export class Hub {
 
   setContext(patch: Partial<SessionContext>): void {
     Object.assign(this.opts.context, patch);
-    if ("sessionId" in patch) this.screens.setSession(patch.sessionId ?? null);
+    if ("sessionId" in patch) this.useSession(patch.sessionId ?? null);
     this.broadcast({ type: "context", context: this.opts.context });
+  }
+
+  /** The session this run continues, until the new one's id is known and the link is logged. */
+  private continuing: string | null = null;
+
+  /**
+   * This run goes on from `from` (a fork, Resume, --continue): once the agent reports its own
+   * session id, a `continues` line links the two, so a later fork of this session finds `from`'s
+   * contracts and decisions too. Nothing is written for an in-place resume (the same id).
+   */
+  continueFrom(from: string): void {
+    this.continuing = from;
+    this.useSession(this.opts.context.sessionId);
+  }
+
+  private useSession(id: string | null): void {
+    this.opts.files.session = id;
+    this.screens.setSession(id);
+    const from = this.continuing;
+    if (!id || !from) return;
+    this.continuing = null;
+    if (from !== id) this.opts.files.appendScreenLog({ t: "continues", session: id, from, at: Date.now() });
   }
 
   setBusy(busy: boolean): void {

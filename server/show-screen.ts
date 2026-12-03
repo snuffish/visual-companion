@@ -152,7 +152,7 @@ export class ScreenBroker {
       timestamp: Date.now(),
     });
     try {
-      writeDecisions(this.files.dir);
+      writeDecisions(this.files.dir, this.files.inherited);
     } catch (e) {
       process.stderr.write(`vc: could not write decisions.md: ${(e as Error).message}\n`);
     }
