@@ -38,7 +38,13 @@ export type ContractState = "proposed" | "agreed" | "built" | "compared" | "appr
 /** What the header chip shows of the current contract. */
 export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number };
 
-export type SessionContext = { cwd: string; forkOf: string | null; sessionId: string | null };
+export type SessionContext = {
+  cwd: string;
+  forkOf: string | null;
+  sessionId: string | null;
+  /** The session goes on in place (vc --continue or Resume), not as a fork. */
+  resumed?: boolean;
+};
 
 export type Handover = {
   command: string;
@@ -105,6 +111,8 @@ export type ServerMsg =
       screens?: ScreenCard[];
       /** The current build contract, if any. */
       contract?: ContractStatus | null;
+      /** Stopped, but the session can be resumed in place (Claude Code stopped; vc still runs). */
+      resumable?: boolean;
     }
   | { type: "usage"; usage: UsageInfo }
   | { type: "commands"; commands: SlashCommandInfo[] }
@@ -119,7 +127,7 @@ export type ServerMsg =
   | { type: "busy"; busy: boolean }
   | { type: "handover"; handover: Handover }
   | { type: "error"; message: string }
-  | { type: "server-stopped" }
+  | { type: "server-stopped"; resumable?: boolean }
   | { type: "contract"; contract: ContractStatus | null };
 
 export type ScreenStatus = "sent" | "superseded" | "cancelled";
@@ -147,6 +155,8 @@ export type ClientMsg =
   | { type: "switch-session"; sessionId: string }
   /** Start a fresh session in the current folder. */
   | { type: "new-session" }
+  /** After Claude Code stopped: start it again on the same session, in place. */
+  | { type: "resume-session" }
   /**
    * Rewind the conversation to just before one of the user's messages: the session continues as a
    * fork cut there, and the original transcript is left as it was. `messageId` is the chat message's id.

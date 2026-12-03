@@ -32,7 +32,16 @@ describe("server/cwd.ts", () => {
 
 describe("server/args.ts vc", () => {
   it("parses --fork, --brief, --no-open, --port", () => {
-    expect(parseArgs(["--fork", ID, "--brief", "hi there", "--no-open", "--port=4242"])).toEqual({ fork: ID, brief: "hi there", open: false, port: 4242, help: false, permissionMode: null });
+    expect(parseArgs(["--fork", ID, "--brief", "hi there", "--no-open", "--port=4242"])).toEqual({
+      fork: ID,
+      continue: false,
+      force: false,
+      brief: "hi there",
+      open: false,
+      port: 4242,
+      help: false,
+      permissionMode: null,
+    });
     expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
   });
   it("--permission-mode takes the four safe modes and refuses bypassPermissions", () => {
@@ -40,6 +49,12 @@ describe("server/args.ts vc", () => {
     expect(parseArgs(["--permission-mode=plan"]).permissionMode).toBe("plan");
     expect(() => parseArgs(["--permission-mode", "bypassPermissions"])).toThrow(/must be one of/);
     expect(() => parseArgs(["--permission-mode", "dontAsk"])).toThrow(UsageError);
+  });
+  it("--continue takes --force; neither goes with --fork, and --force needs --continue", () => {
+    expect(parseArgs(["--continue"])).toMatchObject({ continue: true, force: false, fork: null });
+    expect(parseArgs(["--continue", "--force"])).toMatchObject({ continue: true, force: true });
+    expect(() => parseArgs(["--continue", "--fork", ID])).toThrow(/cannot be used together/);
+    expect(() => parseArgs(["--force"])).toThrow(/only goes with --continue/);
   });
   it("--host is refused, unknown flags and missing values too", () => {
     expect(() => parseArgs(["--host", "0.0.0.0"])).toThrow(UsageError);

@@ -39,6 +39,11 @@ export type AgentConfig = {
   forkOf: string | null;
   /** With forkOf: keep the forked conversation only up to this message uuid (a rewind). */
   resumeAt?: string | null;
+  /**
+   * Resume a session: in place (`fork: false`, the same session id goes on) or as a copy.
+   * Takes the place of forkOf, which always forks.
+   */
+  resume?: { id: string; fork: boolean } | null;
   /** Bare start only: the user trusted this folder's project settings. */
   trusted: boolean;
   appendPrompt: string;
@@ -127,7 +132,8 @@ export function buildOptions(cfg: AgentConfig): Options {
     pathToClaudeCodeExecutable: cfg.claudePath,
     env: cfg.env,
     cwd: cfg.cwd,
-    settingSources: settingSourcesFor(cfg.forkOf, cfg.trusted),
+    // In place, the session keeps the trust answer it ran with; a fork's folder was trusted by the CLI.
+    settingSources: settingSourcesFor(cfg.resume ? (cfg.resume.fork ? cfg.resume.id : null) : cfg.forkOf, cfg.trusted),
     canUseTool: cfg.canUseTool,
     includePartialMessages: true,
     // show_screen is allowed by CardBroker.canUseTool when mcpServer.source is "sdk"; a bare
@@ -135,10 +141,17 @@ export function buildOptions(cfg: AgentConfig): Options {
     mcpServers: { vc: cfg.mcp },
     toolConfig: { askUserQuestion: { previewFormat: "html" } },
     systemPrompt: { type: "preset", preset: "claude_code", append: cfg.appendPrompt },
-    ...(cfg.forkOf ? { resume: cfg.forkOf, forkSession: true, ...(cfg.resumeAt ? { resumeSessionAt: cfg.resumeAt } : {}) } : {}),
+    ...resumeOptions(cfg),
     ...(cfg.permissionMode ? { permissionMode: cfg.permissionMode } : {}),
     ...(hooksFor(cfg) ? { hooks: hooksFor(cfg) } : {}),
   };
+}
+
+/** resume, forkSession and resumeSessionAt: a fork copies the session, an in-place resume goes on in it. */
+function resumeOptions(cfg: AgentConfig): Partial<Options> {
+  const r = cfg.resume ?? (cfg.forkOf ? { id: cfg.forkOf, fork: true } : null);
+  if (!r) return {};
+  return { resume: r.id, ...(r.fork ? { forkSession: true } : {}), ...(cfg.resumeAt ? { resumeSessionAt: cfg.resumeAt } : {}) };
 }
 
 const stamp = (uuid?: string): Pick<SDKUserMessage, "uuid"> => (uuid ? { uuid: uuid as SDKUserMessage["uuid"] } : {});

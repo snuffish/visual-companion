@@ -380,3 +380,61 @@ describe("server/hub.ts chat over AG-UI", () => {
     expect(texts(snapshots(a.got).at(-1)!.messages)).toEqual(["user:first", "system:Stopped.", "user:second"]);
   });
 });
+
+describe("server/hub.ts resume", () => {
+  const ID = "11111111-2222-3333-4444-555555555555";
+  function running() {
+    const files = new SessionFiles(tempDir(), "s1");
+    const switches: unknown[] = [];
+    let finish: () => void = () => {};
+    const hub = new Hub({ files, context: { cwd: "/repo", forkOf: null, sessionId: ID }, screenUrl: (id) => `/cap/c/${id}` });
+    hub.configure({
+      onSwitch: (t) => {
+        switches.push(t);
+        return new Promise<void>((r) => (finish = r));
+      },
+    });
+    const agent: AgentLike = { send: () => {}, interrupt: async () => {}, close: () => {}, sessionId: ID, isClosed: false };
+    hub.attachAgent(agent);
+    return { hub, switches, done: () => finish() };
+  }
+
+  it("resume while the session runs is rejected", () => {
+    const { hub, switches } = running();
+    const a = tab();
+    hub.connect(a);
+    hub.handle(a, { type: "resume-session" });
+    return new Promise<void>((r) => setTimeout(r, 0)).then(() => {
+      expect(switches).toHaveLength(0);
+      expect(a.got.at(-1)).toMatchObject({ type: "error", message: expect.stringMatching(/still running/) });
+    });
+  });
+
+  it("after Claude Code stopped: tabs get resumable, a resume switches in place once, a second click is a no-op", async () => {
+    const { hub, switches, done } = running();
+    const a = tab();
+    hub.connect(a);
+    hub.stop();
+    expect(a.got.at(-1)).toEqual({ type: "server-stopped", resumable: true });
+    const b = tab();
+    hub.connect(b);
+    expect(b.got[0]).toMatchObject({ type: "hello", stopped: true, resumable: true });
+    hub.handle(a, { type: "resume-session" });
+    hub.handle(b, { type: "resume-session" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(switches).toEqual([{ kind: "resume", sessionId: ID, before: expect.any(Array) }]);
+    done();
+  });
+
+  it("when vc itself stops, nothing is resumable", () => {
+    const { hub } = running();
+    const a = tab();
+    hub.connect(a);
+    hub.stop();
+    hub.stop(true);
+    expect(a.got.at(-1)).toEqual({ type: "server-stopped", resumable: false });
+    const b = tab();
+    hub.connect(b);
+    expect(b.got[0]).toMatchObject({ type: "hello", resumable: false });
+  });
+});

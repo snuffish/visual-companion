@@ -106,4 +106,24 @@ describe("web/src/connection.ts", () => {
     s = reduce(s, { type: "connected", connected: true, failures: 0 });
     expect(s.unreachable).toBe(false);
   });
+
+  it("stops reconnecting after server-stopped, and starts again once a hello says the session runs (Resume)", () => {
+    setup();
+    const ws = last();
+    ws.accept();
+    ws.hello("t1");
+    ws.onmessage?.({ data: JSON.stringify({ type: "server-stopped", resumable: true }) });
+    ws.close();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWS.all).toHaveLength(1);
+
+    setup();
+    const again = last();
+    again.accept();
+    again.onmessage?.({ data: JSON.stringify({ type: "server-stopped", resumable: true }) });
+    again.onmessage?.({ data: JSON.stringify({ type: "hello", threadId: "t2", stopped: false }) });
+    again.close();
+    vi.advanceTimersByTime(1_000);
+    expect(FakeWS.all).toHaveLength(3);
+  });
 });

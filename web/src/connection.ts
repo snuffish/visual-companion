@@ -19,7 +19,10 @@ export class Connection {
   private ws: WebSocket | null = null;
   private delay = MIN_RECONNECT_MS;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** close() was called: never reconnect. */
   private stopped = false;
+  /** The server said this session stopped (or was handed over): no reconnect until a hello says it runs again. */
+  private serverStopped = false;
   private outbox: Queued[] = [];
   /** Thread of the last hello; null until the first one. */
   private thread: string | null = null;
@@ -53,7 +56,9 @@ export class Connection {
       } catch {
         return;
       }
-      if (m.type === "handover" || m.type === "server-stopped") this.stopped = true;
+      if (m.type === "handover" || m.type === "server-stopped") this.serverStopped = true;
+      // Resume or a new session after Claude Code stopped: the page is live again.
+      else if (m.type === "hello") this.serverStopped = m.stopped === true;
       this.onMessage(m);
       if (m.type === "hello") this.hello(ws, m.threadId);
     };
@@ -62,7 +67,7 @@ export class Connection {
       this.ready = false;
       if (!opened) this.failures += 1;
       this.onState(false, this.failures);
-      if (this.stopped) return;
+      if (this.stopped || this.serverStopped) return;
       // ±25% jitter so tabs that lost the server together do not retry in lockstep.
       const wait = Math.round(this.delay * (0.75 + this.random() * 0.5));
       this.timer = setTimeout(() => this.open(), wait);

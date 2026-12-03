@@ -418,6 +418,16 @@ function AppBody({ connect }: { connect: boolean }) {
                 <div className="pane">
                   <div className="pane-empty">
                     {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
+                    {state.stopped && state.resumable && (
+                      <div className="resume-actions">
+                        <button className="btn-blue" onClick={() => send({ type: "resume-session" })}>
+                          Resume session
+                        </button>
+                        <button className="btn-ghost step-back" onClick={() => send({ type: "new-session" })}>
+                          New session
+                        </button>
+                      </div>
+                    )}
                     {state.screens.length > 0 && (
                       <button className="btn-ghost step-back" onClick={() => stepScreen(-1)}>
                         ‹ Step back to the last screen

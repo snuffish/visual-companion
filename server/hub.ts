@@ -75,10 +75,12 @@ export type SwitchTarget =
   | { kind: "fork"; sessionId: string }
   | { kind: "new" }
   /** Continue this session cut just before one of the user's messages; `before` is the chat up to there. */
-  | { kind: "rewind"; sessionId: string; messageId: string; fromEnd: number; text: string; before: UIMessage[] };
+  | { kind: "rewind"; sessionId: string; messageId: string; fromEnd: number; text: string; before: UIMessage[] }
+  /** Start Claude Code again on the same session, in place (after it stopped); `before` is the chat so far. */
+  | { kind: "resume"; sessionId: string; before: UIMessage[] };
 
 /** Messages that still work after the agent stopped: they are how the user moves on. */
-const HISTORY_TYPES = new Set(["list-sessions", "preview-session", "switch-session", "new-session"]);
+const HISTORY_TYPES = new Set(["list-sessions", "preview-session", "switch-session", "new-session", "resume-session"]);
 
 /**
  * The app session: browser tabs, chat log, cards, the current screen and the agent.
@@ -166,7 +168,31 @@ export class Hub {
       commands: this.commands,
       screens: this.screens.history(),
       contract: this.contracts.status(),
+      resumable: this.resumable,
     };
+  }
+
+  /** Stopped with vc still running and a session to go back to: the pane offers Resume. */
+  get resumable(): boolean {
+    return this.stopped && !this.final && !this.handover && Boolean(this.opts.onSwitch) && Boolean(this.agent?.sessionId ?? this.opts.context.sessionId);
+  }
+
+  private resuming = false;
+
+  /** Resume session: only once stopped, and one at a time; a second click while one runs does nothing. */
+  private async resume(client: Client): Promise<void> {
+    if (this.resuming) return;
+    try {
+      if (!this.stopped) throw new Error("The session is still running.");
+      const sessionId = this.agent?.sessionId ?? this.opts.context.sessionId;
+      if (!this.opts.onSwitch || !sessionId) throw new Error("There is no session to resume.");
+      this.resuming = true;
+      await this.opts.onSwitch({ kind: "resume", sessionId, before: this.transcript.snapshot() as UIMessage[] });
+    } catch (e) {
+      client.send({ type: "error", message: (e as Error).message });
+    } finally {
+      this.resuming = false;
+    }
   }
 
   /**
@@ -205,6 +231,8 @@ export class Hub {
         if (typeof msg.sessionId !== "string" || !SESSION_ID.test(msg.sessionId)) throw new Error("That is not a session id.");
         const { cwd, messages } = await this.opts.history.preview(msg.sessionId);
         client.send({ type: "session-preview", sessionId: msg.sessionId, cwd, messages: JSON.parse(JSON.stringify(messages)) as unknown[] });
+      } else if (msg.type === "resume-session") {
+        await this.resume(client);
       } else if (msg.type === "switch-session" || msg.type === "new-session") {
         if (!this.opts.onSwitch) throw new Error("Switching sessions is not available.");
         if (msg.type === "new-session") return await this.opts.onSwitch({ kind: "new" });
@@ -472,13 +500,23 @@ export class Hub {
     return handover;
   }
 
-  /** Server is going down: tabs show Stopped. */
-  stop(): void {
-    if (this.stopped && !this.handover) return;
+  /** vc itself is going down: nothing can be resumed from this page any more. */
+  private final = false;
+
+  /**
+   * Tabs show Stopped. `final`: vc is going down too. Without it only Claude Code stopped,
+   * and the page can offer to resume the session.
+   */
+  stop(final = false): void {
+    if (final) this.final = true;
+    if (this.stopped && !this.handover) {
+      if (final) this.broadcast({ type: "server-stopped", resumable: false });
+      return;
+    }
     this.stopped = true;
     this.cards.cancelAll("The app stopped.");
     this.screens.cancel("stopped");
-    this.broadcast({ type: "server-stopped" });
+    this.broadcast({ type: "server-stopped", resumable: this.resumable });
   }
 }
 

@@ -8,11 +8,24 @@ export class UsageError extends Error {}
 export const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto"] as const;
 export type VcPermissionMode = (typeof PERMISSION_MODES)[number];
 
-export type VcArgs = { fork: string | null; brief: string | null; open: boolean; port: number; help: boolean; permissionMode: VcPermissionMode | null };
+export type VcArgs = {
+  fork: string | null;
+  /** Resume the last vc session of this folder (`--continue`). */
+  continue: boolean;
+  /** With --continue: resume in place even after Back to CLI. */
+  force: boolean;
+  brief: string | null;
+  open: boolean;
+  port: number;
+  help: boolean;
+  permissionMode: VcPermissionMode | null;
+};
 
-export const USAGE = `Usage: vc [--fork <session-id>] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>]
+export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>]
 
   --fork <id>     Continue a Claude Code CLI session in the browser (it forks; stop using the original).
+  --continue      Resume the last vc session of this folder in place. After Back to CLI it forks instead,
+                  since the terminal may be using that session; --force resumes it in place anyway.
   --brief <x>     First message to Claude: text, or a path to a file holding it.
   --no-open       Print the URL; don't open a browser.
   --port <n>      Port on 127.0.0.1 (default: any free port).
@@ -23,7 +36,7 @@ export const USAGE = `Usage: vc [--fork <session-id>] [--brief <text|path>] [--n
 vc always binds 127.0.0.1; there is no --host.`;
 
 export function parseArgs(argv: string[]): VcArgs {
-  const out: VcArgs = { fork: null, brief: null, open: true, port: 0, help: false, permissionMode: null };
+  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, permissionMode: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const eq = a.startsWith("--") ? a.indexOf("=") : -1;
@@ -58,6 +71,12 @@ export function parseArgs(argv: string[]): VcArgs {
       case "--no-open":
         out.open = false;
         break;
+      case "--continue":
+        out.continue = true;
+        break;
+      case "--force":
+        out.force = true;
+        break;
       case "--host":
         throw new UsageError("vc binds 127.0.0.1 only; --host is not supported.");
       case "-h":
@@ -68,6 +87,8 @@ export function parseArgs(argv: string[]): VcArgs {
         throw new UsageError(`Unknown argument: ${a}`);
     }
   }
+  if (out.continue && out.fork) throw new UsageError("--continue and --fork cannot be used together");
+  if (out.force && !out.continue) throw new UsageError("--force only goes with --continue");
   return out;
 }
 

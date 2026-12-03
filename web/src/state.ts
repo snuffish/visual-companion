@@ -27,6 +27,8 @@ export type State = {
   hellos: number;
   /** The current build contract, for the header chip. */
   contract: ContractStatus | null;
+  /** Stopped, and the session can be started again in place: the pane offers Resume. */
+  resumable: boolean;
 };
 
 export const initialState: State = {
@@ -49,6 +51,7 @@ export const initialState: State = {
   preview: null,
   hellos: 0,
   contract: null,
+  resumable: false,
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -78,6 +81,7 @@ export function reduce(s: State, a: Action): State {
         stopped: a.stopped,
         hellos: s.hellos + 1,
         contract: a.contract ?? null,
+        resumable: a.resumable ?? false,
       };
     case "agui":
       return s; // chunks go to useChat through ChatConnection
@@ -107,7 +111,7 @@ export function reduce(s: State, a: Action): State {
     case "handover":
       return { ...s, handover: a.handover, stopped: true, cards: [], screen: null, sentScreen: null, busy: false };
     case "server-stopped":
-      return { ...s, stopped: true, cards: [], screen: null, sentScreen: null, busy: false };
+      return { ...s, stopped: true, cards: [], screen: null, sentScreen: null, busy: false, resumable: a.resumable ?? false };
     case "error":
       return { ...s, error: a.message };
     case "dismiss-error":
@@ -125,5 +129,6 @@ export function reduce(s: State, a: Action): State {
 export function contextLine(c: SessionContext | null, handover: Handover | null): string {
   if (!c) return "";
   if (handover) return `${c.cwd} · session ${handover.sessionId.slice(0, 8) || "none"}`;
+  if (c.resumed && c.sessionId) return `${c.cwd} · session ${c.sessionId.slice(0, 8)}`;
   return c.forkOf ? `${c.cwd} · fork of ${c.forkOf.slice(0, 8)}` : `${c.cwd} · new session`;
 }

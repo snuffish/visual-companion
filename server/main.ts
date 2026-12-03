@@ -22,6 +22,7 @@ import { showScreenServer } from "./show-screen.js";
 import { CompareBrowser, resolveChrome } from "./browser.js";
 import { compareScreen } from "./compare.js";
 import { headSha } from "./git.js";
+import { continueTarget, markHandedOver, readLastSession, resumeLine, writeLastSession, type ContinueTarget } from "./last-session.js";
 
 /** Project root: the nearest folder above this file with a package.json (works from src and dist). */
 export function projectRoot(from = dirname(fileURLToPath(import.meta.url))): string {
@@ -85,10 +86,13 @@ async function main(): Promise<number> {
   let token: string;
   let brief: string | null = null;
   let cwd: string;
+  /** `--continue`: the last vc session of this folder, in place or (after Back to CLI) as a copy. */
+  let cont: ContinueTarget | null = null;
   try {
     token = loadToken();
     if (args.brief) brief = readBrief(args.brief);
     cwd = args.fork ? sessionCwd(args.fork) : process.cwd();
+    if (args.continue) cont = continueTarget(readLastSession(artifactRoot(cwd)), cwd, args.force);
   } catch (e) {
     if (e instanceof AuthError || e instanceof UsageError || e instanceof Error) {
       process.stderr.write(`vc: ${e.message}\n`);
@@ -97,11 +101,19 @@ async function main(): Promise<number> {
     throw e;
   }
 
+  /** The session this run starts from: a fork (--fork, or --continue after a hand-over) or an in-place resume. */
+  const startFork = args.fork ?? (cont?.fork ? cont.sessionId : null);
+  const startResume = cont && !cont.fork ? cont.sessionId : null;
+
   const artifacts = artifactRoot(cwd);
   let releaseLock = () => {};
-  if (args.fork) {
+  /** The session id whose lock this run holds; a second vc on it is refused. */
+  let lockedId: string | null = null;
+  const lockId = startFork ?? startResume;
+  if (lockId) {
     try {
-      releaseLock = lockFork(artifacts, args.fork);
+      releaseLock = lockFork(artifacts, lockId);
+      lockedId = lockId;
     } catch (e) {
       process.stderr.write(`vc: ${(e as Error).message}\n`);
       return 1;
@@ -116,23 +128,38 @@ async function main(): Promise<number> {
 
   const hub = new Hub({
     files,
-    context: { cwd, forkOf: args.fork, sessionId: null },
+    context: { cwd, forkOf: startFork, sessionId: startResume, ...(startResume ? { resumed: true } : {}) },
     screenUrl: (id) => server!.screenUrl(id),
     onClientsChanged: (n) => idle.setClients(n),
     onBusyChanged: (b) => idle.setBusy(b),
     onHandover: (h) => {
       process.stdout.write(`\nHanded over. Continue in your terminal:\n  ${h.command}\n`);
+      try {
+        if (h.sessionId) markHandedOver(artifactRoot(h.cwd), h.sessionId);
+      } catch {
+        // the resume line still works; vc --continue would resume in place instead of forking
+      }
       setTimeout(() => shutdown("handed over"), 1500);
     },
   });
+
+  /** Printed once per session when Claude Code or vc stops, so the session can be picked up again. */
+  const printed = new Set<string>();
+  const printResume = (sessionId: string | null, sessionCwdNow: string) => {
+    if (!sessionId || printed.has(sessionId)) return;
+    printed.add(sessionId);
+    process.stdout.write(resumeLine(sessionId, sessionCwdNow));
+  };
 
   const shutdown = (reason: string) => {
     if (stopping) return;
     stopping = true;
     process.stderr.write(`vc: stopping (${reason})\n`);
+    // After Back to CLI the hand-over message already printed the command.
+    if (reason !== "handed over") printResume(agent?.sessionId ?? hub.context.sessionId, hub.context.cwd);
     agent?.close();
     void browser.close();
-    hub.stop();
+    hub.stop(true);
     idle.stop();
     releaseLock();
     const done = () => process.exit(process.exitCode ?? 0);
@@ -170,6 +197,7 @@ async function main(): Promise<number> {
   if (args.fork) {
     process.stdout.write(`This app now continues session ${args.fork} as a fork. Stop using the original terminal session.\n`);
   }
+  if (cont) process.stdout.write(cont.note ? `${cont.note}\n` : `Resuming session ${cont.sessionId} in place.\n`);
   if (args.open && !openBrowser(server.url)) process.stdout.write("Open the URL above in your browser.\n");
 
   /** Screens an earlier vc run showed in the session being forked: back in the pane, the waiting one waiting again. */
@@ -180,13 +208,17 @@ async function main(): Promise<number> {
       process.stderr.write(`vc: could not bring back screens: ${(e as Error).message}\n`);
     }
   };
-  if (args.fork) restoreScreens(args.fork, cwd);
+  if (startFork ?? startResume) restoreScreens((startFork ?? startResume)!, cwd);
 
   /** The trust answer per folder, so a new session in a folder asks only once. */
   const trustByCwd = new Map<string, boolean>();
-  const trusted = args.fork ? true : await hub.cards.askTrust(cwd);
+  // A fork's folder was trusted by the CLI; an in-place resume keeps the answer it ran with.
+  const trusted = startFork ? true : cont ? cont.trusted : await hub.cards.askTrust(cwd);
   if (stopping) return 0;
-  if (!args.fork) {
+  if (startResume) {
+    trustByCwd.set(cwd, trusted);
+    hub.notice(`Resumed session ${startResume.slice(0, 8)} in place.`);
+  } else if (!startFork) {
     trustByCwd.set(cwd, trusted);
     hub.notice(trusted ? "Loaded this folder's project settings." : "Running with your user settings only.");
   }
@@ -195,15 +227,29 @@ async function main(): Promise<number> {
   /** Bumped on every switch: events from an agent of an older generation are ignored. */
   let generation = 0;
 
-  const launch = async (target: { cwd: string; forkOf: string | null; resumeAt?: string | null; trusted: boolean; brief: string | null }) => {
+  /** The trust the running session started with: a resume in place keeps it. */
+  let runningTrusted = trusted;
+
+  const launch = async (target: {
+    cwd: string;
+    forkOf: string | null;
+    resume?: { id: string; fork: boolean } | null;
+    resumeAt?: string | null;
+    trusted: boolean;
+    brief: string | null;
+  }) => {
     const gen = ++generation;
     const live = () => gen === generation && !stopping;
+    // Project settings are loaded for a fork (its folder ran in the CLI) and when the user trusted the folder.
+    const effectiveTrust = Boolean(target.forkOf || target.resume?.fork) || target.trusted;
+    runningTrusted = effectiveTrust;
     const a = new Agent(
       {
         claudePath: claudePath(),
         env,
         cwd: target.cwd,
         forkOf: target.forkOf,
+        resume: target.resume ?? null,
         resumeAt: target.resumeAt ?? null,
         trusted: target.trusted,
         appendPrompt,
@@ -223,7 +269,15 @@ async function main(): Promise<number> {
           if (target.brief) hub.submit(target.brief);
         },
         onChunk: (chunk) => live() && hub.onAgentChunk(chunk),
-        onSessionId: (sessionId) => live() && hub.setContext({ sessionId }),
+        onSessionId: (sessionId) => {
+          if (!live()) return;
+          hub.setContext({ sessionId });
+          try {
+            writeLastSession(artifactRoot(target.cwd), { sessionId, cwd: target.cwd, trusted: effectiveTrust, handedOver: false, at: Date.now() });
+          } catch (e) {
+            process.stderr.write(`vc: could not save the session for vc --continue: ${(e as Error).message}\n`);
+          }
+        },
         onAuthFailed: (e) => {
           if (!live()) return;
           hub.setAuth("failed");
@@ -237,6 +291,7 @@ async function main(): Promise<number> {
           if (!live()) return;
           hub.notice(e ? `Claude Code stopped: ${e.message}` : "Claude Code stopped.");
           hub.stop();
+          printResume(a.sessionId ?? hub.context.sessionId, target.cwd);
         },
       },
     );
@@ -255,6 +310,9 @@ async function main(): Promise<number> {
       let next: {
         cwd: string;
         forkOf: string | null;
+        resume?: { id: string; fork: boolean };
+        /** Session id the new lock is on; with release null the current lock stays. */
+        lockOn?: string | null;
         resumeAt?: string | null;
         trusted: boolean | null;
         history: UIMessage[];
@@ -262,7 +320,22 @@ async function main(): Promise<number> {
         title: string;
         notice?: string;
       };
-      if (target.kind === "rewind") {
+      if (target.kind === "resume") {
+        const here = hub.context.cwd;
+        // The same session again, in place: hold its lock (this run may hold it already).
+        const release = lockedId === target.sessionId ? null : lockFork(artifactRoot(here), target.sessionId);
+        next = {
+          cwd: here,
+          forkOf: null,
+          resume: { id: target.sessionId, fork: false },
+          lockOn: target.sessionId,
+          trusted: runningTrusted,
+          history: target.before,
+          release,
+          title: target.sessionId.slice(0, 8),
+          notice: `Resumed session ${target.sessionId.slice(0, 8)} in place.`,
+        };
+      } else if (target.kind === "rewind") {
         const here = hub.context.cwd;
         const at = rewindPoint(await storedMessages(target.sessionId), target);
         const quoted = target.text.length > 60 ? target.text.slice(0, 60) + "…" : target.text;
@@ -289,10 +362,10 @@ async function main(): Promise<number> {
           // The fork still carries the whole conversation; only the visible history is missing.
         }
         // As with `vc --fork`: Claude Code already ran in that folder, so its settings are trusted.
-        next = { cwd: forkCwd, forkOf: target.sessionId, trusted: true, history, release, title: target.sessionId.slice(0, 8) };
+        next = { cwd: forkCwd, forkOf: target.sessionId, lockOn: target.sessionId, trusted: true, history, release, title: target.sessionId.slice(0, 8) };
       } else {
         const here = hub.context.cwd;
-        next = { cwd: here, forkOf: null, trusted: trustByCwd.get(here) ?? null, history: [], release: () => {}, title: "" };
+        next = { cwd: here, forkOf: null, lockOn: null, trusted: trustByCwd.get(here) ?? null, history: [], release: () => {}, title: "" };
       }
       generation++;
       const old = agent;
@@ -304,8 +377,10 @@ async function main(): Promise<number> {
       if (next.release) {
         releaseLock();
         releaseLock = next.release;
+        lockedId = next.lockOn ?? null;
       }
-      hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: null }, next.history);
+      const resumeId = next.resume && !next.resume.fork ? next.resume.id : null;
+      hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: resumeId, ...(resumeId ? { resumed: true } : {}) }, next.history);
       if (target.kind === "fork") restoreScreens(target.sessionId, next.cwd);
       let trust = next.trusted;
       if (trust === null) {
@@ -321,7 +396,7 @@ async function main(): Promise<number> {
             ? "New session. Loaded this folder's project settings."
             : "New session. Running with your user settings only."),
       );
-      void launch({ cwd: next.cwd, forkOf: next.forkOf, resumeAt: next.resumeAt, trusted: trust, brief: null }).catch((e) => {
+      void launch({ cwd: next.cwd, forkOf: next.forkOf, resume: next.resume ?? null, resumeAt: next.resumeAt, trusted: trust, brief: null }).catch((e) => {
         hub.notice(`Claude Code did not start: ${(e as Error).message}`);
       });
     } finally {
@@ -336,7 +411,7 @@ async function main(): Promise<number> {
     onSwitch: switchTo,
   });
 
-  await launch({ cwd, forkOf: args.fork, trusted, brief });
+  await launch({ cwd, forkOf: startFork, resume: startResume ? { id: startResume, fork: false } : null, trusted, brief });
   return 0;
 }
 

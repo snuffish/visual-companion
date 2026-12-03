@@ -10,6 +10,7 @@ The images on this page come from `npm run docs:screenshots`, which runs the rea
 vc                                   # new session in the current folder
 vc --brief "Show me 3 header styles" # start with a first message (text, or a path to a file)
 vc --fork "$CLAUDE_CODE_SESSION_ID"  # continue the CLI session you are in, as a fork
+vc --continue                        # resume the last vc session of this folder, in place (--force after Back to CLI)
 vc --permission-mode acceptEdits     # default | acceptEdits | plan | auto
 vc --no-open --port 4321             # print the URL instead of opening a browser
 ```
@@ -74,6 +75,19 @@ The bell (🔕 / 🔔) in the top bar adds two optional alerts, both off until y
 - **Sound:** a short chime, played once as a sample when you turn it on. Browsers play sound only after you have clicked or typed in the page once since it loaded.
 
 The choice is kept in this browser's local storage (`vc.alerts`).
+
+## Resuming
+
+If Claude Code stops under vc (it crashed or was killed), the pane says the session stopped and offers **Resume session** and **New session**. Resume starts Claude Code again on the same session, in place: the chat and the screens stay, and the conversation goes on under the same session id.
+
+When vc itself stops (Ctrl-C, idle for 4 hours, or Claude Code stopped), it prints how to continue:
+
+```text
+To continue this session: cd ~/projects/shop-web && vc --continue
+  (or in a terminal: claude --resume <session-id>)
+```
+
+`vc --continue` reads the last session vc ran in that folder from `.visual-companion/last-session.json` in the artifact folder and resumes it in place with the same trust answer. It refuses to run from another folder, since Claude Code keeps sessions per folder. After **Back to CLI** the terminal may be appending to the same session, so `--continue` continues it as a copy instead; `vc --continue --force` resumes it in place once you have closed the terminal session.
 
 ## Leaving
 

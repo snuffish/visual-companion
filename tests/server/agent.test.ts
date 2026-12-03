@@ -281,3 +281,18 @@ describe("server/agent.ts hooks", () => {
     expect(edits).toBe(1);
   });
 });
+
+describe("server/agent.ts resume", () => {
+  const ID = "11111111-2222-3333-4444-555555555555";
+  it("an in-place resume has no forkSession and keeps the stored trust; a fork copies", () => {
+    const inPlace = buildOptions(config({ resume: { id: ID, fork: false }, trusted: false }));
+    expect(inPlace.resume).toBe(ID);
+    expect(inPlace.forkSession).toBeUndefined();
+    expect(inPlace.settingSources).toEqual(["user"]);
+    expect(buildOptions(config({ resume: { id: ID, fork: false }, trusted: true })).settingSources).toEqual(["user", "project", "local"]);
+    const fork = buildOptions(config({ resume: { id: ID, fork: true } }));
+    expect(fork).toMatchObject({ resume: ID, forkSession: true, settingSources: ["user", "project", "local"] });
+    expect(buildOptions(config({ forkOf: ID }))).toMatchObject({ resume: ID, forkSession: true });
+    expect(buildOptions(config())).not.toHaveProperty("resume");
+  });
+});
