@@ -6,7 +6,7 @@ import { realClock, type Clock } from "./lifecycle.js";
 import { CardBroker } from "./permissions.js";
 import type { UIMessage } from "@tanstack/ai";
 import { SESSION_ID } from "./history.js";
-import { CAPS, EMPTY_USAGE, type SessionSummary, type AuthState, type ClientMsg, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "./protocol.js";
+import { CAPS, EFFORT_LEVELS, EMPTY_USAGE, PERMISSION_MODES, type EffortLevel, type ModelOption, type SessionSettings, type VcPermissionMode, type SessionSummary, type AuthState, type ClientMsg, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "./protocol.js";
 
 /** One reading from the agent: fields to overwrite, and/or one rate-limit window. */
 export type UsageUpdate = { fields?: Partial<Omit<UsageInfo, "rateLimits">>; rateLimit?: RateLimit };
@@ -20,7 +20,19 @@ import { ContractStore } from "./contract.js";
 import type { SessionFiles } from "./session-files.js";
 
 export type Client = { send: (msg: ServerMsg) => void };
+
+/** The running query's switcher controls (Agent.control). Each rejects when the SDK refuses. */
+export type SessionControl = {
+  setModel: (model: string | null) => Promise<void>;
+  /** Resolves with the mode now in effect. */
+  setMode: (mode: VcPermissionMode) => Promise<string>;
+  setEffort: (effort: EffortLevel | null) => Promise<void>;
+  models: () => Promise<ModelOption[]>;
+};
+
 export type AgentLike = {
+  /** Model, mode and effort switching; absent on agents that cannot switch. */
+  control?: SessionControl;
   send: (text: string, runId?: string, images?: ImageInput[], uuid?: string) => void;
   /** Adds a message to the conversation without starting a turn. */
   append?: (text: string, uuid?: string) => void;
@@ -67,6 +79,8 @@ export type HubOptions = {
   shell?: ShellFn;
   /** Reads the HEAD commit of a folder for the decision log; git by default. */
   headSha?: (cwd: string) => Promise<string | null>;
+  /** The model, effort and mode the first session starts with (null: the user's settings). */
+  settings?: { model?: string | null; effort?: EffortLevel | null; mode?: string | null };
   graceMs?: number;
   clock?: Clock;
 };
@@ -101,12 +115,15 @@ export class Hub {
   private handover: Handover | null = null;
   private stopped = false;
   private agent: AgentLike | null = null;
+  /** Switcher values in effect; they carry over to the next session (rewind, fork, new, resume). */
+  private settings: SessionSettings;
   private grace: unknown = null;
   private clock: Clock;
 
   constructor(private opts: HubOptions) {
     this.clock = opts.clock ?? realClock;
     this.threadId = opts.threadId ?? randomUUID();
+    this.settings = { model: opts.settings?.model ?? null, effort: opts.settings?.effort ?? null, mode: opts.settings?.mode ?? null, models: [] };
     this.cards = new CardBroker({
       onCard: (card) => this.broadcast({ type: "card", card }),
       onClosed: (id) => this.broadcast({ type: "card-closed", id }),
@@ -169,7 +186,85 @@ export class Hub {
       screens: this.screens.history(),
       contract: this.contracts.status(),
       resumable: this.resumable,
+      settings: this.sessionSettings(),
     };
+  }
+
+  /** The switcher's values in effect: main starts the next session with them. */
+  sessionSettings(): SessionSettings {
+    return { ...this.settings, models: [...this.settings.models] };
+  }
+
+  private broadcastSettings(): void {
+    this.broadcast({ type: "session-settings", settings: this.sessionSettings() });
+  }
+
+  /** The SDK's model list, once per agent; an older CLI without it leaves the menu at Default. */
+  private async loadModels(agent: AgentLike): Promise<ModelOption[]> {
+    if (!agent.control) return [];
+    if (this.settings.models.length) return this.settings.models;
+    const models = await agent.control.models();
+    if (this.agent === agent) {
+      this.settings = { ...this.settings, models };
+      this.broadcastSettings();
+    }
+    return models;
+  }
+
+  /** Effort levels the model takes; for Default, the default row's, else every level any model takes. */
+  private effortsFor(model: string | null, models: ModelOption[]): EffortLevel[] {
+    const current = this.usage.model;
+    const row =
+      model !== null
+        ? models.find((m) => m.value === model)
+        : (models.find((m) => m.value === "default") ?? models.find((m) => current !== null && (m.value === current || m.resolvedModel === current)));
+    if (row) return row.efforts;
+    return EFFORT_LEVELS.filter((e) => models.some((m) => m.efforts.includes(e)));
+  }
+
+  /**
+   * set-model, set-mode, set-effort: checked here, applied through the SDK, and broadcast as the value
+   * in effect. When the SDK refuses, every tab gets the previous values back with the error.
+   */
+  private async changeSetting(client: Client, msg: Extract<ClientMsg, { type: "set-model" | "set-mode" | "set-effort" }>): Promise<void> {
+    const agent = this.agent;
+    const before = { model: this.settings.model, effort: this.settings.effort, mode: this.settings.mode };
+    try {
+      if (!agent?.control) throw new Error("Wait for Claude Code to start.");
+      if (agent.isClosed) throw new Error(AGENT_STOPPED);
+      const control = agent.control;
+      if (msg.type === "set-model") {
+        const model = msg.model;
+        if (model !== null) {
+          if (typeof model !== "string") throw new Error("model must be text");
+          const models = await this.loadModels(agent);
+          if (!models.some((m) => m.value === model)) throw new Error(`Unknown model: ${model.slice(0, 80)}`);
+        }
+        await control.setModel(model);
+        this.settings = { ...this.settings, model };
+      } else if (msg.type === "set-mode") {
+        const mode = msg.mode;
+        if (typeof mode !== "string" || !(PERMISSION_MODES as readonly string[]).includes(mode)) {
+          throw new Error(`mode must be one of: ${PERMISSION_MODES.join(", ")}`);
+        }
+        const inEffect = await control.setMode(mode as VcPermissionMode);
+        this.settings = { ...this.settings, mode: inEffect };
+      } else {
+        const effort = msg.effort;
+        if (effort !== null) {
+          if (typeof effort !== "string" || !(EFFORT_LEVELS as readonly string[]).includes(effort)) throw new Error(`effort must be one of: ${EFFORT_LEVELS.join(", ")}`);
+          const allowed = this.effortsFor(this.settings.model, await this.loadModels(agent));
+          if (!allowed.includes(effort as EffortLevel)) throw new Error(`This model does not take effort ${effort}${allowed.length ? ` (it takes ${allowed.join(", ")})` : ""}.`);
+        }
+        await control.setEffort(effort as EffortLevel | null);
+        this.settings = { ...this.settings, effort: effort as EffortLevel | null };
+      }
+      this.broadcastSettings();
+    } catch (e) {
+      this.settings = { ...this.settings, ...before };
+      this.broadcastSettings();
+      client.send({ type: "error", message: (e as Error).message });
+    }
   }
 
   /** Stopped with vc still running and a session to go back to: the pane offers Resume. */
@@ -264,6 +359,7 @@ export class Hub {
 
   attachAgent(agent: AgentLike): void {
     this.agent = agent;
+    void this.loadModels(agent).catch(() => undefined);
   }
 
   setAuth(auth: AuthState): void {
@@ -460,6 +556,11 @@ export class Hub {
       }
       case "rewind":
         void this.rewind(client, msg.messageId);
+        return;
+      case "set-model":
+      case "set-mode":
+      case "set-effort":
+        void this.changeSetting(client, msg);
         return;
       case "interrupt":
         if (this.bashRun) return void this.bashRun.abort();

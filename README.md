@@ -29,6 +29,8 @@ vc --no-open --port 4321
 
 `vc --fork` continues a CLI session in the browser. Stop using the original terminal session after that. `vc --continue` picks up the last vc session of the current folder in place (the same session id, its trust answer and its screens); when vc stops it prints that command. After **⟲ Back to CLI** the terminal may be using the session, so `--continue` forks it instead; add `--force` to resume in place once the terminal is closed. **⟲ Back to CLI** denies anything still waiting, stops the turn and shows the `claude --resume` command to continue in a terminal.
 
+The menu in the top bar switches the model, the effort level and the permission mode mid-session (`default`, `acceptEdits`, `plan` or `auto`; `bypassPermissions` is never offered). The choice carries over to a rewind, a fork, a new session and a resume.
+
 **Compare** (`compare_screen`) needs Chrome or Chromium on the machine: vc looks at `VC_CHROME`, then `CHROME`, then the usual install paths (macOS `/Applications/Google Chrome.app`, Linux `/usr/bin/google-chrome`, `/usr/bin/chromium`, …). Without one, only that tool fails, with a message naming `VC_CHROME`. It screenshots only `http(s)` URLs on `localhost`, `127.0.0.1` or `[::1]`, never vc's own ports, and asks once per origin before the first shot.
 
 The server binds `127.0.0.1` only and prints a URL with a session key. Screens and mockups are saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<app-session>/`. Set `VC_BROWSER=brave` to pick the browser, `VC_ARTIFACT_DIR` to move the artifacts and `VC_CLAUDE` to pick the `claude` binary.

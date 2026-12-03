@@ -1,4 +1,4 @@
-import { EMPTY_USAGE, type AuthState, type Card, type ContractStatus, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SlashCommandInfo, type UsageInfo } from "../../server/protocol";
+import { EMPTY_USAGE, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SlashCommandInfo, type UsageInfo } from "../../server/protocol";
 
 export type State = {
   connected: boolean;
@@ -29,6 +29,8 @@ export type State = {
   contract: ContractStatus | null;
   /** Stopped, and the session can be started again in place: the pane offers Resume. */
   resumable: boolean;
+  /** Model, effort and mode in effect, for the session menu; null until the first hello. */
+  settings: SessionSettings | null;
 };
 
 export const initialState: State = {
@@ -52,6 +54,7 @@ export const initialState: State = {
   hellos: 0,
   contract: null,
   resumable: false,
+  settings: null,
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -82,6 +85,7 @@ export function reduce(s: State, a: Action): State {
         hellos: s.hellos + 1,
         contract: a.contract ?? null,
         resumable: a.resumable ?? false,
+        settings: a.settings ?? s.settings,
       };
     case "agui":
       return s; // chunks go to useChat through ChatConnection
@@ -120,6 +124,8 @@ export function reduce(s: State, a: Action): State {
       return { ...s, sessions: { list: a.sessions, current: a.current } };
     case "contract":
       return { ...s, contract: a.contract };
+    case "session-settings":
+      return { ...s, settings: a.settings };
     case "session-preview":
       return { ...s, preview: { sessionId: a.sessionId, cwd: a.cwd, messages: a.messages } };
   }

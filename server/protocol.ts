@@ -33,6 +33,22 @@ export type ScreenCard = { id: string; file: string; index: number; total: numbe
 
 export type AuthState = "starting" | "subscription" | "failed";
 
+/** Permission modes vc offers (flag and switcher); bypassPermissions and dontAsk are left out on purpose. */
+export const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto"] as const;
+export type VcPermissionMode = (typeof PERMISSION_MODES)[number];
+
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+/** A model the session can switch to, from the SDK's supportedModels(). */
+export type ModelOption = { value: string; displayName: string; description: string; resolvedModel: string | null; efforts: EffortLevel[] };
+
+/**
+ * The switcher's values in effect. null means "Default": the model, effort or mode from the user's
+ * settings. Always what the SDK reported in effect, never only what was asked for.
+ */
+export type SessionSettings = { model: string | null; effort: EffortLevel | null; mode: string | null; models: ModelOption[] };
+
 /** A build contract's progress: rows proposed, all agreed, code written, compared, approved by the user. */
 export type ContractState = "proposed" | "agreed" | "built" | "compared" | "approved";
 /** What the header chip shows of the current contract. */
@@ -113,6 +129,8 @@ export type ServerMsg =
       contract?: ContractStatus | null;
       /** Stopped, but the session can be resumed in place (Claude Code stopped; vc still runs). */
       resumable?: boolean;
+      /** Model, effort and permission mode in effect, and the models to pick from. */
+      settings?: SessionSettings;
     }
   | { type: "usage"; usage: UsageInfo }
   | { type: "commands"; commands: SlashCommandInfo[] }
@@ -128,7 +146,8 @@ export type ServerMsg =
   | { type: "handover"; handover: Handover }
   | { type: "error"; message: string }
   | { type: "server-stopped"; resumable?: boolean }
-  | { type: "contract"; contract: ContractStatus | null };
+  | { type: "contract"; contract: ContractStatus | null }
+  | { type: "session-settings"; settings: SessionSettings };
 
 export type ScreenStatus = "sent" | "superseded" | "cancelled";
 
@@ -157,6 +176,12 @@ export type ClientMsg =
   | { type: "new-session" }
   /** After Claude Code stopped: start it again on the same session, in place. */
   | { type: "resume-session" }
+  /** Switch the model for the next responses; null goes back to the default. */
+  | { type: "set-model"; model: string | null }
+  /** Switch the permission mode: one of PERMISSION_MODES. */
+  | { type: "set-mode"; mode: string }
+  /** Switch the effort level; null goes back to the default. */
+  | { type: "set-effort"; effort: string | null }
   /**
    * Rewind the conversation to just before one of the user's messages: the session continues as a
    * fork cut there, and the original transcript is left as it was. `messageId` is the chat message's id.

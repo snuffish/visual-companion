@@ -24,6 +24,8 @@ export function TopBar(props: {
   alerts?: ReactNode;
   /** The build contract chip, when there is a contract. */
   contract?: ReactNode;
+  /** Model, effort and mode menu. */
+  sessionMenu?: ReactNode;
 }) {
   const hotkeys = useAppHotkeys();
   const format = useFormatForDisplay();
@@ -49,6 +51,7 @@ export function TopBar(props: {
         </span>
       )}
       <span className="spacer" />
+      {!props.handedOver && props.sessionMenu}
       {props.usage && !props.handedOver && <UsageMeter usage={props.usage} />}
       {!props.handedOver && props.alerts}
       {props.onHistory && !props.handedOver && (

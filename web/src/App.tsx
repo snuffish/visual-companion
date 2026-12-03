@@ -28,6 +28,7 @@ import { contextLine, initialState, reduce, type State } from "./state";
 import { useAttention } from "./attention";
 import { AlertsToggle } from "./AlertsToggle";
 import { ContractChip } from "./ContractChip";
+import { SessionMenu } from "./SessionMenu";
 
 /**
  * The chat column: useChat over the app's WebSocket, the cards and the composer.
@@ -357,6 +358,11 @@ function AppBody({ connect }: { connect: boolean }) {
         usage={state.threadId ? state.usage : undefined}
         alerts={<AlertsToggle />}
         contract={state.contract ? <ContractChip contract={state.contract} /> : undefined}
+        sessionMenu={
+          state.settings && state.threadId ? (
+            <SessionMenu settings={state.settings} currentModel={state.usage.model} disabled={!live || !state.connected} send={send} />
+          ) : undefined
+        }
       />
       {state.handover ? (
         <HandoverPage handover={state.handover} />

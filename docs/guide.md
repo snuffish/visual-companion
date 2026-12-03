@@ -65,6 +65,12 @@ Tools your permission rules don't already allow show up as a card in the chat:
 
 Every open tab sees the same cards; the first answer wins.
 
+## Model, effort and mode
+
+The menu in the top bar shows the model, the effort level and the permission mode in effect. Click it to switch any of them mid-session; the change applies from Claude's next response. **Default** goes back to what your settings say. Effort lists only the levels the selected model takes.
+
+The mode menu offers `default`, `acceptEdits`, `plan` and `auto` (never `bypassPermissions`). It warns when a mode lowers approvals: `acceptEdits` runs file edits without a card, and `auto` lets a classifier approve most tools. The menu always shows what Claude Code reports in effect, so a change it refuses snaps back with an error. The values carry over to a rewind, a fork from History, a new session and a resume.
+
 ## Alerts
 
 While the vc tab is hidden, its title counts what needs you: `(2) Visual Companion` means two things happened, such as an approval card, a question, a new screen, a finished turn or an error. The count clears when you come back to the tab. What was already there when the tab connected or reconnected does not count.

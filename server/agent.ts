@@ -18,7 +18,7 @@ import { translateSdkStream, type AgentSdkMessage } from "@tanstack/ai-claude-co
 import { Channel, normalizeResult, toAgentSdk } from "./agui.js";
 import { assertAccount, assertSubscription } from "./env.js";
 import type { UsageUpdate } from "./hub.js";
-import type { ImageInput, RateLimit, SlashCommandInfo, UsageInfo } from "./protocol.js";
+import { EFFORT_LEVELS, type EffortLevel, type ImageInput, type ModelOption, type RateLimit, type SlashCommandInfo, type UsageInfo } from "./protocol.js";
 
 /** A plain string, or image blocks followed by the text when the user pasted images. */
 export function userContent(text: string, images: ImageInput[]): SDKUserMessage["message"]["content"] {
@@ -49,6 +49,10 @@ export type AgentConfig = {
   appendPrompt: string;
   /** null keeps the settings' defaultMode. */
   permissionMode?: Options["permissionMode"] | null;
+  /** Model to start with; null or absent keeps the settings' default. */
+  model?: string | null;
+  /** Effort to start with; null or absent keeps the default. */
+  effort?: EffortLevel | null;
   mcp: McpSdkServerConfigWithInstance;
   canUseTool: CanUseTool;
   /** AG-UI thread id of the app session. */
@@ -98,6 +102,17 @@ export type AgentEvents = {
   onCommands?: (commands: SlashCommandInfo[]) => void;
 };
 
+/** The SDK's model list as switcher options; effort levels vc does not know are dropped. */
+export function modelOptions(models: Awaited<ReturnType<Query["supportedModels"]>>): ModelOption[] {
+  return models.map((m) => ({
+    value: m.value,
+    displayName: m.displayName,
+    description: m.description,
+    resolvedModel: m.resolvedModel ?? null,
+    efforts: m.supportsEffort === false ? [] : (m.supportedEffortLevels ?? []).filter((e): e is EffortLevel => (EFFORT_LEVELS as readonly string[]).includes(e)),
+  }));
+}
+
 /** Token totals across every model the session used (main loop, subagents, compaction). */
 export function sumModelUsage(modelUsage: Record<string, ModelUsage> | undefined): UsageInfo["tokens"] {
   const t = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -143,6 +158,8 @@ export function buildOptions(cfg: AgentConfig): Options {
     systemPrompt: { type: "preset", preset: "claude_code", append: cfg.appendPrompt },
     ...resumeOptions(cfg),
     ...(cfg.permissionMode ? { permissionMode: cfg.permissionMode } : {}),
+    ...(cfg.model ? { model: cfg.model } : {}),
+    ...(cfg.effort ? { effort: cfg.effort } : {}),
     ...(hooksFor(cfg) ? { hooks: hooksFor(cfg) } : {}),
   };
 }
@@ -335,6 +352,29 @@ export class Agent {
   async interrupt(): Promise<void> {
     if (this.q && !this.closed) await this.q.interrupt().catch(() => undefined);
   }
+
+  private live(): Query {
+    if (!this.q || this.closed) throw new Error("Claude Code has stopped.");
+    return this.q;
+  }
+
+  /** The switcher's controls over the running query. Each rejects when the SDK refuses. */
+  readonly control = {
+    /** null goes back to the default model. */
+    setModel: async (model: string | null): Promise<void> => {
+      await this.live().setModel(model ?? undefined);
+    },
+    /** Resolves with the mode now in effect, which may differ from the one asked for. */
+    setMode: async (mode: NonNullable<Options["permissionMode"]>): Promise<string> => {
+      const r = await this.live().setPermissionMode(mode);
+      return r?.mode ?? mode;
+    },
+    /** Effort has no setter on Query: it goes through the session's flag settings. null clears it. */
+    setEffort: async (effort: EffortLevel | null): Promise<void> => {
+      await this.live().applyFlagSettings({ effortLevel: effort });
+    },
+    models: async (): Promise<ModelOption[]> => modelOptions(await this.live().supportedModels()),
+  };
 
   /** Ends input and kills the SDK child. */
   close(): void {

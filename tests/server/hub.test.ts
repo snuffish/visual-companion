@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { Hub, shellQuote, type AgentLike, type Client } from "../../server/hub.js";
+import { Hub, shellQuote, type AgentLike, type Client, type SessionControl } from "../../server/hub.js";
 import { CAPS, type ServerMsg } from "../../server/protocol.js";
 import { SessionFiles } from "../../server/session-files.js";
 import { FakeClock, tempDir } from "./helpers.js";
@@ -436,5 +436,115 @@ describe("server/hub.ts resume", () => {
     const b = tab();
     hub.connect(b);
     expect(b.got[0]).toMatchObject({ type: "hello", resumable: false });
+  });
+});
+
+describe("server/hub.ts session menu", () => {
+  const MODELS = [
+    { value: "default", displayName: "Default", description: "", resolvedModel: "claude-opus-5-5", efforts: ["low", "medium", "high", "max"] as const },
+    { value: "sonnet", displayName: "Sonnet", description: "", resolvedModel: null, efforts: ["low", "medium"] as const },
+  ].map((m) => ({ ...m, efforts: [...m.efforts] }));
+
+  function withControl(over: Partial<SessionControl> = {}) {
+    const files = new SessionFiles(tempDir(), "s1");
+    const hub = new Hub({ files, context: { cwd: "/repo", forkOf: null, sessionId: null }, screenUrl: (id) => `/cap/c/${id}`, settings: { mode: "plan" } });
+    const calls: unknown[][] = [];
+    const control: SessionControl = {
+      setModel: async (m) => void calls.push(["model", m]),
+      setMode: async (m) => {
+        calls.push(["mode", m]);
+        return m;
+      },
+      setEffort: async (e) => void calls.push(["effort", e]),
+      models: async () => MODELS,
+      ...over,
+    };
+    const agent: AgentLike = { send: () => {}, interrupt: async () => {}, close: () => {}, sessionId: null, isClosed: false, control };
+    hub.attachAgent(agent);
+    const a = tab();
+    hub.connect(a);
+    return { hub, a, calls, agent };
+  }
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const lastSettings = (a: ReturnType<typeof tab>) => (a.got.filter((m) => m.type === "session-settings").at(-1) as Extract<ServerMsg, { type: "session-settings" }>)?.settings;
+
+  it("hello carries the starting values; the models load when the agent attaches", async () => {
+    const { a } = withControl();
+    await flush();
+    expect(a.got[0]).toMatchObject({ type: "hello", settings: { model: null, effort: null, mode: "plan" } });
+  });
+
+  it("applies a known model, a mode and an effort the model takes, and broadcasts the values in effect", async () => {
+    const { hub, a, calls } = withControl({ setMode: async () => "default" });
+    await flush();
+    hub.handle(a, { type: "set-model", model: "sonnet" });
+    await flush();
+    hub.handle(a, { type: "set-effort", effort: "medium" });
+    await flush();
+    hub.handle(a, { type: "set-mode", mode: "acceptEdits" });
+    await flush();
+    expect(calls).toEqual([["model", "sonnet"], ["effort", "medium"]]);
+    // The SDK answered with another mode than asked: the menu shows the one in effect.
+    expect(lastSettings(a)).toMatchObject({ model: "sonnet", effort: "medium", mode: "default" });
+    hub.handle(a, { type: "set-model", model: null });
+    await flush();
+    expect(calls.at(-1)).toEqual(["model", null]);
+  });
+
+  it("rejects an unknown model, bypassPermissions, and an effort the model does not take", async () => {
+    const { hub, a, calls } = withControl();
+    await flush();
+    const send = async (m: Parameters<Hub["handle"]>[1]) => {
+      hub.handle(a, m);
+      await flush();
+    };
+    await send({ type: "set-model", model: "gpt-9" });
+    await send({ type: "set-mode", mode: "bypassPermissions" });
+    await send({ type: "set-mode", mode: "dontAsk" });
+    await send({ type: "set-model", model: "sonnet" });
+    await send({ type: "set-effort", effort: "high" });
+    await send({ type: "set-effort", effort: "ultra" });
+    expect(calls).toEqual([["model", "sonnet"]]);
+    const errors = a.got.filter((m) => m.type === "error").map((m) => (m as { message: string }).message);
+    expect(errors).toEqual([
+      expect.stringMatching(/Unknown model/),
+      expect.stringMatching(/mode must be one of/),
+      expect.stringMatching(/mode must be one of/),
+      expect.stringMatching(/does not take effort high/),
+      expect.stringMatching(/effort must be one of/),
+    ]);
+    expect(lastSettings(a)).toMatchObject({ model: "sonnet", effort: null, mode: "plan" });
+  });
+
+  it("when the SDK refuses, every tab gets the previous values back", async () => {
+    const { hub, a } = withControl({
+      setModel: async () => {
+        throw new Error("model not available on your plan");
+      },
+    });
+    await flush();
+    hub.handle(a, { type: "set-model", model: "sonnet" });
+    await flush();
+    expect(lastSettings(a)).toMatchObject({ model: null, mode: "plan" });
+    expect(a.got.at(-1)).toEqual({ type: "error", message: "model not available on your plan" });
+  });
+
+  it("the values survive a reset, so the next session starts with them", async () => {
+    const { hub, a } = withControl();
+    await flush();
+    hub.handle(a, { type: "set-model", model: "sonnet" });
+    await flush();
+    hub.reset({ cwd: "/repo", forkOf: null, sessionId: null });
+    expect(hub.sessionSettings()).toMatchObject({ model: "sonnet", mode: "plan" });
+  });
+
+  it("is refused while the session is stopped", async () => {
+    const { hub, a, calls } = withControl();
+    await flush();
+    hub.stop();
+    hub.handle(a, { type: "set-mode", mode: "auto" });
+    await flush();
+    expect(calls).toEqual([]);
+    expect(a.got.at(-1)).toMatchObject({ type: "error", message: expect.stringMatching(/stopped/) });
   });
 });

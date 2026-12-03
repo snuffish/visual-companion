@@ -1,7 +1,7 @@
 import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { StreamChunk } from "@tanstack/ai";
 import { describe, expect, it, vi } from "vitest";
-import { Agent, buildOptions, EDIT_TOOLS, settingSourcesFor, type AgentConfig, type AgentEvents, type QueryFn } from "../../server/agent.js";
+import { Agent, buildOptions, EDIT_TOOLS, modelOptions, settingSourcesFor, type AgentConfig, type AgentEvents, type QueryFn } from "../../server/agent.js";
 import { readFileSync } from "node:fs";
 import { ContractStore } from "../../server/contract.js";
 import { SessionFiles } from "../../server/session-files.js";
@@ -25,8 +25,8 @@ function config(over: Partial<AgentConfig> = {}): AgentConfig {
 }
 
 /** Fake Query: replays `messages` after the first user message arrives. */
-function fakeQuery(opts: { account?: Record<string, unknown>; messages?: SDKMessage[] }) {
-  const calls: { options?: Options; inputs: SDKUserMessage[]; closed: boolean; interrupted: number } = { inputs: [], closed: false, interrupted: 0 };
+function fakeQuery(opts: { account?: Record<string, unknown>; messages?: SDKMessage[]; modeInEffect?: string; models?: unknown[]; refuse?: boolean }) {
+  const calls: { options?: Options; inputs: SDKUserMessage[]; closed: boolean; interrupted: number; control: unknown[][] } = { inputs: [], closed: false, interrupted: 0, control: [] };
   const fn: QueryFn = ({ prompt, options }) => {
     calls.options = options;
     const it = prompt[Symbol.asyncIterator]();
@@ -49,6 +49,18 @@ function fakeQuery(opts: { account?: Record<string, unknown>; messages?: SDKMess
       close: () => {
         calls.closed = true;
       },
+      setModel: async (model?: string) => {
+        calls.control.push(["setModel", model]);
+        if (opts.refuse) throw new Error("refused");
+      },
+      setPermissionMode: async (mode: string) => {
+        calls.control.push(["setPermissionMode", mode]);
+        return opts.modeInEffect === undefined ? undefined : { mode: opts.modeInEffect };
+      },
+      applyFlagSettings: async (settings: unknown) => {
+        calls.control.push(["applyFlagSettings", settings]);
+      },
+      supportedModels: async () => opts.models ?? [],
     });
     return g;
   };
@@ -294,5 +306,60 @@ describe("server/agent.ts resume", () => {
     expect(fork).toMatchObject({ resume: ID, forkSession: true, settingSources: ["user", "project", "local"] });
     expect(buildOptions(config({ forkOf: ID }))).toMatchObject({ resume: ID, forkSession: true });
     expect(buildOptions(config())).not.toHaveProperty("resume");
+  });
+});
+
+describe("server/agent.ts session controls", () => {
+  const MODELS = [
+    { value: "default", displayName: "Default (recommended)", description: "Opus", resolvedModel: "claude-opus-5-5", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] },
+    { value: "sonnet", displayName: "Sonnet", description: "Fast", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] },
+    { value: "haiku", displayName: "Haiku", description: "Fastest", supportsEffort: false },
+  ];
+
+  async function started(opts: Parameters<typeof fakeQuery>[0] = {}) {
+    const { fn, calls } = fakeQuery({ models: MODELS, ...opts });
+    const agent = new Agent(config(), events(), fn);
+    await agent.start();
+    return { agent, calls };
+  }
+
+  it("maps supportedModels with their effort levels", async () => {
+    const { agent } = await started();
+    expect(await agent.control.models()).toEqual([
+      { value: "default", displayName: "Default (recommended)", description: "Opus", resolvedModel: "claude-opus-5-5", efforts: ["low", "medium", "high", "xhigh", "max"] },
+      { value: "sonnet", displayName: "Sonnet", description: "Fast", resolvedModel: null, efforts: ["low", "medium", "high"] },
+      { value: "haiku", displayName: "Haiku", description: "Fastest", resolvedModel: null, efforts: [] },
+    ]);
+    expect(modelOptions([{ value: "x", displayName: "X", description: "", supportedEffortLevels: ["high", "turbo" as never] }])[0]!.efforts).toEqual(["high"]);
+  });
+
+  it("setModel(null) clears the model; effort goes through applyFlagSettings; setMode reports the mode in effect", async () => {
+    const { agent, calls } = await started({ modeInEffect: "default" });
+    await agent.control.setModel("sonnet");
+    await agent.control.setModel(null);
+    await agent.control.setEffort("high");
+    await agent.control.setEffort(null);
+    expect(await agent.control.setMode("acceptEdits")).toBe("default");
+    expect(calls.control).toEqual([
+      ["setModel", "sonnet"],
+      ["setModel", undefined],
+      ["applyFlagSettings", { effortLevel: "high" }],
+      ["applyFlagSettings", { effortLevel: null }],
+      ["setPermissionMode", "acceptEdits"],
+    ]);
+  });
+
+  it("setMode falls back to the asked mode when the CLI names none; controls reject once closed", async () => {
+    const { agent } = await started();
+    expect(await agent.control.setMode("plan")).toBe("plan");
+    agent.close();
+    await expect(agent.control.setModel("sonnet")).rejects.toThrow(/stopped/);
+  });
+
+  it("model and effort go into the options a session starts with", () => {
+    expect(buildOptions(config({ model: "sonnet", effort: "low" }))).toMatchObject({ model: "sonnet", effort: "low" });
+    const plain = buildOptions(config({ model: null, effort: null }));
+    expect(plain).not.toHaveProperty("model");
+    expect(plain).not.toHaveProperty("effort");
   });
 });

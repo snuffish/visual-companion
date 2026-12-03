@@ -1,12 +1,11 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CAPS } from "./protocol.js";
+import { CAPS, PERMISSION_MODES, type VcPermissionMode } from "./protocol.js";
 
 export class UsageError extends Error {}
 
-/** Modes `vc` accepts; bypassPermissions and dontAsk are left out on purpose. */
-export const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto"] as const;
-export type VcPermissionMode = (typeof PERMISSION_MODES)[number];
+/** Modes `vc` accepts; bypassPermissions and dontAsk are left out on purpose (shared with the switcher). */
+export { PERMISSION_MODES, type VcPermissionMode } from "./protocol.js";
 
 export type VcArgs = {
   fork: string | null;

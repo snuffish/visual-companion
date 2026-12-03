@@ -6,6 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent } from "./agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
+import { PERMISSION_MODES, type EffortLevel, type SessionSettings, type VcPermissionMode } from "./protocol.js";
 import { newSecret } from "./auth.js";
 import { sessionCwd } from "./cwd.js";
 import { AuthError, buildSdkEnv, loadToken } from "./env.js";
@@ -129,6 +130,7 @@ async function main(): Promise<number> {
   const hub = new Hub({
     files,
     context: { cwd, forkOf: startFork, sessionId: startResume, ...(startResume ? { resumed: true } : {}) },
+    settings: { mode: args.permissionMode },
     screenUrl: (id) => server!.screenUrl(id),
     onClientsChanged: (n) => idle.setClients(n),
     onBusyChanged: (b) => idle.setBusy(b),
@@ -240,6 +242,8 @@ async function main(): Promise<number> {
   }) => {
     const gen = ++generation;
     const live = () => gen === generation && !stopping;
+    // The switcher's values carry into every new session: a rewind, fork or resume keeps them.
+    const settings = launchSettings(hub.sessionSettings(), args.permissionMode);
     // Project settings are loaded for a fork (its folder ran in the CLI) and when the user trusted the folder.
     const effectiveTrust = Boolean(target.forkOf || target.resume?.fork) || target.trusted;
     runningTrusted = effectiveTrust;
@@ -253,7 +257,9 @@ async function main(): Promise<number> {
         resumeAt: target.resumeAt ?? null,
         trusted: target.trusted,
         appendPrompt,
-        permissionMode: args.permissionMode,
+        permissionMode: settings.permissionMode,
+        model: settings.model,
+        effort: settings.effort,
         // One MCP server instance per query: an instance stays bound to the transport it first connected to.
         mcp: showScreenServer(hub.screens, { contracts: hub.contracts, files, compare }),
         canUseTool: hub.cards.canUseTool,
@@ -413,6 +419,12 @@ async function main(): Promise<number> {
 
   await launch({ cwd, forkOf: startFork, resume: startResume ? { id: startResume, fork: false } : null, trusted, brief });
   return 0;
+}
+
+/** The agent options for the switcher's values in effect; a mode vc does not offer falls back to the flag. */
+export function launchSettings(s: SessionSettings, flagMode: VcPermissionMode | null): { permissionMode: VcPermissionMode | null; model: string | null; effort: EffortLevel | null } {
+  const mode = (PERMISSION_MODES as readonly string[]).includes(s.mode ?? "") ? (s.mode as VcPermissionMode) : flagMode;
+  return { permissionMode: mode, model: s.model, effort: s.effort };
 }
 
 /** Entry for `bin/vc`. */
