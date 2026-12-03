@@ -13,6 +13,10 @@ export type ScreenState = {
   ranks: Record<string, string[]>;
   sliders: Record<string, number>;
   comments: { selector: string; note: string }[];
+  /** Picked and recommended choice values → the option's title. */
+  labels?: Record<string, string>;
+  /** Choice values whose option carries `.recommended`. */
+  recommended?: string[];
 };
 
 export type FrameMsg =

@@ -1,0 +1,86 @@
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** A pick line in `results.jsonl`, as ScreenBroker.submit writes it. Lines with a `type` are other events. */
+export type PickLine = {
+  screen: string;
+  choices?: string[];
+  labels?: Record<string, string>;
+  recommended?: string[];
+  followedRecommendation?: boolean | null;
+  head?: string | null;
+  message?: string;
+  timestamp?: number;
+};
+
+type LogLine = Record<string, unknown>;
+
+/** Every parseable line of `results.jsonl`, oldest first; a torn last line is skipped. */
+export function readResultsLog(dir: string): LogLine[] {
+  let text = "";
+  try {
+    text = readFileSync(join(dir, "results.jsonl"), "utf8");
+  } catch {
+    return [];
+  }
+  const out: LogLine[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const v = JSON.parse(line) as unknown;
+      if (v && typeof v === "object" && !Array.isArray(v)) out.push(v as LogLine);
+    } catch {
+      // half-written line: skip it
+    }
+  }
+  return out;
+}
+
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** "Toolbar (`b`)", or the bare value when the screen gave no title. */
+function named(value: string, labels: Record<string, string> | undefined): string {
+  const title = labels?.[value];
+  return title && title !== value ? `${oneLine(title)} (\`${value}\`)` : `\`${value}\``;
+}
+
+/**
+ * `decisions.md`: one entry per screen the user sent, oldest first, with what they picked, what Claude
+ * recommended, whether they followed it, the commit the code was at, and their message.
+ */
+export function renderDecisions(lines: LogLine[]): string {
+  const picks = lines.filter((l) => !("type" in l) && typeof l.screen === "string") as PickLine[];
+  const out = ["# Decisions", "", "One entry per screen sent in this session, oldest first. vc writes this file from `results.jsonl`; edits are overwritten.", ""];
+  if (!picks.length) out.push("Nothing sent yet.", "");
+  picks.forEach((p, i) => {
+    out.push(`## ${i + 1}. ${p.screen}`, "");
+    const choices = p.choices ?? [];
+    const rec = p.recommended ?? [];
+    out.push(`- **Picked:** ${choices.length ? choices.map((c) => named(c, p.labels)).join(", ") : "no option"}`);
+    if (rec.length) {
+      const verdict = p.followedRecommendation === true ? "followed" : p.followedRecommendation === false ? "**overridden**" : "no option picked";
+      out.push(`- **Recommended:** ${rec.map((c) => named(c, p.labels)).join(", ")} (${verdict})`);
+    }
+    out.push(`- **Code at:** ${p.head ? `\`${p.head.slice(0, 12)}\`` : "not a git checkout"}`);
+    if (typeof p.timestamp === "number") out.push(`- **When:** ${new Date(p.timestamp).toISOString()}`);
+    const message = (p.message ?? "").trim();
+    if (message) out.push("", ...message.split("\n").map((l) => `> ${l}`.trimEnd()));
+    out.push("");
+  });
+  return out.join("\n");
+}
+
+/** Rewrites `decisions.md` beside `results.jsonl`: temp file, then rename, mode 0600. */
+export function writeDecisions(dir: string): void {
+  const path = join(dir, "decisions.md");
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, renderDecisions(readResultsLog(dir)), { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, path);
+}
+
+/** Whether the picks followed the recommendation: null when there was none, or nothing was picked. */
+export function followedRecommendation(choices: string[], recommended: string[] | undefined): boolean | null {
+  if (!recommended?.length || !choices.length) return null;
+  return choices.every((c) => recommended.includes(c));
+}

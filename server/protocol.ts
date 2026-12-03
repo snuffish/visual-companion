@@ -7,6 +7,10 @@ export type ScreenResult = {
   sliders: Record<string, number>;
   comments: { selector: string; note: string }[];
   message: string;
+  /** Picked and recommended choice values → the option's title, as the screen showed it. */
+  labels?: Record<string, string>;
+  /** Choice values the screen marked `.recommended`. */
+  recommended?: string[];
 };
 
 export type QuestionOption = { label: string; description: string; preview?: string };

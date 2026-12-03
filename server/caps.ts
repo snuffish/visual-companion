@@ -53,7 +53,19 @@ export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
       return { selector: str(c.selector, CAPS.value, `comment ${i + 1} selector`), note: str(c.note, CAPS.value, `comment ${i + 1} note`) };
     });
     const message = raw.message === undefined ? "" : str(raw.message, CAPS.message, "message");
-    return { ok: true, value: { choices, fields, ranks, sliders, comments, message } };
+    const value: ScreenResult = { choices, fields, ranks, sliders, comments, message };
+    if (raw.recommended !== undefined) value.recommended = list(raw.recommended, "recommended").map((r, i) => str(r, CAPS.label, `recommended ${i + 1}`));
+    if (raw.labels !== undefined) {
+      // A title only for a choice the result names: picked or recommended.
+      const known = new Set([...choices, ...(value.recommended ?? [])]);
+      value.labels = Object.fromEntries(
+        entries(raw.labels, "labels").map(([k, v]) => {
+          if (!known.has(k)) throw new Error(`label ${k} is not a picked or recommended choice`);
+          return [k, str(v, CAPS.label, `label ${k}`)];
+        }),
+      );
+    }
+    return { ok: true, value };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }

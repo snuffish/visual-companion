@@ -184,7 +184,7 @@ describe("web/src/screen-runtime/runtime.ts result shape", () => {
     rt.handle({ vc: "parent", type: "collect" });
     const collected = posted.at(-1) as Extract<FrameMsg, { type: "collected" }>;
     expect(collected.type).toBe("collected");
-    expect(Object.keys(collected.state).sort()).toEqual(["choices", "comments", "fields", "ranks", "sliders"]);
+    expect(Object.keys(collected.state).sort()).toEqual(["choices", "comments", "fields", "labels", "ranks", "recommended", "sliders"]);
     expect(collected.summary).toBe("Picked: A · 1 slider");
   });
 
@@ -230,5 +230,29 @@ describe("web/src/screen-runtime/runtime.ts summarize", () => {
       expect(sel).not.toMatch(/>\s*$/);
       expect(document.querySelector(sel)).toBe(el);
     }
+  });
+});
+
+describe("web/src/screen-runtime/runtime.ts labels and recommendation", () => {
+  it("collects the titles of picked and recommended options, and the recommended values", () => {
+    document.body.innerHTML = `
+<main id="vc-screen">
+  <div class="options">
+    <div class="option" data-choice="a"><div class="letter">A</div><div class="content"><h3>Sidebar</h3></div></div>
+    <div class="option" data-choice="b"><div class="letter">B</div><div class="content"><h3>Toolbar <span class="recommended">Recommended</span></h3></div></div>
+    <div class="option" data-choice="c"><div class="letter">C</div><div class="content"><h3>Tabs</h3></div></div>
+  </div>
+</main>`;
+    const rt = install(document, (m) => posted.push(m));
+    expect(rt.state().recommended).toEqual(["b"]);
+    expect(rt.state().labels).toEqual({ b: "Toolbar" });
+    click($('[data-choice="a"]'));
+    expect(rt.state().labels).toEqual({ a: "Sidebar", b: "Toolbar" });
+  });
+
+  it("is empty when nothing is recommended or picked", () => {
+    const rt = install(document, (m) => posted.push(m));
+    expect(rt.state().recommended).toEqual([]);
+    expect(rt.state().labels).toEqual({});
   });
 });

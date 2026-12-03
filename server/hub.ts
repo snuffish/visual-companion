@@ -15,6 +15,7 @@ import { bashContext, runShell, type ShellFn } from "./bash.js";
 import { promptText } from "./history.js";
 import { ScreenBroker, type ScreenOutcome } from "./show-screen.js";
 import { restoredAnswerText, type FoundScreens } from "./screen-log.js";
+import { headSha } from "./git.js";
 import type { SessionFiles } from "./session-files.js";
 
 export type Client = { send: (msg: ServerMsg) => void };
@@ -63,6 +64,8 @@ export type HubOptions = {
   onSwitch?: (target: SwitchTarget) => Promise<void>;
   /** Runs `! <cmd>` commands; the real shell by default. */
   shell?: ShellFn;
+  /** Reads the HEAD commit of a folder for the decision log; git by default. */
+  headSha?: (cwd: string) => Promise<string | null>;
   graceMs?: number;
   clock?: Clock;
 };
@@ -107,7 +110,7 @@ export class Hub {
     this.screens = new ScreenBroker(opts.files, {
       onScreen: (screen) => this.broadcast({ type: "screen", screen }),
       onClosed: (id, status) => this.broadcast({ type: "screen-closed", id, status }),
-    }, opts.screenUrl);
+    }, opts.screenUrl, undefined, () => (this.opts.headSha ?? headSha)(this.opts.context.cwd));
   }
 
   get context(): SessionContext {

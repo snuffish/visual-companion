@@ -103,6 +103,43 @@ describe("server/hub.ts screens", () => {
     expect(statSync(files.dir + "/results.jsonl").mode & 0o777).toBe(0o600);
   });
 
+  it("each pick line carries titles, the recommendation, whether it was followed and the HEAD at show time", async () => {
+    const files = new SessionFiles(tempDir(), "s1");
+    let sha = "1111111111111111111111111111111111111111";
+    const hub = new Hub({ files, context: { cwd: "/repo", forkOf: null, sessionId: null }, screenUrl: (id) => `/cap/c/${id}`, headSha: async () => sha });
+    const a = tab();
+    hub.connect(a);
+    const first = hub.screens.show("a.html", "<p>a</p>");
+    await Promise.resolve();
+    // HEAD moves after the screen was shown: the line keeps the commit the pick was made against.
+    sha = "2222222222222222222222222222222222222222";
+    hub.handle(a, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"], recommended: ["b"], labels: { a: "Sidebar", b: "Toolbar" }, message: "why" } });
+    expect(await first).toMatchObject({ status: "sent", result: { labels: { a: "Sidebar", b: "Toolbar" }, recommended: ["b"] } });
+    const second = hub.screens.show("b.html", "<p>b</p>");
+    await Promise.resolve();
+    hub.handle(a, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["b"], recommended: ["b"], labels: { b: "Toolbar" } } });
+    await second;
+    const lines = readFileSync(files.dir + "/results.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.screen)).toEqual(["a.html", "b.html"]);
+    expect(lines[0]).toMatchObject({ labels: { a: "Sidebar", b: "Toolbar" }, recommended: ["b"], followedRecommendation: false, head: "1111111111111111111111111111111111111111" });
+    expect(lines[1]).toMatchObject({ followedRecommendation: true, head: "2222222222222222222222222222222222222222" });
+    const md = readFileSync(files.dir + "/decisions.md", "utf8");
+    expect(md).toContain("## 1. a.html");
+    expect(md).toContain("(**overridden**)");
+    expect(md).toContain("## 2. b.html");
+  });
+
+  it("a pick sent before HEAD was read logs head null", async () => {
+    const files = new SessionFiles(tempDir(), "s1");
+    const hub = new Hub({ files, context: { cwd: "/repo", forkOf: null, sessionId: null }, screenUrl: (id) => `/cap/c/${id}`, headSha: () => new Promise(() => {}) });
+    const a = tab();
+    hub.connect(a);
+    const shown = hub.screens.show("a.html", "<p>a</p>");
+    hub.handle(a, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"] } });
+    await shown;
+    expect(JSON.parse(readFileSync(files.resultPath, "utf8"))).toMatchObject({ head: null, followedRecommendation: null });
+  });
+
   it("a second show_screen supersedes the first", async () => {
     const { hub } = setup();
     const first = hub.screens.show("a.html", "<p>a</p>");

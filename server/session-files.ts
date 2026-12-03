@@ -54,6 +54,14 @@ export class SessionFiles {
     appendFileSync(join(this.dir, "results.jsonl"), JSON.stringify(value) + "\n", { mode: 0o600 });
   }
 
+  /**
+   * A line in `results.jsonl` that is not a screen's pick: it carries a `type` (e.g. "compare-approved").
+   * `result.json` keeps the latest pick only, so these go here alone.
+   */
+  appendLog(line: { type: string } & Record<string, unknown>): void {
+    appendFileSync(join(this.dir, "results.jsonl"), JSON.stringify(line) + "\n", { mode: 0o600 });
+  }
+
   /** Which screens ran under which Claude Code session, so a later fork can bring them back. */
   appendScreenLog(line: ScreenLogLine): void {
     appendFileSync(join(this.dir, "screens.jsonl"), JSON.stringify(line) + "\n", { mode: 0o600 });

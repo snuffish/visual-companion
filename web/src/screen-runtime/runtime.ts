@@ -126,13 +126,26 @@ export function install(doc: Document, post: Post): Runtime {
     return out;
   };
 
-  const state = (): ScreenState => ({
-    choices: choices(),
-    fields: fields(),
-    ranks: ranks(),
-    sliders: sliders(),
-    comments: comments.map((c) => ({ selector: selectorFor(c.el, root), note: c.note })),
-  });
+  /** Options whose title carries the recommendation tag (the tag choiceTitle strips from the title). */
+  const recommended = () => [
+    ...new Set(Array.from(root.querySelectorAll<HTMLElement>("[data-choice]")).filter((el) => el.querySelector(".recommended")).map((el) => el.dataset.choice!)),
+  ];
+
+  const state = (): ScreenState => {
+    const picked = choices();
+    const rec = recommended();
+    return {
+      choices: picked,
+      fields: fields(),
+      ranks: ranks(),
+      sliders: sliders(),
+      comments: comments.map((c) => ({ selector: selectorFor(c.el, root), note: c.note })),
+      // Titles of the picked and recommended options, so the decision log reads as words, not values.
+      labels: Object.fromEntries([...new Set([...picked, ...rec])].map((v) => [v, title(v)])),
+      recommended: rec,
+    };
+  };
+
 
   const report = () => {
     relayout();

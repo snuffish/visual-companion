@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { checkScreenResult } from "./caps.js";
+import { followedRecommendation, writeDecisions } from "./decisions.js";
 import type { ScreenCard, ScreenResult, ScreenStatus } from "./protocol.js";
 import type { SessionFiles } from "./session-files.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
@@ -29,13 +30,25 @@ export class ScreenBroker {
   private unlogged: ScreenCard[] = [];
   /** A screen brought back after a restart: no tool call waits for it. */
   private restoredId: string | null = null;
+  /** The commit HEAD was at when each screen was shown; read once, so Send stays synchronous. */
+  private heads = new Map<string, string | null>();
 
   constructor(
     private files: SessionFiles,
     private events: ScreenEvents,
     private urlFor: (id: string) => string,
     private newId: () => string = randomUUID,
+    /** The agent's HEAD commit, or null outside a git checkout. */
+    private head: () => Promise<string | null> = async () => null,
   ) {}
+
+  /** Starts reading HEAD for a screen; a pick sent before the read finishes logs `head: null`. */
+  private readHead(id: string): void {
+    this.head().then(
+      (sha) => this.heads.set(id, sha),
+      () => this.heads.set(id, null),
+    );
+  }
 
   current(): ScreenCard | null {
     return this.waiting?.card ?? null;
@@ -84,6 +97,7 @@ export class ScreenBroker {
     if (found.pending && last) {
       this.waiting = { card: last, resolve: onAnswer };
       this.restoredId = last.id;
+      this.readHead(last.id);
     }
   }
 
@@ -97,6 +111,7 @@ export class ScreenBroker {
     this.shown.push(card);
     if (this.session) this.log(card);
     else this.unlogged.push(card);
+    this.readHead(id);
     return new Promise((resolve) => {
       this.waiting = { card, resolve };
       this.events.onScreen(card);
@@ -108,8 +123,21 @@ export class ScreenBroker {
     const checked = checkScreenResult(raw);
     if (!checked.ok) return checked;
     const { file } = this.waiting.card;
-    this.files.writeResult({ screen: file, ...checked.value, timestamp: Date.now() });
-    this.finish("sent", checked.value);
+    const v = checked.value;
+    // The log line is written before the tool call resolves, so Claude never acts on a pick that is not on disk.
+    this.files.writeResult({
+      screen: file,
+      ...v,
+      followedRecommendation: followedRecommendation(v.choices, v.recommended),
+      head: this.heads.get(id) ?? null,
+      timestamp: Date.now(),
+    });
+    try {
+      writeDecisions(this.files.dir);
+    } catch (e) {
+      process.stderr.write(`vc: could not write decisions.md: ${(e as Error).message}\n`);
+    }
+    this.finish("sent", v);
     return { ok: true };
   }
 
@@ -147,7 +175,8 @@ const DESCRIPTION = [
   "Pass a fragment (no <html>, no <script>, no onclick); the app wraps it in its frame.",
   "Mark inputs in the markup: data-choice (in .options/.cards, data-multiselect for many), form fields with name,",
   "data-rank lists of data-item rows, input[type=range] with name; any element is commentable.",
-  "Returns {status, file, result:{choices, fields, ranks, sliders, comments[{selector, note}], message}}.",
+  "Returns {status, file, result:{choices, fields, ranks, sliders, comments[{selector, note}], message, labels, recommended}}:",
+  "labels maps picked and recommended choice values to their titles; recommended lists the values marked .recommended.",
   "status is superseded when you show another screen first, cancelled when the user leaves; never reuse a file name.",
 ].join(" ");
 
