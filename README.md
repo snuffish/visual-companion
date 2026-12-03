@@ -4,7 +4,7 @@ A browser app on the Claude Agent SDK. Chat on the left; screens, questions with
 
 ![Visual Companion showing three header options with a recommendation and a slider](docs/images/screen.png)
 
-- [User guide](docs/guide.md): screens, questions, approvals and handing back to the CLI.
+- [User guide](docs/guide.md): screens, comparing versions, build contracts and decision records, questions, approvals and handing back to the CLI.
 - [Architecture](docs/architecture.md): how the server, the web app and the screen frames fit together, and the security model.
 
 ## Install (once per machine)

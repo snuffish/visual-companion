@@ -46,6 +46,33 @@ const RANK = `
   </div></div>
 </div>`;
 
+/** The same header screen a round later: B kept, a sticky bar added, the slider moved to the right. */
+const HEADERS_V2 = `
+<div class="recommend"><b>Version 2 of B.</b> Save and Cancel now sit in a sticky bar, with a shadow once you scroll.</div>
+<div class="options">
+  <div class="option" data-choice="b"><div class="letter">B</div><div class="content"><h3>Split header, sticky <span class="recommended">Recommended</span></h3><p>Title on the left, actions on the right, a shadow under the bar while scrolling.</p>
+    <div class="wf-head" style="background:#fff;color:#222;border:1px solid #ccc;padding:12px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 4px 10px rgba(0,0,0,.25)"><div style="font-size:18px;font-weight:600">Account</div><div><span style="border:1px solid #999;padding:4px 10px;border-radius:4px;margin-right:6px">Cancel</span><span style="background:#2f855a;color:#fff;padding:4px 10px;border-radius:4px">Save changes</span></div></div></div></div>
+  <div class="option" data-choice="b2"><div class="letter">B2</div><div class="content"><h3>Split header, compact</h3><p>The same bar at 48px, with the breadcrumb folded into the title.</p>
+    <div class="wf-head" style="background:#fff;color:#222;border:1px solid #ccc;padding:6px 12px;border-radius:6px;display:flex;justify-content:space-between;align-items:center"><div style="font-size:15px;font-weight:600">Settings › Account</div><div><span style="background:#2f855a;color:#fff;padding:3px 8px;border-radius:4px">Save</span></div></div></div></div>
+</div>
+<div class="section"><div class="label">Header height</div><input type="range" name="header_height" min="48" max="96" value="64" data-unit="px"></div>
+<div class="section"><div class="label">Anything else?</div><textarea name="notes" placeholder="Optional note for Claude"></textarea></div>`;
+
+/** Shows the first header screen and sends it with a pick, a slider value and a comment, as the user would. */
+async function sendFirstRound(hub: Hub): Promise<void> {
+  const shown = hub.screens.show("headers.html", HEADERS);
+  const id = hub.screens.current()!.id;
+  hub.screens.submit(id, {
+    choices: ["b"],
+    fields: { notes: "" },
+    ranks: {},
+    sliders: { header_height: 72 },
+    comments: [{ selector: '[data-choice="b"] h3', note: "Make Save stand out more than Cancel" }],
+    message: "B, but keep the bar visible while scrolling",
+  });
+  await shown;
+}
+
 const preview = (side: "left" | "right") => {
   const rail = `<div style="width:40px;background:#3b4252;color:#fff;padding:6px;box-sizing:border-box">&#9632;<br>&#9632;<br>&#9632;</div>`;
   const main = `<div style="flex:1;padding:8px;background:#eceff4;color:#222">Main content</div>`;
@@ -68,7 +95,7 @@ const QUESTION = {
 
 type Stage = {
   name: string;
-  setup: (hub: Hub) => void;
+  setup: (hub: Hub) => void | Promise<void>;
   after?: (page: Page) => Promise<void>;
   clip?: { x: number; y: number; width: number; height: number };
 };
@@ -114,6 +141,37 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "carry",
+    setup: async (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "Version 2 is on screen: B with a sticky bar, and a compact variant. Your pick and comment from the first round are carried over.");
+      await sendFirstRound(hub);
+      void hub.screens.show("headers-v2.html", HEADERS_V2);
+      hub.contracts.save({
+        screen: "profile.html",
+        version: 1,
+        state: "approved",
+        reminded: false,
+        file: "contract-profile-1.html",
+        rows: [{ id: "r0", region: "Header", label: "Profile", look: "dark, text", content: "Profile", lines: 1, replaces: "", agreed: true, note: "" }],
+        updatedAt: Date.now(),
+      });
+    },
+  },
+  {
+    name: "compare",
+    setup: async (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "Version 2 is on screen. Use Compare to see what changed since the first round.");
+      await sendFirstRound(hub);
+      void hub.screens.show("headers-v2.html", HEADERS_V2);
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: "⇆ Compare" }).click();
+      await page.getByRole("button", { name: "Swipe" }).click();
+      await page.getByLabel("Where the swipe line sits").fill("45");
+      await page.waitForTimeout(600);
+    },
+  },
+  {
     name: "rank",
     setup: (hub) => {
       intro(hub, "Help me order the dashboard widgets", "On screen: the four widgets as a ranked list next to a live mockup.");
@@ -147,7 +205,7 @@ const STAGES: Stage[] = [
 ];
 
 async function main(): Promise<void> {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome-stable" });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? process.env.VC_CHROME ?? "/usr/bin/google-chrome-stable" });
   const scratch = mkdtempSync(join(tmpdir(), "vc-shots-"));
   try {
     for (const stage of STAGES) {
@@ -156,7 +214,7 @@ async function main(): Promise<void> {
       const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id) });
       server = new AppServer({ hub, key: newSecret(), screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content });
       await server.listen(0);
-      stage.setup(hub);
+      await stage.setup(hub);
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
       await page.goto(server.url);
       await page.waitForLoadState("networkidle");
