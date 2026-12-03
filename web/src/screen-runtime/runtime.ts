@@ -25,6 +25,8 @@ export function summarize(s: ScreenState, rankTouched: boolean, label: (choice: 
   if (sliders) parts.push(plural(sliders, "slider"));
   if (s.comments.length) parts.push(plural(s.comments.length, "comment"));
   if (s.drawings?.length) parts.push(plural(s.drawings.length, "drawing"));
+  const scored = Object.keys(s.scores ?? {}).length;
+  if (scored) parts.push(`${plural(scored, "option")} scored`);
   return parts.length ? parts.join(" · ") : "Nothing picked yet";
 }
 
@@ -153,6 +155,88 @@ export function install(doc: Document, post: Post): Runtime {
 
   const choices = () => Array.from(root.querySelectorAll(".selected[data-choice]")).map((el) => (el as HTMLElement).dataset.choice!);
 
+  // ---- Scoring matrix: an options container with data-criteria gets a 1..N rating row per criterion on each option.
+  /** Choice value → criterion → score. */
+  const scored = new Map<string, Map<string, number>>();
+  type ScoreRow = { choice: string; criterion: string; buttons: HTMLButtonElement[] };
+  const scoreRows: ScoreRow[] = [];
+  const totals = new Map<string, HTMLElement>();
+  const criteriaOf = (container: Element) =>
+    [...new Set((container.getAttribute("data-criteria") ?? "").split(",").map((c) => c.trim()).filter(Boolean))].slice(0, 8);
+  for (const container of Array.from(root.querySelectorAll<HTMLElement>("[data-criteria]"))) {
+    const criteria = criteriaOf(container);
+    const scale = Math.min(10, Math.max(2, Number(container.getAttribute("data-scale")) || 5));
+    if (!criteria.length) continue;
+    for (const option of Array.from(container.querySelectorAll<HTMLElement>("[data-choice]"))) {
+      if (option.closest("[data-criteria]") !== container) continue;
+      const choice = option.dataset.choice!;
+      const grid = doc.createElement("div");
+      grid.className = "vc-scores";
+      for (const criterion of criteria) {
+        const row = doc.createElement("div");
+        row.className = "vc-score-row";
+        row.setAttribute("role", "radiogroup");
+        row.setAttribute("aria-label", `${criterion} for ${choice}`);
+        const name = doc.createElement("span");
+        name.className = "vc-score-name";
+        name.textContent = criterion;
+        row.appendChild(name);
+        const buttons: HTMLButtonElement[] = [];
+        for (let n = 1; n <= scale; n++) {
+          const b = doc.createElement("button");
+          b.type = "button";
+          b.className = "vc-score";
+          b.textContent = String(n);
+          b.setAttribute("role", "radio");
+          b.dataset.vcScore = String(n);
+          buttons.push(b);
+          row.appendChild(b);
+        }
+        grid.appendChild(row);
+        scoreRows.push({ choice, criterion, buttons });
+      }
+      const total = doc.createElement("div");
+      total.className = "vc-score-total";
+      grid.appendChild(total);
+      totals.set(choice, total);
+      option.appendChild(grid);
+    }
+  }
+  const showScores = () => {
+    for (const r of scoreRows) {
+      const v = scored.get(r.choice)?.get(r.criterion) ?? 0;
+      r.buttons.forEach((b, i) => {
+        b.setAttribute("aria-checked", String(i + 1 === v));
+        b.classList.toggle("vc-on", i < v);
+      });
+    }
+    for (const [choice, el] of totals) {
+      const s = scored.get(choice);
+      const sum = s ? [...s.values()].reduce((a, b) => a + b, 0) : 0;
+      el.textContent = s?.size ? `Total ${sum}` : "";
+    }
+  };
+  showScores();
+  const scores = (): Record<string, Record<string, number>> | undefined => {
+    const out = Object.fromEntries([...scored].filter(([, m]) => m.size).map(([c, m]) => [c, Object.fromEntries(m)]));
+    return Object.keys(out).length ? out : undefined;
+  };
+  const scoreClick = (target: Element): boolean => {
+    const b = target.closest<HTMLButtonElement>(".vc-score");
+    const row = b && scoreRows.find((r) => r.buttons.includes(b));
+    if (!b || !row) return false;
+    const n = Number(b.dataset.vcScore);
+    const m = scored.get(row.choice) ?? new Map<string, number>();
+    // Clicking the score already set clears it.
+    if (m.get(row.criterion) === n) m.delete(row.criterion);
+    else m.set(row.criterion, n);
+    scored.set(row.choice, m);
+    showScores();
+    post({ vc: "screen", type: "event", event: { type: "score", choice: row.choice, criterion: row.criterion, score: m.get(row.criterion) ?? null } });
+    report();
+    return true;
+  };
+
   // ---- Mix and match: an option's [data-part] can be taken into the pick from another option.
   /** Part name → the choice value whose version of the part the user took. */
   const mixed = new Map<string, string>();
@@ -252,8 +336,9 @@ export function install(doc: Document, post: Post): Runtime {
         ...(part && root.contains(part) && part.dataset.part ? { part: part.dataset.part } : {}),
       };
     });
+    const sc = scores();
     const shapes = drawings.map((d) => ({ x: d.x, y: d.y, w: d.w, h: d.h, width: d.width, note: d.note, elements: d.elements }));
-    const named = [...picked, ...rec, ...Object.values(m ?? {}), ...notes.flatMap((n) => (n.choice ? [n.choice] : []))];
+    const named = [...picked, ...rec, ...Object.values(m ?? {}), ...Object.keys(sc ?? {}), ...notes.flatMap((n) => (n.choice ? [n.choice] : []))];
     return {
       choices: picked,
       fields: fields(),
@@ -265,6 +350,7 @@ export function install(doc: Document, post: Post): Runtime {
       recommended: rec,
       ...(m ? { mix: m } : {}),
       ...(shapes.length ? { drawings: shapes } : {}),
+      ...(sc ? { scores: sc } : {}),
     };
   };
 
@@ -605,6 +691,13 @@ export function install(doc: Document, post: Post): Runtime {
     (e) => {
       const target = e.target as Element | null;
       if (!target || list.contains(target) || target.closest(".vc-comment")) return;
+      if (target.closest(".vc-score")) {
+        // A rating never picks the option it sits in, in any mode.
+        e.preventDefault();
+        e.stopPropagation();
+        scoreClick(target);
+        return;
+      }
       const use = partButtons.find((b) => b.button === target.closest(".vc-part-use"));
       if (use) {
         e.preventDefault();
@@ -735,6 +828,18 @@ export function install(doc: Document, post: Post): Runtime {
       // Updates the value label and the CSS variables, as dragging does.
       el.dispatchEvent(new win.Event("input"));
     }
+
+    scored.clear();
+    const sr = isRecord(raw.scores) ? raw.scores : {};
+    for (const [choice, row] of Object.entries(sr)) {
+      if (!isRecord(row)) continue;
+      for (const [criterion, v] of Object.entries(row)) {
+        const r = scoreRows.find((x) => x.choice === choice && x.criterion === criterion);
+        if (!r || typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > r.buttons.length) continue;
+        (scored.get(choice) ?? scored.set(choice, new Map()).get(choice)!).set(criterion, v);
+      }
+    }
+    showScores();
 
     mixed.clear();
     const mx = isRecord(raw.mix) ? raw.mix : {};

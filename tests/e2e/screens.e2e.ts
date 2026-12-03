@@ -123,6 +123,21 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     expect(Array.from(png.data.subarray(mid, mid + 3))).toEqual([255, 0, 0]);
   });
 
+  it("scoring options and deferring the decision reach Claude", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const html = `<div class="options" data-criteria="Effort, Fit"><div class="option" data-choice="a"><h3>Plain</h3></div><div class="option" data-choice="b"><h3>Split</h3></div></div>`;
+    const outcome = hub.screens.show("score.html", html);
+    const f = frame(page);
+    await f.getByRole("radiogroup", { name: "Effort for a" }).getByRole("radio", { name: "4" }).click();
+    await f.getByRole("radiogroup", { name: "Fit for b" }).getByRole("radio", { name: "5" }).click();
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("2 options scored");
+    await page.getByLabel("Your answer").selectOption("defer");
+    await page.getByLabel("Message for the whole screen").fill("after the user study");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(outcome)).toMatchObject({ choices: [], scores: { a: { Effort: 4 }, b: { Fit: 5 } }, verdict: "defer", message: "after the user study" });
+  });
+
   it("an approval card answered in the page reaches the tool call", async () => {
     app = await openApp();
     const decision = app.hub.cards.canUseTool("Bash", { command: "npm test" }, { signal: new AbortController().signal, toolUseID: "t1" } as never);

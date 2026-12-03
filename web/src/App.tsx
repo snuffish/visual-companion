@@ -286,9 +286,10 @@ function AppBody({ connect }: { connect: boolean }) {
     const screen = state.screen;
     if (!screen || !pane.current) return;
     const note = pane.current.note();
+    const verdict = pane.current.verdict();
     const picks = await pane.current.collect();
     const message = [note, draft.trim()].filter(Boolean).join("\n\n");
-    send({ type: "screen-submit", id: screen.id, result: { ...picks, message } });
+    send({ type: "screen-submit", id: screen.id, result: { ...picks, message, ...(verdict !== "decide" ? { verdict } : {}) } });
     setDraft("");
   };
 

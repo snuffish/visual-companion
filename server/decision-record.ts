@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Contract, ContractStore } from "./contract.js";
-import { mixText, readResultsLog, type PickLine } from "./decisions.js";
+import { mixText, readResultsLog, scoreTable, type PickLine } from "./decisions.js";
 import type { SessionFiles } from "./session-files.js";
 
 /** Where records go, relative to the repository root. */
@@ -60,6 +60,8 @@ export function renderDecisionRecord(r: RecordInput): string {
   } else out.push(`The mockup \`${c.screen}\` was agreed as shown.`);
   const message = (pick?.message ?? "").trim();
   if (message) out.push("", ...message.split("\n").map((l) => `> ${l}`.trimEnd()));
+  const table = pick ? scoreTable(pick) : [];
+  if (table.length) out.push("", "### Scores", "", ...table);
   out.push("", "## What was built", "", "| Region | Label | Look | Content | Lines | Replaces |", "| --- | --- | --- | --- | --- | --- |");
   for (const row of c.rows) out.push(`| ${cell(row.region)} | ${cell(row.label)} | ${cell(row.look)} | ${cell(row.content)} | ${cell(row.lines)} | ${cell(row.replaces)} |`);
   out.push("", "_Written by Visual Companion when the build was approved against the mockup._", "");

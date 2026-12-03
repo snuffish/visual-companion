@@ -217,6 +217,25 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "score",
+    setup: (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "Three header styles. Score each one if a single pick doesn't say enough.");
+      void hub.screens.show("headers-scored.html", HEADERS.replace('<div class="options">', '<div class="options" data-criteria="Effort, Clarity, Fit">'));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      const rate = async (choice: string, criterion: string, n: number) =>
+        frame.getByRole("radiogroup", { name: `${criterion} for ${choice}` }).getByRole("radio", { name: String(n) }).click();
+      for (const [c, e, cl, fit] of [["a", 5, 3, 2], ["b", 3, 5, 5], ["c", 2, 4, 3]] as const) {
+        await rate(c, "Effort", e);
+        await rate(c, "Clarity", cl);
+        await rate(c, "Fit", fit);
+      }
+      await page.getByLabel("Your answer").selectOption("delegate");
+      await page.getByLabel("Message for the whole screen").fill("Ask the design lead: B vs C depends on the tab roadmap");
+    },
+  },
+  {
     name: "rank",
     setup: (hub) => {
       intro(hub, "Help me order the dashboard widgets", "On screen: the four widgets as a ranked list next to a live mockup.");

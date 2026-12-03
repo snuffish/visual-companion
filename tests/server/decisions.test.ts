@@ -51,4 +51,15 @@ describe("server/decisions.ts", () => {
     const md = renderDecisions([{ screen: "h.html", choices: ["b"], mix: { header: "c", footer: "a" }, labels: { b: "Split", c: "Tabbed" } }]);
     expect(md).toContain("- **Mixed in:** header from Tabbed (`c`), footer from `a`");
   });
+
+  it("lists a deferred or delegated answer and a score table, best total first", () => {
+    const md = renderDecisions([
+      { screen: "s.html", choices: [], verdict: "delegate", scores: { a: { Effort: 2, Fit: 3 }, b: { Effort: 5, Fit: 4 } }, labels: { b: "Split | wide" } },
+    ]);
+    expect(md).toContain("- **Answer:** **Delegated**: someone else decides (see the message)");
+    expect(md).toContain("| Option | Effort | Fit | Total |");
+    expect(md.indexOf("Split \\| wide (`b`) | 5 | 4 | 9 |")).toBeGreaterThan(-1);
+    expect(md.indexOf("| `b`") === -1 && md.indexOf("Split") < md.indexOf("| `a` | 2 | 3 | 5 |")).toBe(true);
+  });
 });
+

@@ -20,6 +20,8 @@ export type ScreenState = {
    * selectors of the elements the box covers. The server crops each box from a screenshot for Claude.
    */
   drawings?: Drawing[];
+  /** Scoring matrix: choice value → criterion → score (1 to the scale), for options the user rated. */
+  scores?: Record<string, Record<string, number>>;
   /** Mix and match: `data-part` name → the choice value whose version of that part the user wants. */
   mix?: Record<string, string>;
   /** Picked and recommended choice values → the option's title. */

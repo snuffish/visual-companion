@@ -124,8 +124,8 @@ export class ScreenBroker {
       card.replaces = earlier;
       const sent = this.results.get(earlier);
       if (sent) {
-        const { choices, fields, ranks, sliders, comments, mix } = sent;
-        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments, ...(mix ? { mix } : {}) } };
+        const { choices, fields, ranks, sliders, comments, mix, scores } = sent;
+        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments, ...(mix ? { mix } : {}), ...(scores ? { scores } : {}) } };
       }
     }
     this.shown.push(card);
@@ -204,6 +204,8 @@ const DESCRIPTION = [
   "A new version of a screen (replaces, or a -vN file name) starts from what the user sent on the earlier one:",
   "picks, fields and comments whose selector still matches come back, and kept comments return with carried: true.",
   "Keep ids and choice values stable between versions so they carry over.",
+  "Add data-criteria=\"Effort, Clarity, Fit\" (and data-scale, default 5) to an .options container to let the user score each option;",
+  "scores maps choice → criterion → score. verdict is defer (decide later) or delegate (someone else decides; the message says who) when the user did not decide.",
   "drawings are boxes the user dragged over an area ({x, y, w, h, width, note, elements, image}): each comes with a cropped image",
   "of that area after the JSON (the screen as you wrote it, without the user's picks), and elements names what the box covers.",
 ].join(" ");

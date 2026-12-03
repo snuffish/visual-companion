@@ -10,6 +10,10 @@ export type ScreenResult = {
   message: string;
   /** Mix and match: `data-part` name → the choice whose version of that part the user took. */
   mix?: Record<string, string>;
+  /** Scoring matrix: choice value → criterion → score, for the options the user rated. */
+  scores?: Record<string, Record<string, number>>;
+  /** The user did not decide: "defer" (decide later) or "delegate" (someone else decides; the message says who). */
+  verdict?: Verdict;
   /**
    * Boxes the user drew: page coordinates in CSS px at viewport `width`, their note, and the elements
    * each covers. `image` is the cropped screenshot's path, set by the server once it has made one.
@@ -20,6 +24,8 @@ export type ScreenResult = {
   /** Choice values the screen marked `.recommended`. */
   recommended?: string[];
 };
+
+export type Verdict = "decide" | "defer" | "delegate";
 
 export type QuestionOption = { label: string; description: string; preview?: string };
 export type Question = { question: string; header: string; multiSelect: boolean; options: QuestionOption[] };
@@ -50,7 +56,7 @@ export type ScreenCard = {
 };
 
 /** The parts of a sent result that carry over to a new version of the screen. */
-export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | "mix">;
+export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | "mix" | "scores">;
 
 export type AuthState = "starting" | "subscription" | "failed";
 

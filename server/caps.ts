@@ -86,6 +86,20 @@ export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
       });
       if (shapes.length) value.drawings = shapes;
     }
+    if (raw.scores !== undefined) {
+      const scores = entries(raw.scores, "scores").map(([choice, row]) => {
+        const cells = entries(row, `scores ${choice}`).map(([criterion, v]) => {
+          if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 10) throw new Error(`score ${choice} ${criterion} must be a whole number from 1 to 10`);
+          return [str(criterion, CAPS.label, "score criterion"), v] as const;
+        });
+        return [str(choice, CAPS.label, "scored choice"), Object.fromEntries(cells)] as const;
+      });
+      if (scores.length) value.scores = Object.fromEntries(scores);
+    }
+    if (raw.verdict !== undefined && raw.verdict !== "decide") {
+      if (raw.verdict !== "defer" && raw.verdict !== "delegate") throw new Error("verdict must be decide, defer or delegate");
+      value.verdict = raw.verdict;
+    }
     if (raw.mix !== undefined) {
       const mix = entries(raw.mix, "mix").map(([k, v]) => [str(k, CAPS.label, "mix part"), str(v, CAPS.label, `mix ${k}`)] as const);
       if (mix.length) value.mix = Object.fromEntries(mix);
@@ -93,7 +107,7 @@ export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
     if (raw.recommended !== undefined) value.recommended = list(raw.recommended, "recommended").map((r, i) => str(r, CAPS.label, `recommended ${i + 1}`));
     if (raw.labels !== undefined) {
       // A title only for a choice the result names: picked or recommended.
-      const known = new Set([...choices, ...(value.recommended ?? []), ...Object.values(value.mix ?? {}), ...comments.flatMap((c) => (c.choice ? [c.choice] : []))]);
+      const known = new Set([...choices, ...(value.recommended ?? []), ...Object.values(value.mix ?? {}), ...comments.flatMap((c) => (c.choice ? [c.choice] : [])), ...Object.keys(value.scores ?? {})]);
       value.labels = Object.fromEntries(
         entries(raw.labels, "labels").map(([k, v]) => {
           if (!known.has(k)) throw new Error(`label ${k} is not a choice the result names`);
