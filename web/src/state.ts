@@ -2,6 +2,8 @@ import { EMPTY_USAGE, type AuthState, type Card, type Handover, type ScreenCard,
 
 export type State = {
   connected: boolean;
+  /** Several reconnects in a row failed: the server has likely stopped, not just blinked. */
+  unreachable: boolean;
   context: SessionContext | null;
   auth: AuthState;
   /** AG-UI thread id from hello; empty until the first hello. The chat lives in useChat, not here. */
@@ -25,6 +27,7 @@ export type State = {
 
 export const initialState: State = {
   connected: false,
+  unreachable: false,
   context: null,
   auth: "starting",
   threadId: "",
@@ -42,12 +45,15 @@ export const initialState: State = {
   preview: null,
 };
 
-export type Action = ServerMsg | { type: "connected"; connected: boolean } | { type: "dismiss-error" };
+/** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
+export const UNREACHABLE_AFTER = 5;
+
+export type Action = ServerMsg | { type: "connected"; connected: boolean; failures?: number } | { type: "dismiss-error" };
 
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case "connected":
-      return { ...s, connected: a.connected };
+      return { ...s, connected: a.connected, unreachable: !a.connected && (a.failures ?? 0) >= UNREACHABLE_AFTER };
     case "hello":
       return {
         ...s,

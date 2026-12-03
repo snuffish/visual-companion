@@ -1,7 +1,10 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}\.html$/;
+
+/** Past this size `events` moves to `events.1` (replacing the older one) and a new file starts. */
+export const EVENTS_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
  * Mockups, `result.json` and `events` under `<artifact-dir>/.visual-companion/<app-session-id>/`.
@@ -11,7 +14,11 @@ export class SessionFiles {
   readonly dir: string;
   readonly content: string;
 
-  constructor(root: string, appSessionId: string) {
+  constructor(
+    root: string,
+    appSessionId: string,
+    private eventsMax = EVENTS_MAX_BYTES,
+  ) {
     this.dir = join(root, ".visual-companion", appSessionId);
     this.content = join(this.dir, "content");
     mkdirSync(this.content, { recursive: true, mode: 0o700 });
@@ -33,14 +40,24 @@ export class SessionFiles {
   }
 
   writeResult(value: unknown): void {
-    writeFileSync(this.resultPath, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
-    chmodSync(this.resultPath, 0o600);
+    // Written beside it, then renamed over it: a crash mid-write never leaves a half file.
+    const tmp = `${this.resultPath}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, this.resultPath);
     // result.json is the latest pick; results.jsonl keeps every one.
     appendFileSync(join(this.dir, "results.jsonl"), JSON.stringify(value) + "\n", { mode: 0o600 });
   }
 
   appendEvent(value: unknown): void {
     const path = join(this.dir, "events");
+    let size = 0;
+    try {
+      size = statSync(path).size;
+    } catch {
+      // no file yet
+    }
+    if (size >= this.eventsMax) renameSync(path, `${path}.1`);
     appendFileSync(path, JSON.stringify(value) + "\n", { mode: 0o600 });
   }
 }

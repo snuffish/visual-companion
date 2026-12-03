@@ -32,7 +32,7 @@ Ranked lists get drag handles and numbers. A mockup can follow the order live:
 
 ![A ranked list of dashboard widgets next to a mockup that follows the order](images/rank.png)
 
-Each screen is saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<app-session>/content/`, never overwritten. Every send is written to `result.json` next to it (the latest; `results.jsonl` keeps all), and the click path to `events`.
+Each screen is saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<app-session>/content/`, never overwritten. Every send is written to `result.json` next to it (the latest; `results.jsonl` keeps all), and the click path to `events` (past 5 MB it moves to `events.1` and a new file starts).
 
 ## Questions
 
