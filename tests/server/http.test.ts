@@ -132,7 +132,7 @@ describe("server/http.ts headers", () => {
     const body = await r.text();
     expect(body).toContain(`<script nonce="${nonce}">window.vcRuntime=1</script>`);
     expect(body).not.toContain(KEY);
-    hub.screens.cancel();
+    hub.screens.cancel("stopped");
     await shown;
   });
   it("screen route needs the screen cap, not the session key", async () => {
@@ -140,7 +140,7 @@ describe("server/http.ts headers", () => {
     const id = hub.screens.current()!.id;
     expect((await sget(`/cap/${KEY}/${id}`)).status).toBe(403);
     expect((await sget(`/cap/${CAP}/unknown-id`)).status).toBe(404);
-    hub.screens.cancel();
+    hub.screens.cancel("stopped");
   });
   it("the app port no longer serves screens; the screen port serves nothing else", async () => {
     void hub.screens.show("a.html", "<p>x</p>");
@@ -151,7 +151,7 @@ describe("server/http.ts headers", () => {
     expect((await sget("/")).status).toBe(404);
     expect((await sget(`/?key=${KEY}`)).status).toBe(404);
     expect((await sget("/assets/app.js")).status).toBe(404);
-    hub.screens.cancel();
+    hub.screens.cancel("stopped");
   });
 });
 

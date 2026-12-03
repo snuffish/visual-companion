@@ -5,6 +5,7 @@ import { z } from "zod";
 import { checkScreenResult } from "./caps.js";
 import type { ScreenCard, ScreenResult, ScreenStatus } from "./protocol.js";
 import type { SessionFiles } from "./session-files.js";
+import type { CancelReason, FoundScreens } from "./screen-log.js";
 
 export type ScreenOutcome = { status: "sent"; file: string; result: ScreenResult } | { status: "superseded" | "cancelled"; file: string };
 
@@ -22,6 +23,12 @@ export class ScreenBroker {
   private total = 0;
   /** Every screen shown, oldest first: the pane can step back through them. */
   private shown: ScreenCard[] = [];
+  /** Claude Code session the screens belong to; null until the agent reports it. */
+  private session: string | null = null;
+  /** Shown before the session id was known: logged once it is. */
+  private unlogged: ScreenCard[] = [];
+  /** A screen brought back after a restart: no tool call waits for it. */
+  private restoredId: string | null = null;
 
   constructor(
     private files: SessionFiles,
@@ -44,6 +51,42 @@ export class ScreenBroker {
     return path ? readFileSync(path, "utf8") : null;
   }
 
+  /** The agent's session id: screens shown so far are logged under it. */
+  setSession(id: string | null): void {
+    this.session = id;
+    if (!id) return;
+    for (const card of this.unlogged.splice(0)) this.log(card);
+  }
+
+  isRestored(id: string): boolean {
+    return this.restoredId !== null && this.restoredId === id && this.waiting?.card.id === id;
+  }
+
+  /**
+   * Replaces the pane's screens with ones found from an earlier run. If the last was still waiting,
+   * it waits again; `onAnswer` gets its outcome, since the show_screen call that made it is gone.
+   */
+  restore(found: FoundScreens, onAnswer: (o: ScreenOutcome) => void): void {
+    this.finish("superseded");
+    this.shown = [];
+    this.unlogged = [];
+    this.total = 0;
+    for (const { file, path } of found.screens) {
+      const id = this.newId();
+      this.paths.set(id, path);
+      this.total += 1;
+      const card: ScreenCard = { id, file, index: this.total, total: found.screens.length, url: this.urlFor(id) };
+      this.shown.push(card);
+      if (this.session) this.log(card);
+      else this.unlogged.push(card);
+    }
+    const last = this.shown[this.shown.length - 1];
+    if (found.pending && last) {
+      this.waiting = { card: last, resolve: onAnswer };
+      this.restoredId = last.id;
+    }
+  }
+
   show(file: string, html: string): Promise<ScreenOutcome> {
     const path = this.files.writeScreen(file, html);
     this.finish("superseded");
@@ -52,6 +95,8 @@ export class ScreenBroker {
     this.total += 1;
     const card: ScreenCard = { id, file, index: this.total, total: this.total, url: this.urlFor(id) };
     this.shown.push(card);
+    if (this.session) this.log(card);
+    else this.unlogged.push(card);
     return new Promise((resolve) => {
       this.waiting = { card, resolve };
       this.events.onScreen(card);
@@ -77,14 +122,20 @@ export class ScreenBroker {
     return true;
   }
 
-  cancel(): boolean {
-    return this.finish("cancelled");
+  cancel(reason: CancelReason): boolean {
+    return this.finish("cancelled", undefined, reason);
   }
 
-  private finish(status: ScreenStatus, result?: ScreenResult): boolean {
+  private log(card: ScreenCard): void {
+    this.files.appendScreenLog({ t: "shown", id: card.id, file: card.file, path: this.paths.get(card.id)!, session: this.session!, at: Date.now() });
+  }
+
+  private finish(status: ScreenStatus, result?: ScreenResult, reason?: CancelReason): boolean {
     const w = this.waiting;
     if (!w) return false;
     this.waiting = null;
+    if (this.restoredId === w.card.id) this.restoredId = null;
+    this.files.appendScreenLog({ t: "closed", id: w.card.id, status, ...(reason ? { reason } : {}), at: Date.now() });
     w.resolve(status === "sent" ? { status, file: w.card.file, result: result! } : { status, file: w.card.file });
     this.events.onClosed(w.card.id, status);
     return true;

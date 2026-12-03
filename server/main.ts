@@ -16,6 +16,7 @@ import { Hub, type SwitchTarget } from "./hub.js";
 import { IdleWatch, installStopHandlers } from "./lifecycle.js";
 import { lockFork } from "./lock.js";
 import { openBrowser } from "./open.js";
+import { findScreens } from "./screen-log.js";
 import { SessionFiles } from "./session-files.js";
 import { showScreenServer } from "./show-screen.js";
 
@@ -145,6 +146,16 @@ async function main(): Promise<number> {
   }
   if (args.open && !openBrowser(server.url)) process.stdout.write("Open the URL above in your browser.\n");
 
+  /** Screens an earlier vc run showed in the session being forked: back in the pane, the waiting one waiting again. */
+  const restoreScreens = (sessionId: string, sessionCwdNow: string) => {
+    try {
+      hub.restoreScreens(findScreens([artifactRoot(sessionCwdNow), files.root], sessionId));
+    } catch (e) {
+      process.stderr.write(`vc: could not bring back screens: ${(e as Error).message}\n`);
+    }
+  };
+  if (args.fork) restoreScreens(args.fork, cwd);
+
   /** The trust answer per folder, so a new session in a folder asks only once. */
   const trustByCwd = new Map<string, boolean>();
   const trusted = args.fork ? true : await hub.cards.askTrust(cwd);
@@ -267,6 +278,7 @@ async function main(): Promise<number> {
         releaseLock = next.release;
       }
       hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: null }, next.history);
+      if (target.kind === "fork") restoreScreens(target.sessionId, next.cwd);
       let trust = next.trusted;
       if (trust === null) {
         trust = await hub.cards.askTrust(next.cwd);

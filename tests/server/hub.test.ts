@@ -109,7 +109,7 @@ describe("server/hub.ts screens", () => {
     const second = hub.screens.show("b.html", "<p>b</p>");
     expect(await first).toEqual({ status: "superseded", file: "a.html" });
     expect(hub.screens.current()).toMatchObject({ file: "b.html", index: 2, total: 2 });
-    hub.screens.cancel();
+    hub.screens.cancel("stopped");
     expect(await second).toMatchObject({ status: "cancelled" });
   });
 

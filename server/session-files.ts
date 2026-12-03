@@ -1,6 +1,8 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { ScreenLogLine } from "./screen-log.js";
+
 const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}\.html$/;
 
 /** Past this size `events` moves to `events.1` (replacing the older one) and a new file starts. */
@@ -12,6 +14,8 @@ export const EVENTS_MAX_BYTES = 5 * 1024 * 1024;
  */
 export class SessionFiles {
   readonly dir: string;
+  /** The artifact root this session's folder lives under. */
+  readonly root: string;
   readonly content: string;
 
   constructor(
@@ -19,6 +23,7 @@ export class SessionFiles {
     appSessionId: string,
     private eventsMax = EVENTS_MAX_BYTES,
   ) {
+    this.root = root;
     this.dir = join(root, ".visual-companion", appSessionId);
     this.content = join(this.dir, "content");
     mkdirSync(this.content, { recursive: true, mode: 0o700 });
@@ -47,6 +52,11 @@ export class SessionFiles {
     renameSync(tmp, this.resultPath);
     // result.json is the latest pick; results.jsonl keeps every one.
     appendFileSync(join(this.dir, "results.jsonl"), JSON.stringify(value) + "\n", { mode: 0o600 });
+  }
+
+  /** Which screens ran under which Claude Code session, so a later fork can bring them back. */
+  appendScreenLog(line: ScreenLogLine): void {
+    appendFileSync(join(this.dir, "screens.jsonl"), JSON.stringify(line) + "\n", { mode: 0o600 });
   }
 
   appendEvent(value: unknown): void {

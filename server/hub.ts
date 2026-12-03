@@ -13,7 +13,8 @@ export type UsageUpdate = { fields?: Partial<Omit<UsageInfo, "rateLimits">>; rat
 import { Transcript } from "./transcript.js";
 import { bashContext, runShell, type ShellFn } from "./bash.js";
 import { promptText } from "./history.js";
-import { ScreenBroker } from "./show-screen.js";
+import { ScreenBroker, type ScreenOutcome } from "./show-screen.js";
+import { restoredAnswerText, type FoundScreens } from "./screen-log.js";
 import type { SessionFiles } from "./session-files.js";
 
 export type Client = { send: (msg: ServerMsg) => void };
@@ -163,7 +164,8 @@ export class Hub {
    */
   reset(context: SessionContext, history: UIMessage[] = []): void {
     this.cards.cancelAll("The user switched to another session.");
-    this.screens.cancel();
+    this.screens.cancel("switch");
+    this.screens.setSession(context.sessionId);
     this.agent = null;
     this.opts.context = context;
     this.threadId = randomUUID();
@@ -210,7 +212,7 @@ export class Hub {
       this.grace = null;
       if (this.clients.size > 0) return;
       this.cards.cancelAll("The browser tab was closed before the user answered.");
-      this.screens.cancel();
+      this.screens.cancel("tab-lost");
     }, this.opts.graceMs ?? DISCONNECT_GRACE_MS);
   }
 
@@ -230,6 +232,7 @@ export class Hub {
 
   setContext(patch: Partial<SessionContext>): void {
     Object.assign(this.opts.context, patch);
+    if ("sessionId" in patch) this.screens.setSession(patch.sessionId ?? null);
     this.broadcast({ type: "context", context: this.opts.context });
   }
 
@@ -238,6 +241,28 @@ export class Hub {
     this.busy = busy;
     this.opts.onBusyChanged?.(busy);
     this.broadcast({ type: "busy", busy });
+  }
+
+  /**
+   * Brings back the screens an earlier vc run showed in the session this one continues.
+   * A screen that was still waiting waits again; its answer goes to Claude as a message.
+   */
+  restoreScreens(found: FoundScreens): void {
+    if (!found.screens.length) return;
+    this.screens.restore(found, (o) => this.answerRestored(o));
+    const n = found.screens.length;
+    const last = found.screens[n - 1]!.file;
+    this.transcript.addNotice(
+      found.pending
+        ? `Brought back ${n === 1 ? "the screen" : `${n} screens`} from before vc stopped. ${last} is waiting again: Send gives your answer to Claude as a message.`
+        : `Brought back ${n === 1 ? "the screen" : `${n} screens`} from before vc stopped.`,
+    );
+    this.broadcast(this.hello());
+  }
+
+  private answerRestored(o: ScreenOutcome): void {
+    if (o.status !== "sent") return;
+    this.submit(restoredAnswerText(o.file, o.result));
   }
 
   /** Every tab replaces its messages with the current transcript. */
@@ -372,6 +397,10 @@ export class Hub {
       }
       case "screen-submit": {
         if (typeof msg.id !== "string") return;
+        if (this.screens.isRestored(msg.id)) {
+          if (!this.agent) return client.send({ type: "error", message: "Wait for Claude Code to start, then send the screen." });
+          if (this.agent.isClosed) return client.send({ type: "error", message: AGENT_STOPPED });
+        }
         const r = this.screens.submit(msg.id, msg.result);
         if (!r.ok && this.screens.current()?.id === msg.id) client.send({ type: "error", message: r.error });
         return;
@@ -395,7 +424,7 @@ export class Hub {
         if (this.bashRun) return void this.bashRun.abort();
         if (!this.agent || !this.busy) return;
         this.cards.cancelAll("The user stopped the turn.");
-        this.screens.cancel();
+        this.screens.cancel("interrupt");
         void this.agent.interrupt();
         return;
       case "back-to-cli":
@@ -408,7 +437,7 @@ export class Hub {
   async backToCli(): Promise<Handover> {
     if (this.handover) return this.handover;
     const denied = this.cards.cancelAll("The user went back to the terminal before answering.");
-    const cancelled = this.screens.cancel();
+    const cancelled = this.screens.cancel("back-to-cli");
     if (this.agent) await this.agent.interrupt();
     this.agent?.close();
     const { cwd, forkOf } = this.opts.context;
@@ -435,7 +464,7 @@ export class Hub {
     if (this.stopped && !this.handover) return;
     this.stopped = true;
     this.cards.cancelAll("The app stopped.");
-    this.screens.cancel();
+    this.screens.cancel("stopped");
     this.broadcast({ type: "server-stopped" });
   }
 }

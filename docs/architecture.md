@@ -54,6 +54,8 @@ Approvals, questions, trust and screens do not go through AG-UI; they stay `card
 4. The runtime tracks picks and posts the state to the app. **Send to Claude** submits it over the WebSocket.
 5. `ScreenBroker.submit` checks the result against the size caps, writes `result.json` atomically (temp file, then rename; and appends a line to `results.jsonl`) and resolves the tool call with `{status: "sent", file, result}`.
 
+Each run also appends to `screens.jsonl` in its app-session folder: a `shown` line for each screen, with its path and the Claude Code session it belongs to (logged once the agent reports the session id), and a `closed` line with the status and, for a cancel, the reason. When vc forks a session (`vc --fork`, or History), `findScreens` looks through every app-session folder under the artifact roots for that session's screens. `Hub.restoreScreens` puts them back in the pane under new ids. If the last screen has no `closed` line (a crash), or was cancelled by a stop, a session switch or a lost tab, it waits again. Its answer goes to Claude as a user message from `restoredAnswerText`, because the `show_screen` call that made it ended with the old process. Only paths inside a `.visual-companion` folder are accepted from the log.
+
 ## Security
 
 - The server binds `127.0.0.1` only; there is no `--host`.
