@@ -1,16 +1,20 @@
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { randomUUID } from "node:crypto";
+import { EventType, type StreamChunk } from "@tanstack/ai";
+import { STOPPED_CODE } from "./agui.js";
 import { checkMessage } from "./caps.js";
 import { realClock, type Clock } from "./lifecycle.js";
-import { CardBroker, SHOW_SCREEN_TOOL, approvalDetail } from "./permissions.js";
-import type { AuthState, ChatEntry, ClientMsg, Handover, ServerMsg, SessionContext } from "./protocol.js";
+import { CardBroker } from "./permissions.js";
+import { CAPS, type AuthState, type ClientMsg, type Handover, type ServerMsg, type SessionContext } from "./protocol.js";
+import { Transcript } from "./transcript.js";
 import { ScreenBroker } from "./show-screen.js";
 import type { SessionFiles } from "./session-files.js";
 
 export type Client = { send: (msg: ServerMsg) => void };
-export type AgentLike = { send: (text: string) => void; interrupt: () => Promise<void>; close: () => void; sessionId: string | null };
+export type AgentLike = { send: (text: string, runId?: string) => void; interrupt: () => Promise<void>; close: () => void; sessionId: string | null };
 
 export const DISCONNECT_GRACE_MS = 30_000;
-const CHAT_LIMIT = 500;
+/** A client-made run id is echoed on the wire, so it must be a short plain token. */
+const RUN_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 
 /** POSIX single-quote for the hand-over command. */
 export function shellQuote(s: string): string {
@@ -22,17 +26,12 @@ export const TOKEN_REJECTED = /Not logged in|OAuth access token is invalid|OAuth
 export const TOKEN_REJECTED_NOTICE =
   "Claude rejected the token in ~/.claude/settings.api-key.json. Run `claude setup-token`, save the new token there, then restart vc.";
 
-/** The error text of a failed result: `result` on an is_error success, else the joined `errors`. */
-export function resultErrorText(msg: Extract<SDKMessage, { type: "result" }>): string {
-  if ("result" in msg && typeof msg.result === "string") return msg.result.trim();
-  if ("errors" in msg && Array.isArray(msg.errors)) return msg.errors.map((e) => String(e).trim()).filter(Boolean).join("; ");
-  return "";
-}
-
 export type HubOptions = {
   files: SessionFiles;
   context: SessionContext;
   screenUrl: (id: string) => string;
+  /** AG-UI thread id; the Agent's translators use the same one. */
+  threadId?: string;
   onClientsChanged?: (n: number) => void;
   onBusyChanged?: (busy: boolean) => void;
   onHandover?: (h: Handover) => void;
@@ -48,7 +47,8 @@ export class Hub {
   readonly cards: CardBroker;
   readonly screens: ScreenBroker;
   private clients = new Set<Client>();
-  private chat: ChatEntry[] = [];
+  readonly threadId: string;
+  private transcript = new Transcript();
   private auth: AuthState = "starting";
   private busy = false;
   private handover: Handover | null = null;
@@ -59,6 +59,7 @@ export class Hub {
 
   constructor(private opts: HubOptions) {
     this.clock = opts.clock ?? realClock;
+    this.threadId = opts.threadId ?? randomUUID();
     this.cards = new CardBroker({
       onCard: (card) => this.broadcast({ type: "card", card }),
       onClosed: (id) => this.broadcast({ type: "card-closed", id }),
@@ -98,7 +99,8 @@ export class Hub {
       type: "hello",
       context: this.opts.context,
       auth: this.auth,
-      chat: this.chat,
+      threadId: this.threadId,
+      messages: this.transcript.snapshot(),
       cards: this.cards.cards(),
       screen: this.screens.current(),
       busy: this.busy,
@@ -142,41 +144,47 @@ export class Hub {
     this.broadcast({ type: "busy", busy });
   }
 
-  addChat(entry: ChatEntry): void {
-    this.chat.push(entry);
-    if (this.chat.length > CHAT_LIMIT) this.chat.splice(0, this.chat.length - CHAT_LIMIT);
-    this.broadcast({ type: "chat", entry });
+  /** Every tab replaces its messages with the current transcript. */
+  private broadcastSnapshot(): void {
+    this.broadcast({
+      type: "agui",
+      chunk: { type: EventType.MESSAGES_SNAPSHOT, messages: this.transcript.snapshot(), timestamp: Date.now() },
+    });
   }
 
   notice(text: string): void {
-    this.addChat({ kind: "notice", text });
+    this.transcript.addNotice(text);
+    this.broadcastSnapshot();
   }
 
-  /** SDK messages become chat bubbles and tool lines. */
-  onAgentMessage(msg: SDKMessage): void {
-    if (msg.type === "assistant") {
-      for (const block of msg.message.content) {
-        if (block.type === "text" && block.text.trim()) this.addChat({ kind: "assistant", text: block.text });
-        if (block.type === "tool_use") {
-          const input = (block.input ?? {}) as Record<string, unknown>;
-          if (block.name === "AskUserQuestion") continue;
-          if (block.name === SHOW_SCREEN_TOOL) {
-            this.addChat({ kind: "tool", text: `▸ show_screen · ${String(input.file ?? "")} · waiting for Send` });
-          } else {
-            const detail = approvalDetail(block.name, input);
-            this.addChat({ kind: "tool", text: `▸ ${block.name} · ${detail.length > 120 ? detail.slice(0, 120) + "…" : detail}` });
-          }
-        }
-      }
-    } else if (msg.type === "result" && msg.is_error) {
-      const text = resultErrorText(msg);
-      if (TOKEN_REJECTED.test(text)) {
-        // accountInfo() only reports which credential is configured; the server's verdict arrives here.
-        this.setAuth("failed");
-        this.notice(TOKEN_REJECTED_NOTICE);
-      } else if (msg.subtype === "error_during_execution") this.notice("Stopped.");
-      else this.notice(text ? `The turn ended with an error: ${text}` : `The turn ended with an error (${msg.subtype}).`);
-    }
+  /** The user's message: into the transcript, to every tab, then to the agent. */
+  submit(text: string, runId?: string): void {
+    if (!this.agent) throw new Error("no agent");
+    this.transcript.addUser(text);
+    this.broadcastSnapshot();
+    this.setBusy(true);
+    this.agent.send(text, runId);
+  }
+
+  /** One AG-UI chunk from the agent: into the transcript and out to every tab. */
+  onAgentChunk(chunk: StreamChunk): void {
+    const capped = capResult(chunk);
+    this.transcript.addChunk(capped);
+    this.broadcast({ type: "agui", chunk: capped });
+    if (capped.type === EventType.RUN_ERROR) this.onRunError(capped);
+  }
+
+  private onRunError(chunk: Extract<StreamChunk, { type: "RUN_ERROR" }>): void {
+    const code = (chunk as { code?: string }).code;
+    // The agent stopping has its own notice (onExit, onAuthFailed).
+    if (code === "agent_stopped") return;
+    const text = String((chunk as { message?: unknown }).message ?? "").trim();
+    if (TOKEN_REJECTED.test(text)) {
+      // accountInfo() only reports which credential is configured; the server's verdict arrives here.
+      this.setAuth("failed");
+      this.notice(TOKEN_REJECTED_NOTICE);
+    } else if (code === STOPPED_CODE) this.notice("Stopped.");
+    else this.notice(text ? `The turn ended with an error: ${text}` : "The turn ended with an error.");
   }
 
   handle(client: Client, raw: unknown): void {
@@ -188,9 +196,7 @@ export class Hub {
         const checked = checkMessage(msg.text);
         if (!checked.ok) return client.send({ type: "error", message: checked.error });
         if (!this.agent) return client.send({ type: "error", message: "Answer the card about this folder's settings first." });
-        this.addChat({ kind: "user", text: checked.value });
-        this.setBusy(true);
-        this.agent.send(checked.value);
+        this.submit(checked.value, typeof msg.runId === "string" && RUN_ID.test(msg.runId) ? msg.runId : undefined);
         return;
       }
       case "answer": {
@@ -250,4 +256,12 @@ export class Hub {
     this.screens.cancel();
     this.broadcast({ type: "server-stopped" });
   }
+}
+
+/** Tool results now reach every tab and the snapshot, so they get the same cap as other input. */
+function capResult(chunk: StreamChunk): StreamChunk {
+  if (chunk.type !== EventType.TOOL_CALL_RESULT) return chunk;
+  const content = (chunk as { content?: unknown }).content;
+  if (typeof content !== "string" || content.length <= CAPS.value) return chunk;
+  return { ...chunk, content: content.slice(0, CAPS.value) + "…" } as StreamChunk;
 }

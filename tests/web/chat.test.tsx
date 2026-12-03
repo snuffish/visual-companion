@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "../../web/src/App";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const tick = () => act(() => new Promise<void>((r) => setTimeout(r, 10)));
+
+/** A fake socket: `push` delivers a server message, `sent` holds what the page posted. */
+function fakeSocket() {
+  const sent: Record<string, unknown>[] = [];
+  let push: (m: unknown) => void = () => {};
+  const ws = vi.fn(function (this: Record<string, unknown>) {
+    this.readyState = 1;
+    this.send = (d: string) => sent.push(JSON.parse(d));
+    this.close = () => {};
+    push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
+    setTimeout(() => (this.onopen as () => void)?.());
+  });
+  vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
+  return { sent, push: (m: unknown) => act(() => push(m)) };
+}
+
+const hello = (messages: unknown[] = []) => ({
+  type: "hello",
+  context: { cwd: "/r", forkOf: null, sessionId: null },
+  auth: "subscription",
+  threadId: "t1",
+  messages,
+  cards: [],
+  screen: null,
+  busy: false,
+  handover: null,
+  stopped: false,
+});
+const agui = (chunk: Record<string, unknown>) => ({ type: "agui", chunk: { timestamp: 1, ...chunk } });
+
+describe("chat over useChat and AG-UI", () => {
+  it("shows the transcript from hello, including notices", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    await s.push(
+      hello([
+        { id: "u1", role: "user", parts: [{ type: "text", content: "hi there" }] },
+        { id: "a1", role: "assistant", parts: [{ type: "text", content: "hello back" }] },
+        { id: "n1", role: "system", parts: [{ type: "text", content: "Stopped." }], metadata: { vcNotice: true } },
+      ]),
+    );
+    await tick();
+    expect(screen.getByText("hi there").className).toBe("msg-user");
+    expect(screen.getByText("hello back").className).toBe("msg-ai");
+    expect(screen.getByText("Stopped.").className).toBe("msg-notice");
+  });
+
+  it("streams text token by token and shows tool lines, hiding AskUserQuestion", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    await s.push(hello());
+    await tick();
+    await s.push(agui({ type: "RUN_STARTED", runId: "r1", threadId: "t1" }));
+    await s.push(agui({ type: "TEXT_MESSAGE_START", messageId: "m1", role: "assistant" }));
+    await s.push(agui({ type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: "Hel" }));
+    await tick();
+    expect(screen.getByText("Hel").className).toBe("msg-ai");
+    await s.push(agui({ type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: "lo" }));
+    await s.push(agui({ type: "TEXT_MESSAGE_END", messageId: "m1" }));
+    for (const [id, name, input] of [
+      ["t1", "Bash", { command: "ls -la" }],
+      ["t2", "AskUserQuestion", { questions: [] }],
+      ["t3", "mcp__vc__show_screen", { file: "a.html" }],
+    ] as const) {
+      await s.push(agui({ type: "TOOL_CALL_START", toolCallId: id, toolCallName: name }));
+      await s.push(agui({ type: "TOOL_CALL_END", toolCallId: id, toolCallName: name, input }));
+    }
+    await s.push(agui({ type: "RUN_FINISHED", runId: "r1", threadId: "t1", finishReason: "stop" }));
+    await tick();
+    expect(screen.getByText("Hello").className).toBe("msg-ai");
+    expect(screen.getByText("▸ Bash · ls -la").className).toBe("msg-tool");
+    expect(screen.getByText("▸ show_screen · a.html · waiting for Send")).toBeTruthy();
+    expect(screen.queryByText(/AskUserQuestion/)).toBeNull();
+  });
+
+  it("a snapshot from the server replaces the optimistic user bubble: one bubble, no duplicate", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    await s.push(hello());
+    await tick();
+    const box = screen.getByLabelText("Message Claude") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "build it" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await tick();
+    const send = s.sent.find((m) => m.type === "send")!;
+    expect(send).toMatchObject({ type: "send", text: "build it" });
+    expect(typeof send.runId).toBe("string");
+    await s.push(agui({ type: "MESSAGES_SNAPSHOT", messages: [{ id: "server-u1", role: "user", parts: [{ type: "text", content: "build it" }] }] }));
+    await s.push(agui({ type: "RUN_STARTED", runId: send.runId, threadId: "t1" }));
+    await s.push(agui({ type: "RUN_FINISHED", runId: send.runId, threadId: "t1", finishReason: "stop" }));
+    await tick();
+    expect(screen.getAllByText("build it")).toHaveLength(1);
+  });
+});

@@ -1,10 +1,11 @@
-import type { AuthState, Card, ChatEntry, Handover, ScreenCard, ServerMsg, SessionContext } from "../../server/protocol";
+import type { AuthState, Card, Handover, ScreenCard, ServerMsg, SessionContext } from "../../server/protocol";
 
 export type State = {
   connected: boolean;
   context: SessionContext | null;
   auth: AuthState;
-  chat: ChatEntry[];
+  /** AG-UI thread id from hello; empty until the first hello. The chat lives in useChat, not here. */
+  threadId: string;
   cards: Card[];
   screen: ScreenCard | null;
   busy: boolean;
@@ -17,7 +18,7 @@ export const initialState: State = {
   connected: false,
   context: null,
   auth: "starting",
-  chat: [],
+  threadId: "",
   cards: [],
   screen: null,
   busy: false,
@@ -37,15 +38,15 @@ export function reduce(s: State, a: Action): State {
         ...s,
         context: a.context,
         auth: a.auth,
-        chat: a.chat,
+        threadId: a.threadId,
         cards: a.cards,
         screen: a.screen,
         busy: a.busy,
         handover: a.handover,
         stopped: a.stopped,
       };
-    case "chat":
-      return { ...s, chat: [...s.chat, a.entry] };
+    case "agui":
+      return s; // chunks go to useChat through ChatConnection
     case "card":
       return s.cards.some((c) => c.id === a.card.id) ? s : { ...s, cards: [...s.cards, a.card] };
     case "card-closed":

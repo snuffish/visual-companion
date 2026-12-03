@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Hub, shellQuote, type AgentLike, type Client } from "../../server/hub.js";
-import type { ServerMsg } from "../../server/protocol.js";
+import { CAPS, type ServerMsg } from "../../server/protocol.js";
 import { SessionFiles } from "../../server/session-files.js";
 import { FakeClock, tempDir } from "./helpers.js";
 
@@ -166,29 +166,123 @@ describe("server/hub.ts shellQuote", () => {
   });
 });
 
-describe("server/hub.ts failed results", () => {
-  const result = (over: Record<string, unknown>) => ({ type: "result", is_error: true, ...over }) as never;
-  const notices = (got: ServerMsg[]) => got.filter((m) => m.type === "chat").map((m) => (m as { entry: { text: string } }).entry.text);
+const chunkOf = (m: ServerMsg) => (m.type === "agui" ? (m.chunk as { type: string; [k: string]: unknown }) : null);
+const chunks = (got: ServerMsg[]) => got.map(chunkOf).filter((c): c is NonNullable<typeof c> => c !== null);
+const snapshots = (got: ServerMsg[]) => chunks(got).filter((c) => c.type === "MESSAGES_SNAPSHOT");
+type Msg = { role: string; parts: { type: string; content?: string }[]; metadata?: Record<string, unknown> };
+const texts = (messages: unknown) => (messages as Msg[]).map((m) => `${m.role}:${m.parts.map((p) => p.content ?? p.type).join("")}`);
+const runError = (over: Record<string, unknown>) => ({ type: "RUN_ERROR", message: "", timestamp: 1, ...over }) as never;
+
+function withAgent(hub: Hub) {
+  const sent: { text: string; runId?: string }[] = [];
+  hub.attachAgent({ sessionId: null, send: (text, runId) => void sent.push({ text, runId }), interrupt: async () => {}, close: () => {} });
+  return sent;
+}
+
+describe("server/hub.ts failed runs", () => {
+  const notices = (got: ServerMsg[]) => {
+    const last = snapshots(got).at(-1);
+    return (last?.messages as Msg[]).filter((m) => m.metadata?.vcNotice).map((m) => m.parts[0]!.content);
+  };
 
   it("a rejected token flips the badge to failed and says how to fix it (live Phase 5, 2026-12-03)", () => {
     const { hub } = setup();
     const a = tab();
     hub.connect(a);
     hub.setAuth("subscription");
-    hub.onAgentMessage(result({ subtype: "success", result: "Not logged in · Please run /login" }));
+    hub.onAgentChunk(runError({ message: "Not logged in · Please run /login", code: "error_result" }));
     expect(a.got).toContainEqual({ type: "auth", auth: "failed" });
     expect(notices(a.got).at(-1)).toContain("claude setup-token");
-    expect(notices(a.got).join("\n")).not.toContain("(success)");
   });
 
   it("other errors show their text; an interrupt says Stopped", () => {
     const { hub } = setup();
     const a = tab();
     hub.connect(a);
-    hub.onAgentMessage(result({ subtype: "success", result: "Prompt is too long" }));
-    hub.onAgentMessage(result({ subtype: "error_max_turns", errors: [] }));
-    hub.onAgentMessage(result({ subtype: "error_during_execution", errors: ["aborted"] }));
-    expect(notices(a.got).slice(-3)).toEqual(["The turn ended with an error: Prompt is too long", "The turn ended with an error (error_max_turns).", "Stopped."]);
+    hub.onAgentChunk(runError({ message: "Prompt is too long", code: "error_result" }));
+    hub.onAgentChunk(runError({ message: "aborted", code: "error_during_execution" }));
+    expect(notices(a.got)).toEqual(["The turn ended with an error: Prompt is too long", "Stopped."]);
     expect(a.got).not.toContainEqual({ type: "auth", auth: "failed" });
+  });
+
+  it("the agent stopping adds no second notice", () => {
+    const { hub } = setup();
+    const a = tab();
+    hub.connect(a);
+    hub.onAgentChunk(runError({ message: "Claude Code stopped.", code: "agent_stopped" }));
+    expect(snapshots(a.got)).toHaveLength(0);
+  });
+});
+
+describe("server/hub.ts chat over AG-UI", () => {
+  it("a send puts the user message in a snapshot to every tab, then reaches the agent with the client runId", () => {
+    const { hub } = setup();
+    const sent = withAgent(hub);
+    const a = tab();
+    const b = tab();
+    hub.connect(a);
+    hub.connect(b);
+    hub.handle(a, { type: "send", text: "hello", runId: "run-1" });
+    for (const t of [a, b]) expect(texts(snapshots(t.got).at(-1)!.messages)).toEqual(["user:hello"]);
+    expect(sent).toEqual([{ text: "hello", runId: "run-1" }]);
+    expect(b.got).toContainEqual({ type: "busy", busy: true });
+  });
+
+  it("an unsafe runId is dropped, so the agent makes its own", () => {
+    const { hub } = setup();
+    const sent = withAgent(hub);
+    const a = tab();
+    hub.connect(a);
+    hub.handle(a, { type: "send", text: "x", runId: "bad id\n" });
+    expect(sent[0]!.runId).toBeUndefined();
+  });
+
+  it("a tab that joins mid-turn gets the transcript so far in hello, then the live chunks", () => {
+    const { hub } = setup();
+    withAgent(hub);
+    const a = tab();
+    hub.connect(a);
+    hub.handle(a, { type: "send", text: "hi" });
+    hub.onAgentChunk({ type: "RUN_STARTED", runId: "r", threadId: hub.threadId, timestamp: 1 } as never);
+    hub.onAgentChunk({ type: "TEXT_MESSAGE_START", messageId: "m1", role: "assistant", timestamp: 1 } as never);
+    hub.onAgentChunk({ type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: "Hel", timestamp: 1 } as never);
+    const b = tab();
+    hub.connect(b);
+    const hello = b.got[0] as Extract<ServerMsg, { type: "hello" }>;
+    expect(hello.threadId).toBe(hub.threadId);
+    expect(texts(hello.messages)).toEqual(["user:hi", "assistant:Hel"]);
+    hub.onAgentChunk({ type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: "lo", timestamp: 1 } as never);
+    expect(chunks(b.got).at(-1)).toMatchObject({ type: "TEXT_MESSAGE_CONTENT", delta: "lo" });
+  });
+
+  it("a large tool result is cut in the broadcast and in the snapshot", () => {
+    const { hub } = setup();
+    withAgent(hub);
+    const a = tab();
+    hub.connect(a);
+    hub.handle(a, { type: "send", text: "go" });
+    const big = "x".repeat(CAPS.value * 3);
+    hub.onAgentChunk({ type: "RUN_STARTED", runId: "r", threadId: hub.threadId, timestamp: 1 } as never);
+    hub.onAgentChunk({ type: "TOOL_CALL_START", toolCallId: "t1", toolCallName: "Bash", timestamp: 1 } as never);
+    hub.onAgentChunk({ type: "TOOL_CALL_END", toolCallId: "t1", toolCallName: "Bash", input: { command: "cat big" }, timestamp: 1 } as never);
+    hub.onAgentChunk({ type: "TOOL_CALL_RESULT", toolCallId: "t1", messageId: "r1", content: big, timestamp: 1 } as never);
+    const live = chunks(a.got).find((c) => c.type === "TOOL_CALL_RESULT")!;
+    expect((live.content as string).length).toBeLessThanOrEqual(CAPS.value + 1);
+    const late = tab();
+    hub.connect(late);
+    const json = JSON.stringify((late.got[0] as Extract<ServerMsg, { type: "hello" }>).messages);
+    expect(json).not.toContain(big);
+    expect(json).toContain("x".repeat(100));
+  });
+
+  it("a notice keeps its place in the transcript order", () => {
+    const { hub } = setup();
+    withAgent(hub);
+    const a = tab();
+    hub.connect(a);
+    hub.handle(a, { type: "send", text: "first" });
+    hub.notice("Stopped.");
+    hub.handle(a, { type: "send", text: "second" });
+    expect(texts(snapshots(a.got).at(-1)!.messages)).toEqual(["user:first", "system:Stopped.", "user:second"]);
   });
 });

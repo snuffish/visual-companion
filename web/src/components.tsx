@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { ApprovalAnswer, ApprovalCard, AuthState, Card, ChatEntry, Handover, TrustCard } from "../../server/protocol";
+import type { MessagePart, UIMessage } from "@tanstack/ai";
+import { NOTICE_FLAG, type ApprovalAnswer, type ApprovalCard, type AuthState, type Card, type Handover, type TrustCard } from "../../server/protocol";
 
 export function TopBar(props: {
   context: string;
@@ -35,17 +36,50 @@ export function TopBar(props: {
   );
 }
 
-export function ChatItem({ entry }: { entry: ChatEntry }) {
-  switch (entry.kind) {
-    case "user":
-      return <div className="msg-user">{entry.text}</div>;
-    case "assistant":
-      return <div className="msg-ai">{entry.text}</div>;
-    case "tool":
-      return <div className="msg-tool">{entry.text}</div>;
-    case "notice":
-      return <div className="msg-notice">{entry.text}</div>;
+const SHOW_SCREEN = "mcp__vc__show_screen";
+
+/** Black-box text of a tool call: its command, path or short input summary. */
+function toolDetail(input: Record<string, unknown>): string {
+  const pick = (k: string) => (typeof input[k] === "string" ? (input[k] as string) : undefined);
+  return pick("command") ?? pick("file_path") ?? pick("notebook_path") ?? pick("url") ?? pick("pattern") ?? JSON.stringify(input);
+}
+
+function toolInput(part: Extract<MessagePart, { type: "tool-call" }>): Record<string, unknown> {
+  if (part.input && typeof part.input === "object") return part.input as Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(part.arguments || "{}");
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
   }
+}
+
+/** `▸ tool · detail`, cut at 120 characters. */
+export function toolLine(part: Extract<MessagePart, { type: "tool-call" }>): string {
+  const input = toolInput(part);
+  if (part.name === SHOW_SCREEN) return `▸ show_screen · ${String(input.file ?? "")} · waiting for Send`;
+  const detail = toolDetail(input);
+  return `▸ ${part.name} · ${detail.length > 120 ? detail.slice(0, 120) + "…" : detail}`;
+}
+
+const partText = (m: UIMessage) => m.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
+
+export function ChatItem({ message }: { message: UIMessage }) {
+  if (message.role === "system") {
+    return message.metadata?.[NOTICE_FLAG] ? <div className="msg-notice">{partText(message)}</div> : null;
+  }
+  if (message.role === "user") return <div className="msg-user">{partText(message)}</div>;
+  if (message.role !== "assistant") return null;
+  return (
+    <>
+      {message.parts.map((part, i) => {
+        if (part.type === "text") return part.content.trim() ? <div key={i} className="msg-ai">{part.content}</div> : null;
+        // The question card shows AskUserQuestion; a tool line would repeat it.
+        if (part.type === "tool-call" && part.name !== "AskUserQuestion") return <div key={i} className="msg-tool">{toolLine(part)}</div>;
+        return null;
+      })}
+    </>
+  );
 }
 
 export function ApprovalCardView({ card, onAnswer }: { card: ApprovalCard; onAnswer: (a: ApprovalAnswer) => void }) {

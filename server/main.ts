@@ -160,21 +160,16 @@ async function main(): Promise<number> {
       permissionMode: args.permissionMode,
       mcp: showScreenServer(hub.screens),
       canUseTool: hub.cards.canUseTool,
+      threadId: hub.threadId,
     },
     {
       onReady: () => {
         sdkHub.setAuth("subscription");
         sdkHub.attachAgent(agent!);
-        if (brief) {
-          sdkHub.addChat({ kind: "user", text: brief });
-          sdkHub.setBusy(true);
-          agent!.send(brief);
-        }
+        if (brief) sdkHub.submit(brief);
       },
-      onMessage: (msg) => {
-        if (msg.type === "system" && msg.subtype === "init") sdkHub.setContext({ sessionId: msg.session_id });
-        sdkHub.onAgentMessage(msg);
-      },
+      onChunk: (chunk) => sdkHub.onAgentChunk(chunk),
+      onSessionId: (sessionId) => sdkHub.setContext({ sessionId }),
       onAuthFailed: (e) => {
         sdkHub.setAuth("failed");
         sdkHub.notice(e.message);

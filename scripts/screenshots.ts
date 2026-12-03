@@ -76,9 +76,23 @@ type Stage = {
 const intro = (hub: Hub, brief: string, reply: string, tools: string[] = []) => {
   hub.setAuth("subscription");
   hub.setContext({ sessionId: "00000000-0000-4000-8000-000000000000" });
-  hub.addChat({ kind: "user", text: brief });
-  for (const t of tools) hub.addChat({ kind: "tool", text: t });
-  hub.addChat({ kind: "assistant", text: reply });
+  hub.attachAgent({ sessionId: null, send: () => {}, interrupt: async () => {}, close: () => {} });
+  hub.submit(brief);
+  hub.setBusy(false);
+  const at = Date.now();
+  const chunk = (c: Record<string, unknown>) => hub.onAgentChunk({ ...c, timestamp: at } as never);
+  chunk({ type: "RUN_STARTED", runId: "shot", threadId: hub.threadId });
+  tools.forEach((t, i) => {
+    const [name = "Read", ...rest] = t.split(" ");
+    const input = { file_path: rest.join(" ") };
+    chunk({ type: "TOOL_CALL_START", toolCallId: `t${i}`, toolCallName: name });
+    chunk({ type: "TOOL_CALL_END", toolCallId: `t${i}`, toolCallName: name, input });
+    chunk({ type: "TOOL_CALL_RESULT", toolCallId: `t${i}`, messageId: `r${i}`, content: "" });
+  });
+  chunk({ type: "TEXT_MESSAGE_START", messageId: "reply", role: "assistant" });
+  chunk({ type: "TEXT_MESSAGE_CONTENT", messageId: "reply", delta: reply });
+  chunk({ type: "TEXT_MESSAGE_END", messageId: "reply" });
+  chunk({ type: "RUN_FINISHED", runId: "shot", threadId: hub.threadId, finishReason: "stop" });
 };
 
 const signal = () => new AbortController().signal;

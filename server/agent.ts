@@ -8,6 +8,10 @@ import {
   type SDKUserMessage,
   type SettingSource,
 } from "@anthropic-ai/claude-agent-sdk";
+import { randomUUID } from "node:crypto";
+import { EventType, type StreamChunk } from "@tanstack/ai";
+import { translateSdkStream, type AgentSdkMessage } from "@tanstack/ai-claude-code";
+import { Channel, normalizeResult, toAgentSdk } from "./agui.js";
 import { assertAccount, assertSubscription } from "./env.js";
 
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
@@ -25,11 +29,15 @@ export type AgentConfig = {
   permissionMode?: Options["permissionMode"] | null;
   mcp: McpSdkServerConfigWithInstance;
   canUseTool: CanUseTool;
+  /** AG-UI thread id of the app session. */
+  threadId: string;
 };
 
 export type AgentEvents = {
   onReady: (sessionId: string | null) => void;
-  onMessage: (msg: SDKMessage) => void;
+  /** One AG-UI chunk of the turn at the head of the queue. */
+  onChunk: (chunk: StreamChunk) => void;
+  onSessionId: (sessionId: string) => void;
   onAuthFailed: (error: Error) => void;
   onBusy: (busy: boolean) => void;
   onExit: (error?: Error) => void;
@@ -50,6 +58,7 @@ export function buildOptions(cfg: AgentConfig): Options {
     cwd: cfg.cwd,
     settingSources: settingSourcesFor(cfg.forkOf, cfg.trusted),
     canUseTool: cfg.canUseTool,
+    includePartialMessages: true,
     // show_screen is allowed by CardBroker.canUseTool when mcpServer.source is "sdk"; a bare
     // allowedTools entry would shadow canUseTool (SDK warning CLAUDE_SDK_CAN_USE_TOOL_SHADOWED).
     mcpServers: { vc: cfg.mcp },
@@ -60,6 +69,9 @@ export function buildOptions(cfg: AgentConfig): Options {
   };
 }
 
+/** One send() to result pair. Its messages go through their own translator, so each turn is one AG-UI run. */
+type Turn = { chan: Channel<AgentSdkMessage> };
+
 /** One SDK query with streaming input, fed by the browser's composer. */
 export class Agent {
   private queue: SDKUserMessage[] = [];
@@ -67,6 +79,10 @@ export class Agent {
   private closed = false;
   private q: Query | null = null;
   private busy = false;
+  /** Sent turns whose result has not arrived yet; the SDK answers them in order. */
+  private turns: Turn[] = [];
+  /** Turns translate one after another so their chunks never interleave. */
+  private tail: Promise<void> = Promise.resolve();
   sessionId: string | null = null;
 
   constructor(
@@ -98,6 +114,7 @@ export class Agent {
 
   private fail(error: Error): void {
     this.queue = [];
+    this.abortTurns(error);
     this.events.onAuthFailed(error);
     this.close();
   }
@@ -119,19 +136,52 @@ export class Agent {
             return;
           }
           this.sessionId = msg.session_id;
+          this.events.onSessionId(msg.session_id);
         }
-        this.events.onMessage(msg);
+        const head = this.turns[0];
+        if (head) {
+          head.chan.push(toAgentSdk(normalizeResult(msg)));
+          if (msg.type === "result") {
+            head.chan.end();
+            this.turns.shift();
+          }
+        }
         if (msg.type === "result") this.setBusy(false);
       }
+      this.abortTurns(new Error("Claude Code stopped."));
       this.events.onExit();
     } catch (e) {
+      this.abortTurns(e as Error);
       if (this.closed) this.events.onExit();
       else this.events.onExit(e as Error);
     }
   }
 
-  send(text: string): void {
+  /** Ends every open turn with an error: the translator closes its tool calls, then we send RUN_ERROR. */
+  private abortTurns(error: Error): void {
+    const open = this.turns;
+    this.turns = [];
+    for (const t of open) t.chan.fail(error);
+  }
+
+  private runTurn(turn: Turn, runId: string): void {
+    const ctx = { model: "claude", runId, threadId: this.cfg.threadId, genId: () => randomUUID() };
+    this.tail = this.tail.then(async () => {
+      try {
+        for await (const chunk of translateSdkStream(turn.chan, ctx)) this.events.onChunk(chunk as StreamChunk);
+      } catch (e) {
+        const message = (e as Error).message;
+        this.events.onChunk({ type: EventType.RUN_ERROR, runId, message, code: "agent_stopped", error: { message, code: "agent_stopped" }, timestamp: Date.now() } as StreamChunk);
+      }
+    });
+  }
+
+  /** `runId` is the id the browser made for this turn; without one the server makes its own. */
+  send(text: string, runId?: string): void {
     if (this.closed) throw new Error("the agent has stopped");
+    const turn: Turn = { chan: new Channel<AgentSdkMessage>() };
+    this.turns.push(turn);
+    this.runTurn(turn, runId ?? `run-${randomUUID()}`);
     this.queue.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
     this.setBusy(true);
     this.wake?.();

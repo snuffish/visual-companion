@@ -27,12 +27,6 @@ export type Card = ApprovalCard | QuestionCard | TrustCard;
 
 export type ScreenCard = { id: string; file: string; index: number; total: number; url: string };
 
-export type ChatEntry =
-  | { kind: "user"; text: string }
-  | { kind: "assistant"; text: string }
-  | { kind: "tool"; text: string }
-  | { kind: "notice"; text: string };
-
 export type AuthState = "starting" | "subscription" | "failed";
 
 export type SessionContext = { cwd: string; forkOf: string | null; sessionId: string | null };
@@ -50,14 +44,18 @@ export type ServerMsg =
       type: "hello";
       context: SessionContext;
       auth: AuthState;
-      chat: ChatEntry[];
+      /** AG-UI thread id of this app session; useChat's threadId. */
+      threadId: string;
+      /** Transcript as TanStack UIMessage[] (typed in the web client; this file has no imports). */
+      messages: unknown[];
       cards: Card[];
       screen: ScreenCard | null;
       busy: boolean;
       handover: Handover | null;
       stopped: boolean;
     }
-  | { type: "chat"; entry: ChatEntry }
+  /** One AG-UI StreamChunk (typed in the web client). */
+  | { type: "agui"; chunk: unknown }
   | { type: "card"; card: Card }
   | { type: "card-closed"; id: string }
   | { type: "screen"; screen: ScreenCard }
@@ -76,11 +74,15 @@ export type QuestionAnswer = { answers: Record<string, string>; annotations?: Re
 export type TrustAnswer = { trusted: boolean };
 
 export type ClientMsg =
-  | { type: "send"; text: string }
+  /** `runId` is the id useChat made for this turn; the server puts it on the turn's chunks. */
+  | { type: "send"; text: string; runId?: string }
   | { type: "answer"; id: string; answer: ApprovalAnswer | QuestionAnswer | TrustAnswer }
   | { type: "screen-submit"; id: string; result: unknown }
   | { type: "screen-event"; id: string; event: unknown }
   | { type: "back-to-cli" };
+
+/** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
+export const NOTICE_FLAG = "vcNotice";
 
 /** Caps ported from the old server (server.cjs:475-481) and applied to every input kind. */
 export const CAPS = {

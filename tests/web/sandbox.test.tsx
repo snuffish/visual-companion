@@ -57,7 +57,8 @@ describe("web sandbox", () => {
             type: "hello",
             context: { cwd: "/r", forkOf: null, sessionId: null },
             auth: "subscription",
-            chat: [],
+            threadId: "t1",
+            messages: [],
             cards: [{ id: "a1", kind: "approval", tool: "Bash", detail: "rm -rf /", rule: null }],
             screen: card,
             busy: true,
@@ -92,7 +93,7 @@ describe("web sandbox", () => {
       push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
       setTimeout(() => {
         (this.onopen as () => void)?.();
-        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", chat: [], cards: [], screen: null, busy: false, handover: null, stopped: false });
+        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false });
       });
     });
     vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
@@ -102,8 +103,14 @@ describe("web sandbox", () => {
     try {
       render(<App />);
       await act(() => new Promise((r) => setTimeout(r, 10)));
-      act(() => push({ type: "chat", entry: { kind: "assistant", text: "one" } }));
-      act(() => push({ type: "chat", entry: { kind: "assistant", text: "two" } }));
+      const snapshot = (...texts: string[]) => ({
+        type: "agui",
+        chunk: { type: "MESSAGES_SNAPSHOT", timestamp: 1, messages: texts.map((t, i) => ({ id: `a${i}`, role: "assistant", parts: [{ type: "text", content: t }] })) },
+      });
+      act(() => push(snapshot("one")));
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      act(() => push(snapshot("one", "two")));
+      await act(() => new Promise((r) => setTimeout(r, 10)));
       expect(screen.getByText("two")).toBeTruthy();
       expect(errors).toEqual([]);
     } finally {

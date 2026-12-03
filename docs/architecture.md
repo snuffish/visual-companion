@@ -9,8 +9,8 @@ flowchart LR
   end
   subgraph "vc (Node, 127.0.0.1)"
     HTTP["AppServer<br/>HTTP + WebSocket<br/>(server/http.ts)"]
-    Hub["Hub<br/>chat, cards, screens<br/>(server/hub.ts)"]
-    Agent["Agent<br/>(server/agent.ts)"]
+    Hub["Hub<br/>transcript, cards, screens<br/>(server/hub.ts)"]
+    Agent["Agent + translator<br/>AG-UI chunks<br/>(server/agent.ts)"]
     HTTP <--> Hub
     Hub <--> Agent
   end
@@ -26,12 +26,25 @@ flowchart LR
 | --- | --- | --- |
 | Entry | `bin/vc`, `server/main.ts`, `server/args.ts` | Parses flags, loads the token, wires the parts, prints the URL. |
 | HTTP and WebSocket | `server/http.ts`, `server/auth.ts`, `server/files.ts` | Serves the app, screens and screen files; one WebSocket per tab. |
-| Hub | `server/hub.ts` | The app session: chat log, cards, current screen, busy state. Every tab sees the same state. |
+| Hub | `server/hub.ts`, `server/transcript.ts` | The app session: chat transcript, cards, current screen, busy state. Every tab sees the same state. |
 | Cards | `server/permissions.ts` | `canUseTool`: approvals, `AskUserQuestion` and the trust prompt, each a promise the browser settles. |
 | Screens | `server/show-screen.ts`, `server/session-files.ts` | The in-process `show_screen` MCP tool. One screen at a time; a new one supersedes the old. |
-| Agent | `server/agent.ts`, `server/env.ts` | Runs the SDK `query()` with the appended `prompt.md`, the token and the chosen permission mode. |
-| Web app | `web/src/App.tsx`, `ScreenPane.tsx`, `QuestionPane.tsx`, `components.tsx` | Chat rail, cards and the right-hand pane. |
+| Agent | `server/agent.ts`, `server/agui.ts`, `server/env.ts` | Runs the SDK `query()` with the appended `prompt.md`, the token and the chosen permission mode. Each `send()` is a turn; its messages go through `translateSdkStream` and come out as AG-UI chunks. |
+| Web app | `web/src/App.tsx`, `chat-connection.ts`, `ScreenPane.tsx`, `QuestionPane.tsx`, `components.tsx` | Chat rail (`useChat`), cards and the right-hand pane. |
 | Screen runtime | `web/src/screen-runtime/` | Runs inside each screen frame: choices, fields, ranks, sliders, comments, live CSS variables. |
+
+## Chat over AG-UI
+
+The chat is TanStack `useChat` over the existing WebSocket. The backend stays on the Agent SDK.
+
+1. The composer calls `sendMessage`. `ChatConnection.send` posts `{type: "send", text, runId}`, where `runId` is the id `useChat` made.
+2. The hub adds the user message to its `Transcript` (a server-side `StreamProcessor`) and broadcasts a `MESSAGES_SNAPSHOT` to every tab, then calls `Agent.send(text, runId)`.
+3. The agent opens a turn per `send()`. The SDK answers turns in order, so each result closes the head turn. Each turn gets its own `translateSdkStream`, with the browser's `runId` and the app's thread id. `includePartialMessages` makes the text stream token by token.
+4. Each chunk goes to `Hub.onAgentChunk`: tool results are cut at `CAPS.value`, the chunk joins the transcript and is broadcast as `{type: "agui", chunk}`. A `RUN_ERROR` adds a notice ("Stopped.", the token message, or the error text).
+5. A tab that connects gets the transcript in `hello` and `useChat` starts from it. A reconnect replaces it with a fresh snapshot.
+6. Notices are system messages with `metadata.vcNotice`, so a snapshot keeps them in order. `AskUserQuestion` tool parts are not rendered; its card shows the question.
+
+Approvals, questions, trust and screens do not go through AG-UI; they stay `card` and `screen` messages.
 
 ## A screen round trip
 

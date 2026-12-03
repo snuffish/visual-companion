@@ -1,4 +1,5 @@
 import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { StreamChunk } from "@tanstack/ai";
 import { describe, expect, it, vi } from "vitest";
 import { Agent, buildOptions, settingSourcesFor, type AgentConfig, type AgentEvents, type QueryFn } from "../../server/agent.js";
 import { STRIPPED_CREDENTIALS, buildSdkEnv } from "../../server/env.js";
@@ -14,6 +15,7 @@ function config(over: Partial<AgentConfig> = {}): AgentConfig {
     appendPrompt: "prompt",
     mcp: { type: "sdk", name: "vc", instance: {} } as unknown as AgentConfig["mcp"],
     canUseTool: async () => ({ behavior: "allow" }),
+    threadId: "thread-1",
     ...over,
   };
 }
@@ -49,12 +51,44 @@ function fakeQuery(opts: { account?: Record<string, unknown>; messages?: SDKMess
   return { fn, calls };
 }
 
-function events(): AgentEvents & { log: string[] } {
+/** Fake Query: after each user message arrives, replays that turn's messages. */
+function scriptedQuery(turns: SDKMessage[][]) {
+  const calls = { closed: false, interrupted: 0, inputs: 0 };
+  const fn: QueryFn = ({ prompt }) => {
+    const it = prompt[Symbol.asyncIterator]();
+    async function* gen(): AsyncGenerator<SDKMessage, void> {
+      for (const msgs of turns) {
+        const next = await it.next();
+        if (next.done) return;
+        calls.inputs++;
+        for (const m of msgs) yield m;
+      }
+    }
+    const g = gen() as unknown as ReturnType<QueryFn>;
+    Object.assign(g, {
+      accountInfo: async () => ({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" }),
+      interrupt: async () => void calls.interrupted++,
+      close: () => {
+        calls.closed = true;
+      },
+    });
+    return g;
+  };
+  return { fn, calls };
+}
+
+function events(): AgentEvents & { log: string[]; chunks: StreamChunk[] } {
   const log: string[] = [];
+  const chunks: StreamChunk[] = [];
   return {
     log,
+    chunks,
     onReady: () => log.push("ready"),
-    onMessage: (m) => log.push(`msg:${m.type}`),
+    onChunk: (c) => {
+      chunks.push(c);
+      log.push(`chunk:${c.type}`);
+    },
+    onSessionId: (id) => log.push(`session:${id}`),
     onAuthFailed: (e) => log.push(`auth-failed:${e.message}`),
     onBusy: (b) => log.push(`busy:${b}`),
     onExit: (e) => log.push(e ? `exit:${e.message}` : "exit"),
@@ -117,7 +151,7 @@ describe("server/agent.ts Agent billing guard", () => {
     await agent.start();
     agent.send("hi");
     await vi.waitFor(() => expect(ev.log.some((l) => l.startsWith("auth-failed:"))).toBe(true));
-    expect(ev.log).not.toContain("msg:result");
+    expect(ev.log).not.toContain("chunk:RUN_FINISHED");
     expect(q.calls.closed).toBe(true);
   });
 
@@ -128,9 +162,74 @@ describe("server/agent.ts Agent billing guard", () => {
     await agent.start();
     expect(ev.log).toEqual(["ready"]);
     agent.send("hello");
-    await vi.waitFor(() => expect(ev.log).toContain("busy:false"));
+    await vi.waitFor(() => expect(ev.log).toContain("chunk:RUN_FINISHED"));
     expect(q.calls.inputs[0]!.message).toEqual({ role: "user", content: "hello" });
     expect(agent.sessionId).toBe("new-session-id");
-    expect(ev.log.slice(0, 5)).toEqual(["ready", "busy:true", "msg:system", "msg:result", "busy:false"]);
+    expect(ev.log).toContain("session:new-session-id");
+    expect(ev.log.slice(0, 2)).toEqual(["ready", "busy:true"]);
+    expect(ev.log).toContain("busy:false");
+  });
+});
+
+const textTurn = (id: string, text: string) => [
+  { type: "assistant", message: { id, content: [{ type: "text", text }] }, parent_tool_use_id: null } as unknown as SDKMessage,
+  result,
+];
+const runIds = (chunks: StreamChunk[], type: string) => chunks.filter((c) => c.type === type).map((c) => (c as { runId?: string }).runId);
+
+describe("server/agent.ts turns (AG-UI runs)", () => {
+  it("turns on partial messages", () => {
+    expect(buildOptions(config()).includePartialMessages).toBe(true);
+  });
+
+  it("two sends are two runs with different ids, the second starting after the first finished", async () => {
+    const q = scriptedQuery([[init("none"), ...textTurn("m1", "one")], textTurn("m2", "two")]);
+    const ev = events();
+    const agent = new Agent(config(), ev, q.fn);
+    await agent.start();
+    agent.send("a");
+    agent.send("b");
+    await vi.waitFor(() => expect(runIds(ev.chunks, "RUN_FINISHED")).toHaveLength(2));
+    const started = runIds(ev.chunks, "RUN_STARTED");
+    expect(started).toHaveLength(2);
+    expect(started[0]).not.toBe(started[1]);
+    const types: string[] = ev.chunks.map((c) => c.type);
+    expect(types.indexOf("RUN_FINISHED")).toBeLessThan(types.lastIndexOf("RUN_STARTED"));
+  });
+
+  it("chunks carry the runId the browser made", async () => {
+    const q = scriptedQuery([[init("none"), ...textTurn("m1", "one")]]);
+    const ev = events();
+    const agent = new Agent(config(), ev, q.fn);
+    await agent.start();
+    agent.send("a", "run-from-browser");
+    await vi.waitFor(() => expect(runIds(ev.chunks, "RUN_FINISHED")).toEqual(["run-from-browser"]));
+    expect(runIds(ev.chunks, "RUN_STARTED")).toEqual(["run-from-browser"]);
+  });
+
+  it("a failed result with subtype success becomes RUN_ERROR with the text", async () => {
+    const failed = { type: "result", subtype: "success", is_error: true, result: "Prompt is too long" } as unknown as SDKMessage;
+    const q = scriptedQuery([[init("none"), failed]]);
+    const ev = events();
+    const agent = new Agent(config(), ev, q.fn);
+    await agent.start();
+    agent.send("a");
+    await vi.waitFor(() => expect(ev.chunks.some((c) => c.type === "RUN_ERROR")).toBe(true));
+    expect(ev.chunks.find((c) => c.type === "RUN_ERROR")).toMatchObject({ message: "Prompt is too long", code: "error_result" });
+  });
+
+  it("closing mid-turn closes open tool calls and ends the run with RUN_ERROR", async () => {
+    const toolUse = { type: "assistant", message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }] }, parent_tool_use_id: null } as unknown as SDKMessage;
+    const q = scriptedQuery([[init("none"), toolUse]]);
+    const ev = events();
+    const agent = new Agent(config(), ev, q.fn);
+    await agent.start();
+    agent.send("a");
+    await vi.waitFor(() => expect(ev.chunks.some((c) => c.type === "TOOL_CALL_END")).toBe(true));
+    agent.close();
+    await vi.waitFor(() => expect(ev.chunks.at(-1)?.type).toBe("RUN_ERROR"));
+    const types: string[] = ev.chunks.map((c) => c.type);
+    expect(types.indexOf("TOOL_CALL_RESULT")).toBeGreaterThan(-1);
+    expect(types.indexOf("TOOL_CALL_RESULT")).toBeLessThan(types.lastIndexOf("RUN_ERROR"));
   });
 });
