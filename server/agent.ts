@@ -219,7 +219,9 @@ export class Agent {
           this.events.onSessionId(msg.session_id);
         }
         this.onUsageMessage(msg);
-        const head = this.turns[0];
+        // A turn the CLI started on its own (a finished background task, a notice a fork carried over),
+        // or output after a stray result closed the waiting turn: give it a run, so it shows and counts as busy.
+        const head = this.turns[0] ?? (msg.type === "assistant" || msg.type === "stream_event" ? this.openTurn() : undefined);
         if (head) {
           head.chan.push(toAgentSdk(normalizeResult(msg)));
           if (msg.type === "result") {
@@ -245,6 +247,15 @@ export class Agent {
     for (const t of open) t.chan.fail(error);
   }
 
+  /** Queues a turn for the next result and starts translating it; busy until that result. */
+  private openTurn(runId?: string): Turn {
+    const turn: Turn = { chan: new Channel<AgentSdkMessage>() };
+    this.turns.push(turn);
+    this.runTurn(turn, runId ?? `run-${randomUUID()}`);
+    this.setBusy(true);
+    return turn;
+  }
+
   private runTurn(turn: Turn, runId: string): void {
     const ctx = { model: "claude", runId, threadId: this.cfg.threadId, genId: () => randomUUID() };
     this.tail = this.tail.then(async () => {
@@ -263,9 +274,7 @@ export class Agent {
    */
   send(text: string, runId?: string, images: ImageInput[] = [], uuid?: string): void {
     if (this.closed) throw new Error("the agent has stopped");
-    const turn: Turn = { chan: new Channel<AgentSdkMessage>() };
-    this.turns.push(turn);
-    this.runTurn(turn, runId ?? `run-${randomUUID()}`);
+    this.openTurn(runId);
     this.queue.push({ type: "user", message: { role: "user", content: userContent(text, images) }, parent_tool_use_id: null, ...stamp(uuid) });
     this.setBusy(true);
     this.wake?.();

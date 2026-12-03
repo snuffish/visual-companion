@@ -197,6 +197,21 @@ describe("server/agent.ts turns (AG-UI runs)", () => {
     expect(types.indexOf("RUN_FINISHED")).toBeLessThan(types.lastIndexOf("RUN_STARTED"));
   });
 
+  it("output with no turn waiting gets a run of its own: a stray result first, or a turn the CLI started", async () => {
+    // A fork's carried-over task notice ends the waiting turn early; the real answer follows.
+    const q = scriptedQuery([[init("none"), result, ...textTurn("m1", "one")]]);
+    const ev = events();
+    const agent = new Agent(config(), ev, q.fn);
+    await agent.start();
+    agent.send("a", "run-from-browser");
+    await vi.waitFor(() => expect(runIds(ev.chunks, "RUN_FINISHED")).toHaveLength(2));
+    const started = runIds(ev.chunks, "RUN_STARTED");
+    expect(started[0]).toBe("run-from-browser");
+    expect(started[1]).toMatch(/^run-/);
+    expect(ev.chunks.some((c) => c.type === "TEXT_MESSAGE_CONTENT" && (c as { delta?: string }).delta === "one")).toBe(true);
+    expect(ev.log.filter((l) => l.startsWith("busy:"))).toEqual(["busy:true", "busy:false", "busy:true", "busy:false"]);
+  });
+
   it("chunks carry the runId the browser made", async () => {
     const q = scriptedQuery([[init("none"), ...textTurn("m1", "one")]]);
     const ev = events();
