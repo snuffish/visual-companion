@@ -68,3 +68,26 @@ describe("screen picks survive a reload", () => {
     expect(loadScreenDraft(KEY)).toBeNull();
   });
 });
+
+describe("a new version starts from the earlier one's answer", () => {
+  const carried: ScreenCard = { ...card, id: "s2", file: "layout-v2.html", replaces: "layout.html", carry: { from: "layout.html", state: PICKED } };
+  const KEY2 = screenDraftKey("t1", "layout-v2.html");
+
+  it("the frame's first report gets the carried picks, marked carried, and the header says from where", () => {
+    const { report, toParent } = mount({ screen: carried, draftKey: KEY2 });
+    report(EMPTY);
+    expect(toParent).toHaveBeenCalledWith({ vc: "parent", type: "restore", state: PICKED, from: "layout.html", carried: true }, "http://127.0.0.1:5001");
+    expect(screen.getByText("↳ from layout.html")).toBeTruthy();
+    expect(loadScreenDraft(KEY2)).toBeNull();
+  });
+
+  it("a saved draft wins over the carry after a reload", () => {
+    const draft: ScreenState = { ...EMPTY, comments: [{ selector: "#hdr", note: "taller", carried: true }, { selector: "#x", note: "new" }] };
+    sessionStorage.setItem(KEY2, JSON.stringify({ state: draft, note: "" }));
+    const { report, toParent } = mount({ screen: carried, draftKey: KEY2 });
+    report(EMPTY);
+    expect(toParent).toHaveBeenCalledWith({ vc: "parent", type: "restore", state: draft, from: "layout.html" }, "http://127.0.0.1:5001");
+    expect(toParent.mock.calls.filter(([m]) => (m as { type: string }).type === "restore")).toHaveLength(1);
+  });
+});
+

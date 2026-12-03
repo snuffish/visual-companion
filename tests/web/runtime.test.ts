@@ -331,4 +331,22 @@ describe("web/src/screen-runtime/runtime.ts restore after a reload", () => {
     expect(s.comments).toEqual([{ selector: "#hdr", note: "kept" }]);
     for (const junk of [null, "x", [], 3]) expect(() => rt.apply(junk)).not.toThrow();
   });
+
+  it("carried comments are tagged with their screen and come back as carried: true", () => {
+    const rt = reload();
+    rt.handle({ vc: "parent", type: "restore", state: { choices: ["b"], fields: {}, ranks: {}, sliders: {}, comments: [{ selector: "#hdr", note: "taller" }] }, from: "layout.html", carried: true });
+    expect(rt.state().choices).toEqual(["b"]);
+    expect(rt.state().comments).toEqual([{ selector: "#hdr", note: "taller", carried: true }]);
+    expect($(".vc-comment .vc-from").textContent).toBe("from layout.html");
+    // A reload restores the draft: the flag rides along in the state, the tag comes back.
+    const draft = rt.state();
+    const again = reload();
+    again.handle({ vc: "parent", type: "restore", state: draft, from: "layout.html" });
+    expect(again.state().comments).toEqual([{ selector: "#hdr", note: "taller", carried: true }]);
+    expect($(".vc-comment .vc-from").textContent).toBe("from layout.html");
+    // A comment the user adds on the new version is not carried.
+    again.handle({ vc: "parent", type: "comment-mode", on: true });
+    click($("section"));
+    expect(again.state().comments.map((c) => c.carried ?? false)).toEqual([true, false]);
+  });
 });

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ScreenCard } from "../../server/protocol";
+import { earlierVersion, versionOf } from "../../server/screen-versions";
 
 export type CompareMode = "side" | "onion" | "swipe";
 
@@ -9,31 +10,22 @@ const MODES: { mode: CompareMode; label: string; title: string }[] = [
   { mode: "swipe", label: "Swipe", title: "Drag the line to wipe between the two screens" },
 ];
 
-/** `layout-v3.html` → stem `layout`, version 3; `layout.html` is version 1. */
-export function versionOf(file: string): { stem: string; version: number } {
-  const m = /^(.*?)(?:-v(\d+))?\.html$/.exec(file);
-  if (!m) return { stem: file, version: 1 };
-  return { stem: m[1]!, version: m[2] ? Number(m[2]) : 1 };
-}
+export { versionOf };
 
 /**
- * The screen to compare `screen` against: the one it names in `replaces`, else the closest earlier
- * version by file name (`x-v3` → `x-v2` → `x`), else the screen shown just before it.
+ * The screen to compare `screen` against: its earlier version (the one it `replaces`, else the closest
+ * earlier `-vN` of the same name), else the screen shown just before it.
  */
 export function previousVersion(screens: ScreenCard[], screen: ScreenCard): ScreenCard | null {
   const at = screens.findIndex((s) => s.id === screen.id);
   const before = at >= 0 ? screens.slice(0, at) : screens.filter((s) => s.id !== screen.id);
-  if (screen.replaces) {
-    const named = [...before].reverse().find((s) => s.file === screen.replaces);
-    if (named) return named;
-  }
-  const { stem, version } = versionOf(screen.file);
-  const older = before
-    .map((s) => ({ s, v: versionOf(s.file) }))
-    .filter(({ v }) => v.stem === stem && v.version < version)
-    .sort((a, b) => b.v.version - a.v.version)[0];
-  if (older) return older.s;
-  return before[before.length - 1] ?? null;
+  const file = earlierVersion(
+    before.map((s) => s.file),
+    screen.file,
+    screen.replaces,
+  );
+  const named = file ? [...before].reverse().find((s) => s.file === file) : undefined;
+  return named ?? before[before.length - 1] ?? null;
 }
 
 type Props = {

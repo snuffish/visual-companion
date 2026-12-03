@@ -264,3 +264,4 @@ body.resizing iframe { pointer-events: none; }
 .compare-stack .screen-frame { position: absolute; inset: 0; height: 100%; pointer-events: none; }
 .compare-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff9f0a; pointer-events: none; }
 .compare-mix { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.pane-h .carried { text-transform: none; letter-spacing: 0; color: #6e6e73; }

@@ -5,7 +5,8 @@ export type ScreenResult = {
   fields: Record<string, string>;
   ranks: Record<string, string[]>;
   sliders: Record<string, number>;
-  comments: { selector: string; note: string }[];
+  /** `carried`: the comment came over from the earlier version and the user kept it. */
+  comments: { selector: string; note: string; carried?: boolean }[];
   message: string;
   /** Picked and recommended choice values → the option's title, as the screen showed it. */
   labels?: Record<string, string>;
@@ -35,9 +36,14 @@ export type ScreenCard = {
   index: number;
   total: number;
   url: string;
-  /** The earlier screen this one is a new version of, when Claude said so. */
+  /** The earlier screen this one is a new version of: named by Claude, or by the `-vN` file name. */
   replaces?: string;
+  /** What the user sent on that earlier version, put back on this one as a starting point. */
+  carry?: { from: string; state: CarriedState };
 };
+
+/** The parts of a sent result that carry over to a new version of the screen. */
+export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments">;
 
 export type AuthState = "starting" | "subscription" | "failed";
 

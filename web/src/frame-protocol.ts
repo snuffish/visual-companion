@@ -12,7 +12,8 @@ export type ScreenState = {
   fields: Record<string, string>;
   ranks: Record<string, string[]>;
   sliders: Record<string, number>;
-  comments: { selector: string; note: string }[];
+  /** `carried`: came over from the earlier version of the screen, and the user kept it. */
+  comments: { selector: string; note: string; carried?: boolean }[];
   /** Picked and recommended choice values → the option's title. */
   labels?: Record<string, string>;
   /** Choice values whose option carries `.recommended`. */
@@ -30,8 +31,11 @@ export type FrameMsg =
 export type ParentMsg =
   | { vc: "parent"; type: "collect" }
   | { vc: "parent"; type: "comment-mode"; on: boolean }
-  /** Picks saved before a reload: the frame puts them back. */
-  | { vc: "parent"; type: "restore"; state: ScreenState };
+  /**
+   * Picks to put back: saved before a reload, or (`carried`) sent on the earlier version `from`,
+   * whose comments come back marked as carried over.
+   */
+  | { vc: "parent"; type: "restore"; state: ScreenState; from?: string; carried?: boolean };
 
 const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "selection"]);
 

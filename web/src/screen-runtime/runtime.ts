@@ -6,7 +6,8 @@ import { QUOTE_MAX, type FrameMsg, type ParentMsg, type ScreenState } from "../f
 type Post = (m: FrameMsg) => void;
 
 /** fx/fy: where the pin sits inside its element, as a fraction of its box, so the pin follows the element. */
-type Comment = { n: number; el: Element; fx: number; fy: number; note: string; pin: HTMLElement; outline: HTMLElement; card: HTMLElement; item: HTMLElement; label: HTMLElement };
+/** `carried`: came over from the earlier version of the screen. */
+type Comment = { n: number; el: Element; fx: number; fy: number; note: string; carried: boolean; pin: HTMLElement; outline: HTMLElement; card: HTMLElement; item: HTMLElement; label: HTMLElement };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -75,7 +76,7 @@ export type Runtime = {
   commentMode: () => boolean;
   handle: (m: ParentMsg) => void;
   /** Puts saved picks back: choices, fields, rank order, sliders and comments. */
-  apply: (s: unknown) => void;
+  apply: (s: unknown, opts?: { from?: string; carried?: boolean }) => void;
 };
 
 /** Most comments a restore re-creates. */
@@ -144,7 +145,7 @@ export function install(doc: Document, post: Post): Runtime {
       fields: fields(),
       ranks: ranks(),
       sliders: sliders(),
-      comments: comments.map((c) => ({ selector: selectorFor(c.el, root), note: c.note })),
+      comments: comments.map((c) => ({ selector: selectorFor(c.el, root), note: c.note, ...(c.carried ? { carried: true } : {}) })),
       // Titles of the picked and recommended options, so the decision log reads as words, not values.
       labels: Object.fromEntries([...new Set([...picked, ...rec])].map((v) => [v, title(v)])),
       recommended: rec,
@@ -289,7 +290,8 @@ export function install(doc: Document, post: Post): Runtime {
   };
 
   /** `restoring`: put back from a saved state, so no focus jump and no click event for the log. */
-  const addComment = (el: Element, x: number, y: number, note = "", restoring = false) => {
+  /** `from`: the comment was carried over from that earlier screen (a tag on its card says so). */
+  const addComment = (el: Element, x: number, y: number, note = "", restoring = false, from: string | null = null) => {
     const pin = doc.createElement("div");
     pin.className = "vc-pin";
     const outline = doc.createElement("div");
@@ -306,6 +308,13 @@ export function install(doc: Document, post: Post): Runtime {
     del.title = "Remove comment";
     del.textContent = "×";
     card.append(num, text, del);
+    if (from !== null) {
+      const tag = doc.createElement("span");
+      tag.className = "vc-from";
+      tag.textContent = `from ${from}`;
+      tag.title = "Carried over from the earlier version; remove it with × if it no longer applies";
+      card.insertBefore(tag, text);
+    }
     const item = doc.createElement("div");
     item.className = "vc-index-item";
     item.tabIndex = 0;
@@ -320,7 +329,7 @@ export function install(doc: Document, post: Post): Runtime {
     list.appendChild(item);
     doc.body.append(outline, pin, card);
     const r = el.getBoundingClientRect();
-    const c: Comment = { n: ++counter, el, fx: fraction(x, r.left, r.width), fy: fraction(y, r.top, r.height), note, pin, outline, card, item, label };
+    const c: Comment = { n: ++counter, el, fx: fraction(x, r.left, r.width), fy: fraction(y, r.top, r.height), note, carried: from !== null, pin, outline, card, item, label };
     comments.push(c);
     const showLabel = () => {
       c.label.textContent = c.note.trim() || "(no note yet)";
@@ -438,7 +447,7 @@ export function install(doc: Document, post: Post): Runtime {
   const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
   const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
-  const apply = (raw: unknown) => {
+  const apply = (raw: unknown, opts: { from?: string; carried?: boolean } = {}) => {
     if (!isRecord(raw)) return;
     const picked = new Set(strings(raw.choices));
     for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-choice]"))) el.classList.toggle("selected", picked.has(el.dataset.choice!));
@@ -493,7 +502,8 @@ export function install(doc: Document, post: Post): Runtime {
       const el = findSelector(c.selector);
       if (!el) continue;
       const box = el.getBoundingClientRect();
-      addComment(el, box.left + box.width / 2, box.top + box.height / 2, c.note, true);
+      const carried = opts.carried === true || c.carried === true;
+      addComment(el, box.left + box.width / 2, box.top + box.height / 2, c.note, true, carried ? (opts.from ?? "the earlier version") : null);
     }
     report();
   };
@@ -503,7 +513,7 @@ export function install(doc: Document, post: Post): Runtime {
       const s = state();
       post({ vc: "screen", type: "collected", state: s, summary: summarize(s, rankTouched, title) });
     } else if (m.type === "comment-mode") setCommentMode(Boolean(m.on));
-    else if (m.type === "restore") apply(m.state);
+    else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });
   };
 
   win.addEventListener("message", (e: MessageEvent) => {

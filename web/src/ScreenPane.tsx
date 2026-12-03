@@ -69,9 +69,14 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   draft.current = preview || sent ? undefined : draftKey;
   const noteRef = useRef(note);
   noteRef.current = note;
+  const carry = useRef(screen.carry);
+  carry.current = screen.carry;
+  /** The earlier version whose picks were put back on this screen, for the header. */
+  const [carriedFrom, setCarriedFrom] = useState<string | null>(null);
 
   useEffect(() => {
     fresh.current = true;
+    setCarriedFrom(null);
     last.current = EMPTY;
     setSummary("Nothing picked yet");
     setCommentMode(false);
@@ -93,13 +98,22 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         setSummary(m.summary);
         const key = draft.current;
         if (key && m.type === "state") {
-          const saved = fresh.current ? loadScreenDraft(key) : null;
+          const fresh0 = fresh.current;
+          const saved = fresh0 ? loadScreenDraft(key) : null;
           fresh.current = false;
+          const from = carry.current?.from;
           if (saved) {
             // The frame answers with a state report of its own, which is saved then.
-            post({ vc: "parent", type: "restore", state: saved.state });
+            post({ vc: "parent", type: "restore", state: saved.state, ...(from ? { from } : {}) });
             last.current = saved.state;
             if (saved.note) setNote(saved.note);
+            if (from && saved.state.comments.some((c) => c.carried)) setCarriedFrom(from);
+          } else if (fresh0 && carry.current) {
+            // A new version of a screen: it starts from what the user sent on the earlier one.
+            const state: ScreenState = { ...carry.current.state };
+            post({ vc: "parent", type: "restore", state, from: carry.current.from, carried: true });
+            last.current = state;
+            setCarriedFrom(carry.current.from);
           } else saveScreenDraft(key, { state: m.state, note: noteRef.current });
         }
         if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
@@ -151,6 +165,11 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
               {commentMode ? "✎ Comment mode on (C)" : "✎ Comment (C)"}
             </button>
+          )}
+          {carriedFrom && !preview && !sent && (
+            <span className="carried" title="Your picks and comments on the earlier version were put back here; change or remove what no longer applies">
+              ↳ from {carriedFrom}
+            </span>
           )}
           {onCompare && (
             <button className="mode-off" title="Compare this screen with an earlier one" onClick={onCompare}>

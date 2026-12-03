@@ -7,6 +7,7 @@ import { followedRecommendation, writeDecisions } from "./decisions.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "./contract.js";
 import type { ScreenCard, ScreenResult, ScreenStatus } from "./protocol.js";
 import type { SessionFiles } from "./session-files.js";
+import { earlierVersion } from "./screen-versions.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
 
 export type ScreenOutcome = { status: "sent"; file: string; result: ScreenResult } | { status: "superseded" | "cancelled"; file: string };
@@ -33,6 +34,8 @@ export class ScreenBroker {
   private restoredId: string | null = null;
   /** The commit HEAD was at when each screen was shown; read once, so Send stays synchronous. */
   private heads = new Map<string, string | null>();
+  /** The last result the user sent per screen file: a new version of that screen starts from it. */
+  private results = new Map<string, ScreenResult>();
 
   constructor(
     private files: SessionFiles,
@@ -108,13 +111,22 @@ export class ScreenBroker {
     }
   }
 
-  show(file: string, html: string): Promise<ScreenOutcome> {
+  show(file: string, html: string, replaces?: string): Promise<ScreenOutcome> {
     const path = this.files.writeScreen(file, html);
     this.finish("superseded");
     const id = this.newId();
     this.paths.set(id, path);
     this.total += 1;
     const card: ScreenCard = { id, file, index: this.total, total: this.total, url: this.urlFor(id) };
+    const earlier = earlierVersion(this.shown.map((s) => s.file), file, replaces);
+    if (earlier) {
+      card.replaces = earlier;
+      const sent = this.results.get(earlier);
+      if (sent) {
+        const { choices, fields, ranks, sliders, comments } = sent;
+        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments } };
+      }
+    }
     this.shown.push(card);
     if (this.session) this.log(card);
     else this.unlogged.push(card);
@@ -144,6 +156,7 @@ export class ScreenBroker {
     } catch (e) {
       process.stderr.write(`vc: could not write decisions.md: ${(e as Error).message}\n`);
     }
+    this.results.set(file, v);
     this.finish("sent", v);
     return { ok: true };
   }
@@ -185,6 +198,9 @@ const DESCRIPTION = [
   "Returns {status, file, result:{choices, fields, ranks, sliders, comments[{selector, note}], message, labels, recommended}}:",
   "labels maps picked and recommended choice values to their titles; recommended lists the values marked .recommended.",
   "status is superseded when you show another screen first, cancelled when the user leaves; never reuse a file name.",
+  "A new version of a screen (replaces, or a -vN file name) starts from what the user sent on the earlier one:",
+  "picks, fields and comments whose selector still matches come back, and kept comments return with carried: true.",
+  "Keep ids and choice values stable between versions so they carry over.",
 ].join(" ");
 
 const CONTRACT_DESCRIPTION = [
@@ -223,11 +239,15 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
         {
           file: z.string().describe('New file name for this screen, e.g. "layout-v2.html"'),
           html: z.string().describe("HTML fragment for the screen"),
+          replaces: z
+            .string()
+            .optional()
+            .describe('File name of the earlier screen this is a new version of, e.g. "layout.html"; a "-vN" name finds it on its own'),
         },
-        async ({ file, html }) => {
+        async ({ file, html, replaces }) => {
           try {
             if (GENERATED_SCREEN.test(file)) throw new Error(`file names starting with contract- or compare- are vc's own; use another name than "${file}"`);
-            const outcome = await broker.show(file, html);
+            const outcome = await broker.show(file, html, replaces);
             return { content: [{ type: "text", text: JSON.stringify(outcome) }] };
           } catch (e) {
             return { content: [{ type: "text", text: (e as Error).message }], isError: true };
