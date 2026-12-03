@@ -33,6 +33,8 @@ Claude shows a screen with the `show_screen` tool: an HTML fragment with options
 - **Comment (C):** turn on comment mode and click any element to attach a note to it. Claude is told which option and part the note sits in.
 - The footer sums up what you picked. Your typed note counts as much as a chat message.
 
+![Three page layouts: B is picked and its header is taken from C, outlined and marked header from here; the footer reads Picked: Two columns · header from Tabbed](images/mix.png)
+
 Ranked lists get drag handles and numbers. A mockup can follow the order live:
 
 ![A ranked list of dashboard widgets next to a mockup that follows the order](images/rank.png)
