@@ -153,7 +153,11 @@ export class AppServer {
       } catch {
         return;
       }
-      this.opts.hub.handle(client, parsed);
+      try {
+        this.opts.hub.handle(client, parsed);
+      } catch (e) {
+        client.send({ type: "error", message: (e as Error).message });
+      }
     });
     // ws closes the socket itself (e.g. 1009 over maxPayload); without a listener the error would crash the server.
     ws.on("error", () => ws.terminate());

@@ -96,9 +96,18 @@ describe("server/lifecycle.ts IdleWatch", () => {
 describe("server/lifecycle.ts installStopHandlers", () => {
   it("SIGTERM, SIGINT and a crash call stop (which kills the child) once", () => {
     const handlers: Record<string, (...a: unknown[]) => void> = {};
-    const proc = { once: (ev: string, fn: (...a: unknown[]) => void) => ((handlers[ev] = fn), proc), exitCode: undefined as unknown };
+    const proc = {
+      once: (ev: string, fn: (...a: unknown[]) => void) => ((handlers[ev] = fn), proc),
+      on: (ev: string, fn: (...a: unknown[]) => void) => ((handlers[ev] = fn), proc),
+      exitCode: undefined as unknown,
+    };
     const stop = vi.fn();
     installStopHandlers(proc as never, stop);
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    handlers.unhandledRejection!(new Error("nope"));
+    expect(write).toHaveBeenCalledWith("vc: unhandled rejection: nope\n");
+    write.mockRestore();
+    expect(stop).not.toHaveBeenCalled();
     handlers.SIGTERM!();
     handlers.SIGINT!();
     handlers.uncaughtException!(new Error("boom"));

@@ -19,7 +19,7 @@ Decide per question, not per session. The test: would the user understand this b
 - `status: "sent"` with `result: {choices, fields, ranks, sliders, comments: [{selector, note}], message}`. `message` is the user's typed feedback and is as binding as a chat message. `comments` point at elements by CSS selector.
 - `status: "superseded"`: you showed another screen first. `status: "cancelled"`: the user left (closed the tab or went back to the terminal).
 - Use a new file name every time (`layout.html`, then `layout-v2.html`); names are never reused. Before showing a screen, say in one line what is on it.
-- Every send is also saved as `result.json` and the click path as `events` next to the screens folder.
+- Every send is also saved as `result.json` (the latest; every send is also a line in `results.jsonl`) and the click path as `events` next to the screens folder.
 
 ### Markup
 

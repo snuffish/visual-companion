@@ -41,7 +41,7 @@ The chat is TanStack `useChat` over the existing WebSocket. The backend stays on
 2. The hub adds the user message to its `Transcript` (a server-side `StreamProcessor`) and broadcasts a `MESSAGES_SNAPSHOT` to every tab, then calls `Agent.send(text, runId)`.
 3. The agent opens a turn per `send()`. The SDK answers turns in order, so each result closes the head turn. Each turn gets its own `translateSdkStream`, with the browser's `runId` and the app's thread id. `includePartialMessages` makes the text stream token by token.
 4. Each chunk goes to `Hub.onAgentChunk`: tool results are cut at `CAPS.value`, the chunk joins the transcript and is broadcast as `{type: "agui", chunk}`. A `RUN_ERROR` adds a notice ("Stopped.", the token message, or the error text).
-5. A tab that connects gets the transcript in `hello` and `useChat` starts from it. A reconnect replaces it with a fresh snapshot.
+5. A tab that connects gets the transcript in `hello` and `useChat` starts from it. A reconnect replaces it with a fresh snapshot. Messages sent while offline wait for that hello and go out only if its thread id is the one they were typed in (at most 100 wait); after five failed reconnects in a row the bar says the server cannot be reached. The composer draft is kept per thread in `sessionStorage`, so a reload keeps it.
 6. Notices are system messages with `metadata.vcNotice`, so a snapshot keeps them in order. `AskUserQuestion` tool parts are not rendered; its card shows the question.
 
 Approvals, questions, trust and screens do not go through AG-UI; they stay `card` and `screen` messages.
@@ -52,7 +52,9 @@ Approvals, questions, trust and screens do not go through AG-UI; they stay `card
 2. `ScreenBroker.show` saves the file and broadcasts a `screen` message to every tab.
 3. The app loads the screen in an iframe from the screen port. The server wraps the fragment with the frame CSS and the runtime script, under a per-response nonce.
 4. The runtime tracks picks and posts the state to the app. **Send to Claude** submits it over the WebSocket.
-5. `ScreenBroker.submit` checks the result against the size caps, writes `result.json` and resolves the tool call with `{status: "sent", file, result}`.
+5. `ScreenBroker.submit` checks the result against the size caps, writes `result.json` atomically (temp file, then rename; and appends a line to `results.jsonl`) and resolves the tool call with `{status: "sent", file, result}`.
+
+Each run also appends to `screens.jsonl` in its app-session folder: a `shown` line for each screen, with its path and the Claude Code session it belongs to (logged once the agent reports the session id), and a `closed` line with the status and, for a cancel, the reason. When vc forks a session (`vc --fork`, or History), `findScreens` looks through every app-session folder under the artifact roots for that session's screens. `Hub.restoreScreens` puts them back in the pane under new ids. If the last screen has no `closed` line (a crash), or was cancelled by a stop, a session switch or a lost tab, it waits again. Its answer goes to Claude as a user message from `restoredAnswerText`, because the `show_screen` call that made it ended with the old process. Only paths inside a `.visual-companion` folder are accepted from the log.
 
 ## Security
 
