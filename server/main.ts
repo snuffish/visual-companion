@@ -19,6 +19,9 @@ import { openBrowser } from "./open.js";
 import { findScreens } from "./screen-log.js";
 import { SessionFiles } from "./session-files.js";
 import { showScreenServer } from "./show-screen.js";
+import { CompareBrowser, resolveChrome } from "./browser.js";
+import { compareScreen } from "./compare.js";
+import { headSha } from "./git.js";
 
 /** Project root: the nearest folder above this file with a package.json (works from src and dist). */
 export function projectRoot(from = dirname(fileURLToPath(import.meta.url))): string {
@@ -128,6 +131,7 @@ async function main(): Promise<number> {
     stopping = true;
     process.stderr.write(`vc: stopping (${reason})\n`);
     agent?.close();
+    void browser.close();
     hub.stop();
     idle.stop();
     releaseLock();
@@ -136,6 +140,28 @@ async function main(): Promise<number> {
     void server?.close().then(done, done);
   };
   const idle = new IdleWatch(() => shutdown("idle for 4 hours"));
+  /** Headless Chromium for compare_screen, started on its first use. */
+  const browser = new CompareBrowser(
+    () => resolveChrome(process.env),
+    () => ({ reservedOrigins: server!.ports.map((p) => `http://127.0.0.1:${p}`), mockupPrefix: server!.capPrefix }),
+  );
+  /** Origins the user allowed compare_screen to screenshot in this run. */
+  const approvedOrigins = new Set<string>();
+  const compare = (input: unknown) =>
+    compareScreen(
+      {
+        broker: hub.screens,
+        contracts: hub.contracts,
+        files,
+        shoot: browser.shoot,
+        mockupUrl: (id) => server!.screenUrl(id),
+        reservedPorts: () => server!.ports,
+        approvedOrigins,
+        askOrigin: (origin) => hub.cards.confirm("Compare: screenshot a local page", origin),
+        head: () => headSha(hub.context.cwd),
+      },
+      input,
+    );
   installStopHandlers(process, shutdown);
 
   server = new AppServer({ hub, key: newSecret(), screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content });
@@ -183,7 +209,7 @@ async function main(): Promise<number> {
         appendPrompt,
         permissionMode: args.permissionMode,
         // One MCP server instance per query: an instance stays bound to the transport it first connected to.
-        mcp: showScreenServer(hub.screens, hub.contracts, files),
+        mcp: showScreenServer(hub.screens, { contracts: hub.contracts, files, compare }),
         canUseTool: hub.cards.canUseTool,
         threadId: hub.threadId,
         onStop: (input) => (live() ? hub.onStop(input) : {}),

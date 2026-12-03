@@ -59,6 +59,12 @@ export class ScreenBroker {
     return [...this.shown];
   }
 
+  /** Id of the last screen shown under that file name, or null. */
+  idOf(file: string): string | null {
+    for (let i = this.shown.length - 1; i >= 0; i--) if (this.shown[i]!.file === file) return this.shown[i]!.id;
+    return null;
+  }
+
   /** HTML of any screen shown in this session, for the screen route. */
   html(id: string): string | null {
     const path = this.paths.get(id);
@@ -189,7 +195,24 @@ const CONTRACT_DESCRIPTION = [
   "otherwise fix the rows with notes and submit again. vc tracks the contract: agreed, built, compared, approved.",
 ].join(" ");
 
-export function showScreenServer(broker: ScreenBroker, contracts?: ContractStore, files?: SessionFiles): McpSdkServerConfigWithInstance {
+const COMPARE_DESCRIPTION = [
+  "Compare the running page you built against its agreed mockup, and wait for the user's verdict.",
+  "screen: the mockup's file name. url: the page on this machine (http(s)://localhost, 127.0.0.1 or [::1] only), in the state the mockup shows.",
+  "widths (default [1280], at most 3) and themes (light, dark; default light) choose the shots, 900 px tall.",
+  "The first compare of an origin asks the user. vc screenshots both, diffs them, checks contract rows that have a selector, and shows",
+  "a compare screen (side by side, onion skin, swipe, diff). Returns {status, file, approved, pairs[{width, theme, percent, grid}],",
+  "rows[{id, ok, why}], message, choices}. approved is true only when the user picked Approve on that screen.",
+].join(" ");
+
+export type ToolDeps = {
+  contracts?: ContractStore;
+  files?: SessionFiles;
+  /** compare_screen's handler; the tool is left out without it. */
+  compare?: (input: unknown) => Promise<unknown>;
+};
+
+export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
+  const { contracts, files, compare } = deps;
   return createSdkMcpServer({
     name: "vc",
     version: "0.1.0",
@@ -224,6 +247,27 @@ export function showScreenServer(broker: ScreenBroker, contracts?: ContractStore
                 try {
                   const result = await submitContract(broker, contracts, files, input);
                   return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+                } catch (e) {
+                  return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
+                }
+              },
+            ),
+          ]
+        : []),
+      ...(compare
+        ? [
+            tool(
+              "compare_screen",
+              COMPARE_DESCRIPTION,
+              {
+                screen: z.string().describe("The agreed mockup's file name"),
+                url: z.string().describe("The running page, e.g. http://localhost:5173/settings"),
+                widths: z.array(z.number()).optional().describe("Viewport widths in px; default [1280]"),
+                themes: z.array(z.enum(["light", "dark"])).optional().describe("Default [\"light\"]"),
+              },
+              async (input) => {
+                try {
+                  return { content: [{ type: "text" as const, text: JSON.stringify(await compare(input)) }] };
                 } catch (e) {
                   return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
                 }

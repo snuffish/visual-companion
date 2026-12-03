@@ -42,6 +42,8 @@ If vc stops while a screen is waiting (it crashed, you pressed Ctrl-C, or you sw
 
 When you agree on a mockup that will become code, Claude sends its element inventory with `submit_contract`: a screen with one row per element (region, exact label, look, content, lines, what it replaces). Leave a row switched on if it is right; switch it off and write what to change if not, then **Send**. Claude fixes the rows you flagged and sends the contract again until every row is agreed.
 
+When the build is done, Claude calls `compare_screen` with the page's local URL. The first time it screenshots a new address (such as `http://localhost:5173`) you get an approval card. vc then shows a compare screen: mockup and page side by side, an onion-skin slider and a swipe slider over the two, the differences in red, a match score overall and per ninth of the page, and the contract rows it could check on the page (✓ or ✗). Pick **Approve** only when the build matches, or **Needs work** with a note. Approve moves the contract to Approved and records the commit in `decisions.md`. Compare needs Chrome or Chromium; see the README.
+
 The chip in the top bar follows the contract: **Agreed → Built → Compared → Approved**. It moves to Built when Claude edits files after the agreement. If Claude ends a turn while the contract is agreed or built but not compared, vc sends it back once with a reminder to compare (only while a tab is open). The contract is saved as `contract-<mockup>.json` next to `results.jsonl`.
 
 ## Questions

@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { ScreenLogLine } from "./screen-log.js";
 
 const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}\.html$/;
+/** Server-written files in `content/`, e.g. `compare-layout-1-1280-light-page.png`. */
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,150}\.(png|json)$/;
 /** Server-written JSON beside results.jsonl, e.g. `contract-layout.json`. */
 const JSON_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,120}\.json$/;
 
@@ -43,6 +45,17 @@ export class SessionFiles {
     const path = join(this.content, file);
     if (existsSync(path)) throw new Error(`${file} already exists; screens are never overwritten, use a new name such as ${file.replace(/\.html$/, "-v2.html")}`);
     writeFileSync(path, html, { mode: 0o600, flag: "wx" });
+    return path;
+  }
+
+  /**
+   * Saves a server-made file (a compare screenshot) into `content/`, where a screen reads it as `files/<name>`.
+   * Plain names only (no `/`, no `..`), never overwritten, mode 0600.
+   */
+  writeFile(name: string, data: Buffer): string {
+    if (!FILE_NAME.test(name) || name.includes("..")) throw new Error(`not a content file name: ${name}`);
+    const path = join(this.content, name);
+    writeFileSync(path, data, { mode: 0o600, flag: "wx" });
     return path;
   }
 

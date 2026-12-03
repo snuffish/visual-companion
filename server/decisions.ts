@@ -50,6 +50,14 @@ function named(value: string, labels: Record<string, string> | undefined): strin
  */
 export function renderDecisions(lines: LogLine[]): string {
   const picks = lines.filter((l) => !("type" in l) && typeof l.screen === "string") as PickLine[];
+  /** Per mockup, the last approved compare: the commit the build was approved at. */
+  const approved = new Map<string, { head: string | null; compare: string }>();
+  for (const l of lines) {
+    if (l.type === "compare-approved" && typeof l.screen === "string") {
+      approved.set(l.screen, { head: typeof l.head === "string" ? l.head : null, compare: typeof l.compare === "string" ? l.compare : "" });
+    }
+  }
+  const lastPick = new Map(picks.map((p, i) => [p.screen, i]));
   const out = ["# Decisions", "", "One entry per screen sent in this session, oldest first. vc writes this file from `results.jsonl`; edits are overwritten.", ""];
   if (!picks.length) out.push("Nothing sent yet.", "");
   picks.forEach((p, i) => {
@@ -63,6 +71,8 @@ export function renderDecisions(lines: LogLine[]): string {
     }
     out.push(`- **Code at:** ${p.head ? `\`${p.head.slice(0, 12)}\`` : "not a git checkout"}`);
     if (typeof p.timestamp === "number") out.push(`- **When:** ${new Date(p.timestamp).toISOString()}`);
+    const build = lastPick.get(p.screen) === i ? approved.get(p.screen) : undefined;
+    if (build) out.push(`- **Build approved:** ${build.head ? `at \`${build.head.slice(0, 12)}\`` : "outside git"}${build.compare ? ` (${build.compare})` : ""}`);
     const message = (p.message ?? "").trim();
     if (message) out.push("", ...message.split("\n").map((l) => `> ${l}`.trimEnd()));
     out.push("");

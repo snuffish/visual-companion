@@ -4,8 +4,9 @@ import { CAPS, type ApprovalCard, type Card, type Question, type QuestionCard, t
 
 export const SHOW_SCREEN_TOOL = "mcp__vc__show_screen";
 export const SUBMIT_CONTRACT_TOOL = "mcp__vc__submit_contract";
+export const COMPARE_SCREEN_TOOL = "mcp__vc__compare_screen";
 /** The app's own tools: allowed without a card, but only from the in-process server (source "sdk"). */
-export const AUTO_ALLOWED_TOOLS: ReadonlySet<string> = new Set([SHOW_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL]);
+export const AUTO_ALLOWED_TOOLS: ReadonlySet<string> = new Set([SHOW_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL, COMPARE_SCREEN_TOOL]);
 
 type Pending = {
   card: Card;
@@ -95,6 +96,12 @@ export class CardBroker {
     if (toolName === "AskUserQuestion") return this.askQuestion(input, opts.signal);
     return this.askApproval(toolName, input, opts.suggestions, opts.signal);
   };
+
+  /** An approval card the app asks itself (no rule to remember): true when the user allows it. */
+  async confirm(tool: string, detail: string): Promise<boolean> {
+    const r = await this.askApproval(tool, { url: detail }, undefined, new AbortController().signal);
+    return r.behavior === "allow";
+  }
 
   private askApproval(tool: string, input: Record<string, unknown>, suggestions: PermissionUpdate[] | undefined, signal: AbortSignal): Promise<PermissionResult> {
     const rule = sessionRule(suggestions);

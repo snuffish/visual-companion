@@ -22,4 +22,13 @@ describe("server/session-files.ts", () => {
     expect(all).toEqual([0, 1, 2, 3]);
     expect(statSync(events).size).toBeLessThan(200);
   });
+
+  it("writeFile saves plain names in content/ 0600, never overwrites, and refuses paths", () => {
+    const files = new SessionFiles(tempDir(), "s1");
+    const path = files.writeFile("compare-a-1-1280-light-page.png", Buffer.from("png"));
+    expect(path).toBe(files.content + "/compare-a-1-1280-light-page.png");
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(() => files.writeFile("compare-a-1-1280-light-page.png", Buffer.from("x"))).toThrow();
+    for (const bad of ["../x.png", "a/../../x.png", "sub/x.png", "..png", "x.html", ".hidden.png"]) expect(() => files.writeFile(bad, Buffer.from("x")), bad).toThrow();
+  });
 });

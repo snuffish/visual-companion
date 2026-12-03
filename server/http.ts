@@ -104,6 +104,16 @@ export class AppServer {
     return `http://${HOST}:${this.screenPort}`;
   }
 
+  /** The app's and the screen listener's ports on loopback. */
+  get ports(): number[] {
+    return [this.port, this.screenPort];
+  }
+
+  /** Prefix of every screen and screen file URL; only the compare browser's mockup pages may load it. */
+  get capPrefix(): string {
+    return `${this.screenOrigin}/cap/${this.opts.screenCap}/`;
+  }
+
   /** Origins the app can be opened at; the only ones allowed to frame a screen. */
   private get appOrigins(): string[] {
     return [`http://${HOST}:${this.port}`, `http://localhost:${this.port}`];

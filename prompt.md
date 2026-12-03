@@ -51,10 +51,10 @@ When a pick will become code, the build must look like the mockup, not like a pa
 
 ## Compare (after building)
 
-1. Bring the running page to the state the mockup shows, with the same data, tab and open popover. Screenshot it in the light theme, and in the dark theme too when the app has one. Save the PNGs into `{{CONTENT_DIR}}`.
-2. Show a `compare-<screen>.html` screen: the agreed mockup's markup and `<style>` on the left (pasted in, not an iframe), the screenshot on the right (`<img src="files/<name>.png">`), and below them the build contract with ✓ or ✗ on every row, judged element by element: label text, dark or light, icon or text, number of lines.
-3. Fix every ✗, or list it as an open question when fixing it needs a decision, then show the compare screen again.
-4. The phase is done when the user approves the compare screen. Report done only then, and name any row they accepted as a ✗.
+1. Bring the running page to the state the mockup shows, with the same data, tab and open popover, at a URL on this machine (`http://localhost:<port>/…`; a dev server is fine).
+2. Call `mcp__vc__compare_screen({screen, url, widths?, themes?})`: `screen` is the agreed mockup's file name; add `themes: ["light", "dark"]` when the app has a dark theme. vc screenshots the mockup and the page, diffs them (overall match and a 3×3 grid), checks every contract row that has a `selector` (label text, dark or light), and shows the user a compare screen with side by side, onion skin, swipe and diff. The first compare of a new origin asks the user first. Do not build compare screens yourself; `compare-` and `contract-` file names are vc's own.
+3. Judge every contract row element by element (label text, dark or light, icon or text, number of lines), not only the probed ones. Fix every ✗, or list it as an open question when fixing it needs a decision, then compare again.
+4. The phase is done when the result says `approved: true` (the user picked Approve). Report done only then, and name any row they accepted as a ✗.
 
 ## Ending a visual step
 
