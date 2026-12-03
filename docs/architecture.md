@@ -80,3 +80,14 @@ Each run also appends to `screens.jsonl` in its app-session folder: a `shown` li
 ## Tests
 
 `npm test` runs Vitest with `query()` mocked: no network and no token. Server tests cover the HTTP routes, auth, the hub, permissions and the agent wrapper; web tests cover the screen runtime and the frame isolation.
+
+`npm run test:e2e` (after `npm run build`) runs `tests/e2e/*.e2e.ts` against the real `AppServer`, `Hub` and built web app in headless Chrome, with a stand-in agent and no Claude session. The tests cover:
+- the screen loop through a reload and Send;
+- mix and match;
+- a new version starting from the earlier answer, with the compare modes and a real pixel diff;
+- an approval card answered in the page;
+- Save to repo with its folder card.
+
+Locally the suite is skipped when no Chrome (`VC_CHROME`, `CHROME` or the usual paths) or no build is found. In CI either one missing is an error.
+
+CI (`.github/workflows/ci.yml`) runs typecheck, `npm test`, the build and the end-to-end suite on every pull request and on pushes to `main`.

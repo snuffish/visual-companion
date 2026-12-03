@@ -44,6 +44,7 @@ The server binds `127.0.0.1` only and prints a URL with a session key. Screens a
 npm run typecheck
 npm test            # mocks query(): no network, no token
 npm run build
+npm run test:e2e    # after a build: the real server and web app in headless Chrome (VC_CHROME, else the usual paths)
 npm run docs:screenshots   # regenerates docs/images from canned data; set CHROME to your browser binary
 ```
 
