@@ -23,6 +23,8 @@ export type State = {
   /** History panel data: the session list (null until asked) and the last preview loaded. */
   sessions: { list: SessionSummary[]; current: string | null } | null;
   preview: { sessionId: string; cwd: string; messages: unknown[] } | null;
+  /** Hellos received so far (first connect, reconnects, session switches): alerts reseed on each. */
+  hellos: number;
 };
 
 export const initialState: State = {
@@ -43,6 +45,7 @@ export const initialState: State = {
   error: null,
   sessions: null,
   preview: null,
+  hellos: 0,
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -70,6 +73,7 @@ export function reduce(s: State, a: Action): State {
         commands: a.commands ?? [],
         handover: a.handover,
         stopped: a.stopped,
+        hellos: s.hellos + 1,
       };
     case "agui":
       return s; // chunks go to useChat through ChatConnection

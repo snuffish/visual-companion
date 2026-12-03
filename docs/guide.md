@@ -54,6 +54,17 @@ Tools your permission rules don't already allow show up as a card in the chat:
 
 Every open tab sees the same cards; the first answer wins.
 
+## Alerts
+
+While the vc tab is hidden, its title counts what needs you: `(2) Visual Companion` means two things happened, such as an approval card, a question, a new screen, a finished turn or an error. The count clears when you come back to the tab. What was already there when the tab connected or reconnected does not count.
+
+The bell (🔕 / 🔔) in the top bar adds two optional alerts, both off until you turn them on:
+
+- **Desktop notification:** the browser asks for permission when you tick it, not before. Clicking a notification brings the tab forward. If notifications are blocked for the page, allow them in the browser's site settings.
+- **Sound:** a short chime, played once as a sample when you turn it on. Browsers play sound only after you have clicked or typed in the page once since it loaded.
+
+The choice is kept in this browser's local storage (`vc.alerts`).
+
 ## Leaving
 
 **⟲ Back to CLI** denies anything still waiting, stops the turn and shows the `claude --resume` command that continues the session in a terminal.

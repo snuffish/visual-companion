@@ -20,6 +20,8 @@ export function TopBar(props: {
   onShortcuts?: () => void;
   onHistory?: () => void;
   usage?: UsageInfo;
+  /** The alerts bell, mounted by the app. */
+  alerts?: ReactNode;
 }) {
   const hotkeys = useAppHotkeys();
   const format = useFormatForDisplay();
@@ -45,6 +47,7 @@ export function TopBar(props: {
       )}
       <span className="spacer" />
       {props.usage && !props.handedOver && <UsageMeter usage={props.usage} />}
+      {!props.handedOver && props.alerts}
       {props.onHistory && !props.handedOver && (
         <button className="btn-ghost" onClick={props.onHistory} title="Past sessions in every project">
           ☰ History

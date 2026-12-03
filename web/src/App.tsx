@@ -25,6 +25,8 @@ import { Connection, type Dropped } from "./connection";
 import { QuestionPane } from "./QuestionPane";
 import { ScreenPane, type ScreenPaneHandle } from "./ScreenPane";
 import { contextLine, initialState, reduce, type State } from "./state";
+import { useAttention } from "./attention";
+import { AlertsToggle } from "./AlertsToggle";
 
 /**
  * The chat column: useChat over the app's WebSocket, the cards and the composer.
@@ -194,6 +196,8 @@ function AppBody({ connect }: { connect: boolean }) {
   const newChat = useCallback((threadId: string) => ({ threadId, conn: new ChatConnection((m) => conn.current?.send(m)) }), []);
   const chatRef = useRef(newChat(""));
   const [chatConn, setChatConn] = useState(chatRef.current.conn);
+  // Alerts start after the first hello; each hello (reconnects too) reseeds what was already seen.
+  useAttention(state, state.hellos > 0);
 
   useEffect(() => {
     if (!connect) return;
@@ -350,6 +354,7 @@ function AppBody({ connect }: { connect: boolean }) {
         onShortcuts={() => setShowShortcuts(true)}
         onHistory={state.threadId ? openHistory : undefined}
         usage={state.threadId ? state.usage : undefined}
+        alerts={<AlertsToggle />}
       />
       {state.handover ? (
         <HandoverPage handover={state.handover} />
