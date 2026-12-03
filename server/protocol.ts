@@ -29,7 +29,15 @@ export type QuestionCard = { id: string; kind: "question"; questions: Question[]
 export type TrustCard = { id: string; kind: "trust"; cwd: string };
 export type Card = ApprovalCard | QuestionCard | TrustCard;
 
-export type ScreenCard = { id: string; file: string; index: number; total: number; url: string };
+export type ScreenCard = {
+  id: string;
+  file: string;
+  index: number;
+  total: number;
+  url: string;
+  /** The earlier screen this one is a new version of, when Claude said so. */
+  replaces?: string;
+};
 
 export type AuthState = "starting" | "subscription" | "failed";
 

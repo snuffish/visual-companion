@@ -28,6 +28,8 @@ type Props = {
   preview?: { onExit: () => void; exitLabel: string } | null;
   /** Kept mounted but out of view while an earlier screen is previewed, so its picks survive. */
   hidden?: boolean;
+  /** Opens the compare view for this screen; absent when there is nothing to compare it with. */
+  onCompare?: () => void;
   /** Set while the screen waits for the user: picks and the note are saved under it and put back after a reload. */
   draftKey?: string;
 };
@@ -54,7 +56,7 @@ export function ScreenSteps({ nav }: { nav: ScreenNav }) {
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
-export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey }, ref) {
+export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const last = useRef<ScreenState>(EMPTY);
   const waiters = useRef<((s: ScreenState) => void)[]>([]);
@@ -148,6 +150,11 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           {!sent && !preview && (
             <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
               {commentMode ? "✎ Comment mode on (C)" : "✎ Comment (C)"}
+            </button>
+          )}
+          {onCompare && (
+            <button className="mode-off" title="Compare this screen with an earlier one" onClick={onCompare}>
+              ⇆ Compare
             </button>
           )}
           {nav ? (

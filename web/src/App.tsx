@@ -22,6 +22,7 @@ import {
 import { ChatConnection } from "./chat-connection";
 import { HistoryPanel } from "./HistoryPanel";
 import { clearScreenDraft, screenDraftKey } from "./screen-draft";
+import { ComparePane, previousVersion } from "./ComparePane";
 import { Connection, type Dropped } from "./connection";
 import { QuestionPane } from "./QuestionPane";
 import { ScreenPane, type ScreenPaneHandle } from "./ScreenPane";
@@ -306,8 +307,13 @@ function AppBody({ connect }: { connect: boolean }) {
   // Stepping back through earlier screens: `viewing` is the earlier screen in view, null for the current one.
   const active = state.screen ?? state.sentScreen;
   const [viewing, setViewing] = useState<string | null>(null);
+  /** Two screens in the compare view, older first; null when not comparing. */
+  const [comparing, setComparing] = useState<{ before: string; after: string } | null>(null);
   // A new screen from Claude takes the pane back.
-  useEffect(() => setViewing(null), [state.screen?.id]);
+  useEffect(() => {
+    setViewing(null);
+    setComparing(null);
+  }, [state.screen?.id]);
   const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
   const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
   const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
@@ -318,6 +324,12 @@ function AppBody({ connect }: { connect: boolean }) {
     if (to < 0 || to >= state.screens.length) return;
     setViewing(to === activeIndex ? null : state.screens[to]!.id);
   };
+  const shown = previewed ?? active;
+  const compareFrom = shown ? previousVersion(state.screens, shown) : null;
+  const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
+  const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
+  const compareAfter = comparing ? state.screens.find((s) => s.id === comparing.after) : undefined;
+  const inCompare = Boolean(compareBefore && compareAfter);
   const nav =
     shownIndex >= 0
       ? {
@@ -415,13 +427,25 @@ function AppBody({ connect }: { connect: boolean }) {
                   onEvent={onScreenEvent}
                   onSelection={onScreenSelection}
                   nav={previewed ? undefined : nav}
-                  hidden={previewed !== null}
+                  hidden={previewed !== null || inCompare}
+                  onCompare={openCompare}
                   draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
                 />
               )}
-              {previewed && (
+              {inCompare && (
+                <ComparePane
+                  screens={state.screens}
+                  before={compareBefore!}
+                  after={compareAfter!}
+                  onChange={(before, after) => setComparing({ before, after })}
+                  onExit={() => setComparing(null)}
+                  exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+                />
+              )}
+              {previewed && !inCompare && (
                 <ScreenPane
                   key={previewed.id}
+                  onCompare={openCompare}
                   screen={previewed}
                   disabled
                   onSend={() => {}}

@@ -252,3 +252,15 @@ body.resizing iframe { pointer-events: none; }
 .slash-menu .hint { color: #8e8e93; flex-shrink: 0; }
 .slash-menu li.on .hint, .slash-menu li.on .desc { color: #e5f0ff; }
 .slash-menu .desc { color: #aeaeb2; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Compare view: two screens side by side, as an onion skin or with a swipe line */
+.pane.compare .pane-h { text-transform: none; letter-spacing: 0; flex-wrap: wrap; }
+.compare-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #6e6e73; }
+.compare-pick select { font-size: 12px; max-width: 220px; }
+.compare-modes { display: inline-flex; gap: 4px; }
+.compare-side { flex: 1; display: flex; gap: 8px; min-height: 0; }
+.compare-side .screen-frame { flex: 1; min-width: 0; }
+.compare-stack { flex: 1; position: relative; min-height: 0; }
+.compare-stack .screen-frame { position: absolute; inset: 0; height: 100%; pointer-events: none; }
+.compare-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff9f0a; pointer-events: none; }
+.compare-mix { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
