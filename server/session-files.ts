@@ -35,6 +35,8 @@ export class SessionFiles {
   writeResult(value: unknown): void {
     writeFileSync(this.resultPath, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
     chmodSync(this.resultPath, 0o600);
+    // result.json is the latest pick; results.jsonl keeps every one.
+    appendFileSync(join(this.dir, "results.jsonl"), JSON.stringify(value) + "\n", { mode: 0o600 });
   }
 
   appendEvent(value: unknown): void {

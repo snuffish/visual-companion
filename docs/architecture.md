@@ -52,7 +52,7 @@ Approvals, questions, trust and screens do not go through AG-UI; they stay `card
 2. `ScreenBroker.show` saves the file and broadcasts a `screen` message to every tab.
 3. The app loads the screen in an iframe from the screen port. The server wraps the fragment with the frame CSS and the runtime script, under a per-response nonce.
 4. The runtime tracks picks and posts the state to the app. **Send to Claude** submits it over the WebSocket.
-5. `ScreenBroker.submit` checks the result against the size caps, writes `result.json` and resolves the tool call with `{status: "sent", file, result}`.
+5. `ScreenBroker.submit` checks the result against the size caps, writes `result.json` (and appends a line to `results.jsonl`) and resolves the tool call with `{status: "sent", file, result}`.
 
 ## Security
 

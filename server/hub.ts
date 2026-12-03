@@ -24,7 +24,11 @@ export type AgentLike = {
   interrupt: () => Promise<void>;
   close: () => void;
   sessionId: string | null;
+  /** True once the agent has stopped; sends to it throw. */
+  isClosed?: boolean;
 };
+
+const AGENT_STOPPED = "Claude Code has stopped. Start a new session or open one from History.";
 
 export const DISCONNECT_GRACE_MS = 30_000;
 /** A client-made run id is echoed on the wire, so it must be a short plain token. */
@@ -268,10 +272,12 @@ export class Hub {
   submit(text: string, runId?: string, images: ImageInput[] = []): void {
     if (!this.agent) throw new Error("no agent");
     const id = randomUUID();
+    // Send first: it throws on a closed agent, and nothing may be added then. Chunks reach onAgentChunk
+    // only after a promise hop (Agent.runTurn), so the user message below is still in the transcript first.
+    this.agent.send(text, runId, images, id);
     this.transcript.addUser(text, images, id);
     this.broadcastSnapshot();
     this.setBusy(true);
-    this.agent.send(text, runId, images, id);
   }
 
   /** The `! <cmd>` running now; Stop aborts it. */
@@ -352,6 +358,7 @@ export class Hub {
         const checked = checkMessage(msg.text, images.value.length > 0);
         if (!checked.ok) return client.send({ type: "error", message: checked.error });
         if (!this.agent) return client.send({ type: "error", message: "Answer the card about this folder's settings first." });
+        if (this.agent.isClosed) return client.send({ type: "error", message: AGENT_STOPPED });
         this.submit(checked.value, typeof msg.runId === "string" && RUN_ID.test(msg.runId) ? msg.runId : undefined, images.value);
         return;
       }
@@ -376,6 +383,7 @@ export class Hub {
         const checked = checkMessage(msg.command, false);
         if (!checked.ok) return client.send({ type: "error", message: checked.error });
         if (!this.agent) return client.send({ type: "error", message: "Answer the card about this folder's settings first." });
+        if (this.agent.isClosed) return client.send({ type: "error", message: AGENT_STOPPED });
         if (this.busy) return client.send({ type: "error", message: "Wait for Claude to finish, or stop the turn, before running a command." });
         void this.runBash(checked.value.trim()).catch((e) => client.send({ type: "error", message: (e as Error).message }));
         return;

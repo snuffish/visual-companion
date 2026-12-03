@@ -63,7 +63,7 @@ export class IdleWatch {
   }
 }
 
-type Proc = Pick<NodeJS.Process, "once"> & { exitCode?: number | string | null | undefined };
+type Proc = Pick<NodeJS.Process, "once" | "on"> & { exitCode?: number | string | null | undefined };
 
 /** SIGINT, SIGTERM and a crash all run `stop` once, which must kill the SDK child. */
 export function installStopHandlers(proc: Proc, stop: (reason: string) => void): void {
@@ -75,6 +75,10 @@ export function installStopHandlers(proc: Proc, stop: (reason: string) => void):
   };
   proc.once("SIGINT", () => run("SIGINT"));
   proc.once("SIGTERM", () => run("SIGTERM"));
+  // The void'd promises are fire-and-forget UI actions: log and keep running, do not stop the session.
+  proc.on("unhandledRejection", (reason: unknown) => {
+    process.stderr.write(`vc: unhandled rejection: ${reason instanceof Error ? reason.message : String(reason)}\n`);
+  });
   proc.once("uncaughtException", (e: Error) => {
     run(`crash: ${e.message}`);
     proc.exitCode = 1;

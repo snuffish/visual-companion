@@ -87,6 +87,22 @@ describe("server/hub.ts screens", () => {
     expect(statSync(files.content + "/layout.html").mode & 0o777).toBe(0o600);
   });
 
+  it("two sends give two results.jsonl lines, and result.json holds the second", async () => {
+    const { hub, files } = setup();
+    const a = tab();
+    hub.connect(a);
+    for (const [file, pick] of [["a.html", "x"], ["b.html", "y"]] as const) {
+      const shown = hub.screens.show(file, "<p>x</p>");
+      hub.handle(a, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: [pick] } });
+      await shown;
+    }
+    const lines = readFileSync(files.dir + "/results.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(2);
+    expect(lines.map((l) => l.choices)).toEqual([["x"], ["y"]]);
+    expect(JSON.parse(readFileSync(files.resultPath, "utf8"))).toMatchObject({ screen: "b.html", choices: ["y"] });
+    expect(statSync(files.dir + "/results.jsonl").mode & 0o777).toBe(0o600);
+  });
+
   it("a second show_screen supersedes the first", async () => {
     const { hub } = setup();
     const first = hub.screens.show("a.html", "<p>a</p>");
@@ -242,6 +258,31 @@ describe("server/hub.ts chat over AG-UI", () => {
     for (const t of [a, b]) expect(texts(snapshots(t.got).at(-1)!.messages)).toEqual(["user:hello"]);
     expect(sent).toEqual([{ text: "hello", runId: "run-1" }]);
     expect(b.got).toContainEqual({ type: "busy", busy: true });
+  });
+
+  it("a send or ! command to a closed agent is refused with an error: no message, no busy", () => {
+    const { hub } = setup();
+    const send = vi.fn();
+    hub.attachAgent({ sessionId: null, isClosed: true, send, interrupt: async () => {}, close: () => {} });
+    const a = tab();
+    hub.connect(a);
+    hub.handle(a, { type: "send", text: "hello" });
+    hub.handle(a, { type: "bash", command: "ls" });
+    expect(a.got.filter((m) => m.type === "error")).toHaveLength(2);
+    expect(a.got[a.got.length - 1]).toMatchObject({ type: "error", message: expect.stringContaining("Claude Code has stopped") });
+    expect(send).not.toHaveBeenCalled();
+    expect(snapshots(a.got)).toHaveLength(0);
+    expect(a.got).not.toContainEqual({ type: "busy", busy: true });
+  });
+
+  it("when agent.send throws, the transcript stays unchanged and busy stays off", () => {
+    const { hub } = setup();
+    hub.attachAgent({ sessionId: null, send: () => { throw new Error("the agent has stopped"); }, interrupt: async () => {}, close: () => {} });
+    const a = tab();
+    hub.connect(a);
+    expect(() => hub.handle(a, { type: "send", text: "hello" })).toThrow("the agent has stopped");
+    expect(snapshots(a.got)).toHaveLength(0);
+    expect(a.got).not.toContainEqual({ type: "busy", busy: true });
   });
 
   it("an unsafe runId is dropped, so the agent makes its own", () => {
