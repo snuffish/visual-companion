@@ -24,6 +24,7 @@ import { showScreenServer } from "./show-screen.js";
 import { CompareBrowser, resolveChrome } from "./browser.js";
 import { compareScreen } from "./compare.js";
 import { diffScreens } from "./screen-diff.js";
+import { cropDrawings } from "./drawings.js";
 import { findContracts, findDecisionLines, lineage } from "./session-history.js";
 import { writeDecisions } from "./decisions.js";
 import { headSha } from "./git.js";
@@ -287,7 +288,18 @@ async function main(): Promise<number> {
         model: settings.model,
         effort: settings.effort,
         // One MCP server instance per query: an instance stays bound to the transport it first connected to.
-        mcp: showScreenServer(hub.screens, { contracts: hub.contracts, files, compare }),
+        mcp: showScreenServer(hub.screens, {
+          contracts: hub.contracts,
+          files,
+          compare,
+          drawings: (file, shapes) => {
+            const url = (f: string) => {
+              const id = hub.screens.idOf(f);
+              return id && hub.screens.html(id) !== null ? server!.screenUrl(id) : null;
+            };
+            return cropDrawings({ shoot: browser.shoot, screenUrl: url, dir: files.dir }, file, shapes);
+          },
+        }),
         canUseTool: hub.cards.canUseTool,
         threadId: hub.threadId,
         onStop: (input) => (live() ? hub.onStop(input) : {}),

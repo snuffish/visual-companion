@@ -1,5 +1,8 @@
 import { CAPS, IMAGE_TYPES, type ImageInput, type ScreenResult } from "./protocol.js";
 
+/** Most boxes one screen result may carry; the runtime stops at the same number. */
+export const MAX_DRAWINGS = 10;
+
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -61,6 +64,28 @@ export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
     });
     const message = raw.message === undefined ? "" : str(raw.message, CAPS.message, "message");
     const value: ScreenResult = { choices, fields, ranks, sliders, comments, message };
+    if (raw.drawings !== undefined) {
+      const drawings = list(raw.drawings, "drawings");
+      if (drawings.length > MAX_DRAWINGS) throw new Error(`at most ${MAX_DRAWINGS} drawings`);
+      const px = (v: unknown, what: string, max = 100_000) => {
+        if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > max) throw new Error(`${what} must be a number from 0 to ${max}`);
+        return Math.round(v);
+      };
+      const shapes = drawings.map((d, i) => {
+        if (!isObj(d)) throw new Error(`drawing ${i + 1} must be an object`);
+        const what = `drawing ${i + 1}`;
+        return {
+          x: px(d.x, `${what} x`),
+          y: px(d.y, `${what} y`),
+          w: px(d.w, `${what} w`, 10_000),
+          h: px(d.h, `${what} h`, 10_000),
+          width: px(d.width, `${what} width`, 4000),
+          note: str(d.note, CAPS.value, `${what} note`),
+          elements: list(d.elements, `${what} elements`).slice(0, 10).map((e, j) => str(e, CAPS.value, `${what} element ${j + 1}`)),
+        };
+      });
+      if (shapes.length) value.drawings = shapes;
+    }
     if (raw.mix !== undefined) {
       const mix = entries(raw.mix, "mix").map(([k, v]) => [str(k, CAPS.label, "mix part"), str(v, CAPS.label, `mix ${k}`)] as const);
       if (mix.length) value.mix = Object.fromEntries(mix);

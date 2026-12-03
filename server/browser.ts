@@ -57,7 +57,8 @@ function sameOrigin(a: string, b: string): boolean {
 }
 
 export type Probe = { text: string; luminance: number | null } | null;
-export type ShotOptions = { width: number; height: number; theme: "light" | "dark"; kind: ShotKind; selectors: string[] };
+/** `fullPage`: the whole scrollable page, not only the first `height` px. */
+export type ShotOptions = { width: number; height: number; theme: "light" | "dark"; kind: ShotKind; selectors: string[]; fullPage?: boolean };
 export type Shot = { png: Buffer; finalUrl: string; probes: Record<string, Probe> };
 export type ShootFn = (url: string, opts: ShotOptions) => Promise<Shot>;
 
@@ -145,7 +146,7 @@ export class CompareBrowser {
       await page.goto(url, { waitUntil: "load", timeout: 20_000 });
       await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
       const finalUrl = page.url();
-      const png = await page.screenshot({ type: "png" });
+      const png = await page.screenshot({ type: "png", fullPage: opts.fullPage === true });
       const probes = opts.selectors.length ? ((await page.evaluate(`(${PROBE_SRC})(${JSON.stringify(opts.selectors)})`)) as Record<string, Probe>) : {};
       return { png, finalUrl, probes };
     } finally {

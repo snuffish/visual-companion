@@ -200,6 +200,23 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "draw",
+    setup: (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "On screen: three header styles. Drag a box over anything that feels off.");
+      void hub.screens.show("headers.html", HEADERS);
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: "▭ Draw (D)" }).click();
+      const frame = page.frameLocator("iframe").first();
+      const tabs = (await frame.locator('[data-choice="c"] .wf-head').boundingBox())!;
+      await page.mouse.move(tabs.x - 8, tabs.y - 8);
+      await page.mouse.down();
+      await page.mouse.move(tabs.x + tabs.width * 0.45, tabs.y + tabs.height + 8, { steps: 6 });
+      await page.mouse.up();
+      await frame.locator(".vc-box-note textarea").fill("Tabs feel cramped next to the title");
+    },
+  },
+  {
     name: "rank",
     setup: (hub) => {
       intro(hub, "Help me order the dashboard widgets", "On screen: the four widgets as a ranked list next to a live mockup.");

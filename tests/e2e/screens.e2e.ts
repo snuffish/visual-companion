@@ -1,7 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { PNG } from "pngjs";
 import type { Contract } from "../../server/contract.js";
+import { cropDrawings } from "../../server/drawings.js";
+import { screenToolContent } from "../../server/show-screen.js";
 import type { ScreenOutcome } from "../../server/show-screen.js";
 import { tempDir } from "../server/helpers.js";
 import { canRun, closeBrowser, frame, openApp, type App } from "./harness.js";
@@ -91,6 +94,33 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await page.getByRole("button", { name: "Back to the current screen" }).click();
     await page.getByRole("button", { name: "Send to Claude" }).click();
     expect(await sent(v2)).toMatchObject({ choices: ["a"] });
+  });
+
+  it("a box drawn over an area reaches Claude with its note, the elements and a cropped image", async () => {
+    app = await openApp();
+    const { hub, page, files, server } = app;
+    const html = `<div style="padding:40px"><div id="target" style="width:200px;height:120px;background:rgb(255,0,0)"></div><p id="other" style="margin-top:300px">far below</p></div>`;
+    const outcome = hub.screens.show("draw.html", html);
+    await page.getByRole("button", { name: "▭ Draw (D)" }).click();
+    const box = (await frame(page).locator("#target").boundingBox())!;
+    await page.mouse.move(box.x - 10, box.y - 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 10, box.y + box.height + 10, { steps: 5 });
+    await page.mouse.up();
+    await frame(page).locator(".vc-box-note textarea").fill("make this calmer");
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("1 drawing");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    const o = await outcome;
+    const crop = (file: string, shapes: Parameters<typeof cropDrawings>[2]) =>
+      cropDrawings({ shoot: app!.shoot, screenUrl: (f) => (hub.screens.idOf(f) ? server.screenUrl(hub.screens.idOf(f)!) : null), dir: files.dir }, file, shapes);
+    const content = await screenToolContent(o, crop);
+    const body = JSON.parse((content[0] as { text: string }).text);
+    expect(body.result.drawings).toEqual([expect.objectContaining({ note: "make this calmer", elements: ["#target"], w: 220, h: 140, image: expect.stringMatching(/drawings\/draw-1\.png$/) })]);
+    expect(content[1]).toMatchObject({ type: "image", mimeType: "image/png" });
+    // The crop shows the red block the box was drawn around.
+    const png = PNG.sync.read(readFileSync(body.result.drawings[0].image));
+    const mid = ((png.height >> 1) * png.width + (png.width >> 1)) * 4;
+    expect(Array.from(png.data.subarray(mid, mid + 3))).toEqual([255, 0, 0]);
   });
 
   it("an approval card answered in the page reaches the tool call", async () => {

@@ -10,6 +10,11 @@ export type ScreenResult = {
   message: string;
   /** Mix and match: `data-part` name → the choice whose version of that part the user took. */
   mix?: Record<string, string>;
+  /**
+   * Boxes the user drew: page coordinates in CSS px at viewport `width`, their note, and the elements
+   * each covers. `image` is the cropped screenshot's path, set by the server once it has made one.
+   */
+  drawings?: { x: number; y: number; w: number; h: number; width: number; note: string; elements: string[]; image?: string }[];
   /** Picked and recommended choice values → the option's title, as the screen showed it. */
   labels?: Record<string, string>;
   /** Choice values the screen marked `.recommended`. */

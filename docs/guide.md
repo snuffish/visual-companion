@@ -31,7 +31,10 @@ Claude shows a screen with the `show_screen` tool: an HTML fragment with options
 - **Fields:** text inputs, selects, toggles and text areas come back by name.
 - **Mix and match:** when Claude marks the parts of each option (header, sidebar, footer…), hovering a part shows **Use this header**. Click it to keep your pick but take that part from another option, for example B with C's header. The part gets a dashed outline, the footer says "header from Tabbed", and Claude gets `mix: {header: "c"}`. Click again to undo. A part taken from the option you picked anyway is dropped.
 - **Comment (C):** turn on comment mode and click any element to attach a note to it. Claude is told which option and part the note sits in.
+- **Draw (D):** turn on draw mode and drag a box over any area, then say what's wrong with it. This is for feedback about a whole region rather than a single element ("this corner feels empty"). Claude gets the note, the elements the box covers, and a cropped image of the area with the box outlined. The crop is taken from the screen as Claude wrote it, so your picks and slider positions don't show in it. Crops are saved in `drawings/` next to `results.jsonl`, and need Chrome, like Compare. Without Chrome, Claude still gets the note and the elements. Up to 10 boxes per screen; × removes one, and Esc leaves draw mode.
 - The footer sums up what you picked. Your typed note counts as much as a chat message.
+
+![Draw mode: a purple box over option C's tabbed header with the note: Tabs feel cramped next to the title; the footer counts 1 drawing](images/draw.png)
 
 ![Three page layouts: B is picked and its header is taken from C, outlined and marked header from here; the footer reads Picked: Two columns · header from Tabbed](images/mix.png)
 

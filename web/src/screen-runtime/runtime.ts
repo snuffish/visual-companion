@@ -1,7 +1,7 @@
 // Runs inside the screen frame (served from the screen port, cross-origin to the app; CSP: no network).
 // It reports screen state to the parent with postMessage and nothing else.
 import "./frame.css";
-import { QUOTE_MAX, type FrameMsg, type ParentMsg, type ScreenState } from "../frame-protocol";
+import { QUOTE_MAX, type Drawing, type FrameMsg, type ParentMsg, type ScreenState } from "../frame-protocol";
 
 type Post = (m: FrameMsg) => void;
 
@@ -24,6 +24,7 @@ export function summarize(s: ScreenState, rankTouched: boolean, label: (choice: 
   const sliders = Object.keys(s.sliders).length;
   if (sliders) parts.push(plural(sliders, "slider"));
   if (s.comments.length) parts.push(plural(s.comments.length, "comment"));
+  if (s.drawings?.length) parts.push(plural(s.drawings.length, "drawing"));
   return parts.length ? parts.join(" · ") : "Nothing picked yet";
 }
 
@@ -76,6 +77,8 @@ export type Runtime = {
   state: () => ScreenState;
   setCommentMode: (on: boolean) => void;
   commentMode: () => boolean;
+  setDrawMode: (on: boolean) => void;
+  drawMode: () => boolean;
   handle: (m: ParentMsg) => void;
   /** Puts saved picks back: choices, fields, rank order, sliders and comments. */
   apply: (s: unknown, opts?: { from?: string; carried?: boolean }) => void;
@@ -83,6 +86,56 @@ export type Runtime = {
 
 /** Most comments a restore re-creates. */
 const RESTORE_MAX_COMMENTS = 100;
+/** Most boxes on one screen; each becomes a cropped image for Claude. */
+export const MAX_DRAWINGS = 10;
+/** Smaller drags are taken as clicks, not boxes. */
+const MIN_BOX = 8;
+/** Most element selectors reported per box. */
+const MAX_BOX_ELEMENTS = 5;
+
+/**
+ * The elements a box covers: the outermost ones wholly inside it (at most five, largest first), or
+ * else the smallest element that holds the whole box. Runtime-added (vc-) elements are left out.
+ */
+export function elementsIn(root: Element, box: { x: number; y: number; w: number; h: number }, scroll: { x: number; y: number }): Element[] {
+  const rectOf = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + scroll.x, y: r.top + scroll.y, w: r.width, h: r.height };
+  };
+  const inside = (r: { x: number; y: number; w: number; h: number }) => r.w > 0 && r.h > 0 && r.x >= box.x && r.y >= box.y && r.x + r.w <= box.x + box.w && r.y + r.h <= box.y + box.h;
+  const ours = (el: Element) => Array.from(el.classList).some((c) => c.startsWith("vc-"));
+  const found: { el: Element; area: number }[] = [];
+  const walk = (el: Element) => {
+    for (const child of Array.from(el.children)) {
+      if (ours(child)) continue;
+      const r = rectOf(child);
+      if (inside(r)) found.push({ el: child, area: r.w * r.h });
+      else walk(child);
+    }
+  };
+  walk(root);
+  if (found.length) return found.sort((a, b) => b.area - a.area).slice(0, MAX_BOX_ELEMENTS).map((f) => f.el);
+  let holder: Element = root;
+  for (;;) {
+    const next = Array.from(holder.children).find((c) => {
+      if (ours(c)) return false;
+      const r = rectOf(c);
+      return r.x <= box.x && r.y <= box.y && r.x + r.w >= box.x + box.w && r.y + r.h >= box.y + box.h;
+    });
+    if (!next) return [holder];
+    holder = next;
+  }
+}
+
+/** A one-line note field that grows with its text, so a longer note stays readable beside its box or pin. */
+function autoGrow(text: HTMLTextAreaElement): () => void {
+  const grow = () => {
+    text.style.height = "auto";
+    if (text.scrollHeight) text.style.height = `${text.scrollHeight}px`;
+  };
+  text.addEventListener("input", grow);
+  return grow;
+}
 
 export function install(doc: Document, post: Post): Runtime {
   const win = doc.defaultView!;
@@ -199,6 +252,7 @@ export function install(doc: Document, post: Post): Runtime {
         ...(part && root.contains(part) && part.dataset.part ? { part: part.dataset.part } : {}),
       };
     });
+    const shapes = drawings.map((d) => ({ x: d.x, y: d.y, w: d.w, h: d.h, width: d.width, note: d.note, elements: d.elements }));
     const named = [...picked, ...rec, ...Object.values(m ?? {}), ...notes.flatMap((n) => (n.choice ? [n.choice] : []))];
     return {
       choices: picked,
@@ -210,6 +264,7 @@ export function install(doc: Document, post: Post): Runtime {
       labels: Object.fromEntries([...new Set(named)].map((v) => [v, title(v)])),
       recommended: rec,
       ...(m ? { mix: m } : {}),
+      ...(shapes.length ? { drawings: shapes } : {}),
     };
   };
 
@@ -364,6 +419,7 @@ export function install(doc: Document, post: Post): Runtime {
     text.rows = 1;
     text.placeholder = "What should change here?";
     text.value = note;
+    const growNote = autoGrow(text);
     const del = doc.createElement("button");
     del.type = "button";
     del.title = "Remove comment";
@@ -398,6 +454,7 @@ export function install(doc: Document, post: Post): Runtime {
     };
     showLabel();
     renumberComments();
+    growNote();
     place(c);
     resized?.observe(el);
     text.addEventListener("input", () => {
@@ -444,7 +501,104 @@ export function install(doc: Document, post: Post): Runtime {
   const setCommentMode = (on: boolean) => {
     commenting = on;
     doc.body.classList.toggle("vc-commenting", on);
+    if (on && drawing) {
+      setDrawMode(false);
+      post({ vc: "screen", type: "draw-mode", on: false });
+    }
   };
+
+  // ---- Drawings: drag a box over any area in draw mode (pane button or key D); each gets a note.
+  type Box = Drawing & { frame: HTMLElement; card: HTMLElement; num: HTMLElement };
+  const drawings: Box[] = [];
+  let drawing = false;
+  const setDrawMode = (on: boolean) => {
+    drawing = on;
+    doc.body.classList.toggle("vc-drawing", on);
+    if (on && commenting) {
+      setCommentMode(false);
+      post({ vc: "screen", type: "comment-mode", on: false });
+    }
+  };
+  const numberBoxes = () => drawings.forEach((d, i) => (d.num.textContent = `▭${i + 1}`));
+  const addBox = (shape: Omit<Drawing, "elements" | "width"> & { width?: number }, restoring = false) => {
+    if (drawings.length >= MAX_DRAWINGS) return;
+    const frame = doc.createElement("div");
+    frame.className = "vc-box";
+    Object.assign(frame.style, { left: `${shape.x}px`, top: `${shape.y}px`, width: `${shape.w}px`, height: `${shape.h}px` });
+    const card = doc.createElement("div");
+    card.className = "vc-box-note";
+    Object.assign(card.style, { left: `${shape.x}px`, top: `${shape.y + shape.h + 4}px` });
+    const num = doc.createElement("b");
+    const text = doc.createElement("textarea");
+    text.rows = 1;
+    text.placeholder = "What about this area?";
+    text.value = shape.note;
+    const growNote = autoGrow(text);
+    const del = doc.createElement("button");
+    del.type = "button";
+    del.title = "Remove drawing";
+    del.textContent = "×";
+    card.append(num, text, del);
+    doc.body.append(frame, card);
+    const els = elementsIn(root, { x: shape.x, y: shape.y, w: shape.w, h: shape.h }, { x: win.scrollX, y: win.scrollY });
+    const d: Box = {
+      x: Math.round(shape.x),
+      y: Math.round(shape.y),
+      w: Math.round(shape.w),
+      h: Math.round(shape.h),
+      width: shape.width ?? doc.documentElement.clientWidth,
+      note: shape.note,
+      elements: els.map((el) => selectorFor(el, root)),
+      frame,
+      card,
+      num,
+    };
+    drawings.push(d);
+    numberBoxes();
+    growNote();
+    text.addEventListener("input", () => {
+      d.note = text.value;
+      report();
+    });
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      drawings.splice(drawings.indexOf(d), 1);
+      frame.remove();
+      card.remove();
+      numberBoxes();
+      report();
+    });
+    if (restoring) return;
+    text.focus();
+    post({ vc: "screen", type: "event", event: { type: "drawing", x: d.x, y: d.y, w: d.w, h: d.h } });
+    report();
+  };
+  let dragFrom: { x: number; y: number } | null = null;
+  let ghost: HTMLElement | null = null;
+  const at = (e: PointerEvent) => ({ x: e.clientX + win.scrollX, y: e.clientY + win.scrollY });
+  const boxOf = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+  doc.addEventListener("pointerdown", (e) => {
+    const t = e.target as Element | null;
+    if (!drawing || e.button !== 0 || !t || t.closest(".vc-box-note, .vc-comment, .vc-comments")) return;
+    e.preventDefault();
+    dragFrom = at(e);
+    ghost = doc.createElement("div");
+    ghost.className = "vc-box vc-box-ghost";
+    doc.body.appendChild(ghost);
+  });
+  doc.addEventListener("pointermove", (e) => {
+    if (!dragFrom || !ghost) return;
+    const b = boxOf(dragFrom, at(e));
+    Object.assign(ghost.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+  });
+  doc.addEventListener("pointerup", (e) => {
+    if (!dragFrom) return;
+    const b = boxOf(dragFrom, at(e));
+    dragFrom = null;
+    ghost?.remove();
+    ghost = null;
+    if (b.w >= MIN_BOX && b.h >= MIN_BOX) addBox({ ...b, note: "" });
+  });
 
   doc.addEventListener(
     "click",
@@ -460,6 +614,14 @@ export function install(doc: Document, post: Post): Runtime {
         showMix();
         post({ vc: "screen", type: "event", event: { type: "mix", part: use.part, choice: mixed.get(use.part) ?? null } });
         report();
+        return;
+      }
+      if (drawing) {
+        // A drag in draw mode makes a box; its click must not also pick an option.
+        if (!target.closest(".vc-box-note")) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
         return;
       }
       if (commenting) {
@@ -482,6 +644,12 @@ export function install(doc: Document, post: Post): Runtime {
     if (e.key === "c" || e.key === "C") {
       setCommentMode(!commenting);
       post({ vc: "screen", type: "comment-mode", on: commenting });
+    } else if (e.key === "d" || e.key === "D") {
+      setDrawMode(!drawing);
+      post({ vc: "screen", type: "draw-mode", on: drawing });
+    } else if (e.key === "Escape" && drawing) {
+      setDrawMode(false);
+      post({ vc: "screen", type: "draw-mode", on: false });
     }
   });
 
@@ -575,6 +743,20 @@ export function install(doc: Document, post: Post): Runtime {
     }
     showMix();
 
+    for (const d of drawings.splice(0)) {
+      d.frame.remove();
+      d.card.remove();
+    }
+    // Junk is skipped first; addBox stops at MAX_DRAWINGS.
+    const boxes = Array.isArray(raw.drawings) ? raw.drawings.slice(0, MAX_DRAWINGS * 4) : [];
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+    for (const b of boxes) {
+      if (!isRecord(b)) continue;
+      const [x, y, w, h] = [num(b.x), num(b.y), num(b.w), num(b.h)];
+      if (x === null || y === null || w === null || h === null || w < MIN_BOX || h < MIN_BOX) continue;
+      addBox({ x, y, w, h, note: typeof b.note === "string" ? b.note : "", width: num(b.width) ?? undefined }, true);
+    }
+
     const saved = Array.isArray(raw.comments) ? raw.comments.slice(0, RESTORE_MAX_COMMENTS) : [];
     for (const c of saved) {
       if (!isRecord(c) || typeof c.selector !== "string" || typeof c.note !== "string") continue;
@@ -592,6 +774,7 @@ export function install(doc: Document, post: Post): Runtime {
       const s = state();
       post({ vc: "screen", type: "collected", state: s, summary: summarize(s, rankTouched, title) });
     } else if (m.type === "comment-mode") setCommentMode(Boolean(m.on));
+    else if (m.type === "draw-mode") setDrawMode(Boolean(m.on));
     else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });
   };
 
@@ -602,7 +785,7 @@ export function install(doc: Document, post: Post): Runtime {
   });
 
   report();
-  return { state, setCommentMode, commentMode: () => commenting, handle, apply };
+  return { state, setCommentMode, commentMode: () => commenting, setDrawMode, drawMode: () => drawing, handle, apply };
 }
 
 if (typeof window !== "undefined" && window.parent !== window) {
