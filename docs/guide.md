@@ -53,6 +53,8 @@ When the build is done, Claude calls `compare_screen` with the page's local URL.
 
 The chip in the top bar follows the contract: **Agreed → Built → Compared → Approved**. It moves to Built when Claude edits files after the agreement. If Claude ends a turn while the contract is agreed or built but not compared, vc sends it back once with a reminder to compare (only while a tab is open). The contract is saved as `contract-<mockup>.json` next to `results.jsonl`. Contracts outlast the vc run: after Resume, `vc --continue` or a fork, the chip shows the latest contract of that session again, and the reminder to compare still applies.
 
+Once a build is approved, the chip offers **Save to repo**. It writes a short decision record into the project, for example `docs/decisions/0007-layout.md`: the mockup, the date, the commit the build was approved at, what you picked against Claude's recommendation, your message, and the contract rows. Records are numbered after the highest one in `docs/decisions/` (at the top of the git repository) and never overwrite one. Nothing is written until you click it, and the first save in a repository shows an approval card naming the folder; vc remembers your answer in `.visual-companion/decision-records.json`. vc never commits the record: commit it with the build. After saving, the chip shows **Saved** and its tooltip names the file.
+
 ## Questions
 
 When Claude asks a question with `AskUserQuestion`, the options and their HTML previews appear side by side in the pane. Pick one, or type your own answer under **Other**.

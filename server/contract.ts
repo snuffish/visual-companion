@@ -43,6 +43,8 @@ export type Contract = {
   updatedAt: number;
   /** The Claude Code session it was saved in, so a fork or resume of that session finds it. */
   session?: string | null;
+  /** Where "Save to repo" wrote its decision record, relative to the repository root. */
+  recorded?: string;
 };
 
 const ORDER: ContractState[] = ["proposed", "agreed", "built", "compared", "approved"];
@@ -73,7 +75,10 @@ export class ContractStore {
 
   status(): ContractStatus | null {
     const c = this.current();
-    return c ? { screen: c.screen, state: c.state, rows: c.rows.length, open: c.rows.filter((r) => !r.agreed).length } : null;
+    if (!c) return null;
+    const status: ContractStatus = { screen: c.screen, state: c.state, rows: c.rows.length, open: c.rows.filter((r) => !r.agreed).length };
+    if (c.recorded) status.recorded = c.recorded;
+    return status;
   }
 
   save(c: Contract): void {

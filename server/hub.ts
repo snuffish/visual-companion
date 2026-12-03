@@ -17,6 +17,7 @@ import { ScreenBroker, type ScreenOutcome } from "./show-screen.js";
 import { restoredAnswerText, type FoundScreens } from "./screen-log.js";
 import { headSha } from "./git.js";
 import { ContractStore } from "./contract.js";
+import { saveDecision } from "./decision-record.js";
 import type { SessionFiles } from "./session-files.js";
 
 export type Client = { send: (msg: ServerMsg) => void };
@@ -81,6 +82,8 @@ export type HubOptions = {
   shell?: ShellFn;
   /** Reads the HEAD commit of a folder for the decision log; git by default. */
   headSha?: (cwd: string) => Promise<string | null>;
+  /** The repository top folder for decision records; git by default. */
+  repoRoot?: (cwd: string) => Promise<string>;
   /** The model, effort and mode the first session starts with (null: the user's settings). */
   settings?: { model?: string | null; effort?: EffortLevel | null; mode?: string | null };
   graceMs?: number;
@@ -426,6 +429,25 @@ export class Hub {
     }
   }
 
+  /** Screens whose decision record is being written: a second click waits for the first. */
+  private recording = new Set<string>();
+
+  private async saveDecision(client: Client, screen: unknown): Promise<void> {
+    if (typeof screen !== "string" || this.recording.has(screen)) return;
+    this.recording.add(screen);
+    try {
+      const path = await saveDecision(
+        { contracts: this.contracts, files: this.opts.files, cwd: this.opts.context.cwd, confirm: (t, d) => this.cards.confirm(t, d), repoRoot: this.opts.repoRoot },
+        screen,
+      );
+      this.notice(`Saved the decision for ${screen} to ${path}. vc does not commit it: commit it with the build.`);
+    } catch (e) {
+      client.send({ type: "error", message: (e as Error).message });
+    } finally {
+      this.recording.delete(screen);
+    }
+  }
+
   /**
    * Brings back the screens an earlier vc run showed in the session this one continues.
    * A screen that was still waiting waits again; its answer goes to Claude as a message.
@@ -593,6 +615,9 @@ export class Hub {
         return;
       case "diff-screens":
         void this.diffScreens(client, msg);
+        return;
+      case "save-decision":
+        void this.saveDecision(client, msg.screen);
         return;
       case "bash": {
         const checked = checkMessage(msg.command, false);

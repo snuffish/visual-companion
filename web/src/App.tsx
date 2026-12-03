@@ -379,7 +379,7 @@ function AppBody({ connect }: { connect: boolean }) {
         onHistory={state.threadId ? openHistory : undefined}
         usage={state.threadId ? state.usage : undefined}
         alerts={<AlertsToggle />}
-        contract={state.contract ? <ContractChip contract={state.contract} /> : undefined}
+        contract={state.contract ? <ContractChip contract={state.contract} onSave={(screen) => send({ type: "save-decision", screen })} /> : undefined}
         sessionMenu={
           state.settings && state.threadId ? (
             <SessionMenu settings={state.settings} currentModel={state.usage.model} disabled={!live || !state.connected} send={send} />

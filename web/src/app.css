@@ -73,6 +73,8 @@ body.resizing iframe { pointer-events: none; }
 .contract-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid #636366; color: #8e8e93; }
 .contract-step.done { color: #5ad27a; }
 .contract-step.open { color: #ff9f0a; margin-right: 4px; }
+.contract-save { margin-left: 6px; font-size: 11px; padding: 1px 8px; border-radius: 8px; border: 1px solid #5ad27a; background: transparent; color: #5ad27a; cursor: pointer; }
+.contract-save:hover { background: #5ad27a22; }
 .contract-arrow { color: #636366; margin-right: 4px; }
 /* Alerts bell (top bar), same popover as the meter */
 .alerts-pop { width: 280px; }

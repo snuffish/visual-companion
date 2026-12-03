@@ -66,7 +66,8 @@ export type SessionSettings = { model: string | null; effort: EffortLevel | null
 /** A build contract's progress: rows proposed, all agreed, code written, compared, approved by the user. */
 export type ContractState = "proposed" | "agreed" | "built" | "compared" | "approved";
 /** What the header chip shows of the current contract. */
-export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number };
+/** `recorded`: the decision record "Save to repo" wrote, relative to the repository root. */
+export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number; recorded?: string };
 
 export type SessionContext = {
   cwd: string;
@@ -207,7 +208,9 @@ export type ClientMsg =
   | { type: "bash"; command: string }
   | { type: "back-to-cli" }
   /** Screenshot two shown screens at `width` px and diff them (compare view). */
-  | { type: "diff-screens"; before: string; after: string; width?: number };
+  | { type: "diff-screens"; before: string; after: string; width?: number }
+  /** Write a decision record for an approved contract into the repository (asks once per repository). */
+  | { type: "save-decision"; screen: string };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";
