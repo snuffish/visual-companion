@@ -17,10 +17,15 @@ export type VcArgs = {
   open: boolean;
   port: number;
   help: boolean;
+  /** `vc doctor`: check this machine's setup and exit. */
+  doctor: boolean;
   permissionMode: VcPermissionMode | null;
 };
 
 export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>]
+       vc doctor
+
+  doctor          Check this machine's setup (Node, build, token, Claude Code, Chrome, folders) and exit.
 
   --fork <id>     Continue a Claude Code CLI session in the browser (it forks; stop using the original).
   --continue      Resume the last vc session of this folder in place. After Back to CLI it forks instead,
@@ -35,7 +40,12 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
 vc always binds 127.0.0.1; there is no --host.`;
 
 export function parseArgs(argv: string[]): VcArgs {
-  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, permissionMode: null };
+  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null };
+  if (argv[0] === "doctor") {
+    if (argv.length > 1) throw new UsageError("vc doctor takes no arguments");
+    out.doctor = true;
+    return out;
+  }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const eq = a.startsWith("--") ? a.indexOf("=") : -1;

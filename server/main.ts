@@ -6,6 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent } from "./agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
+import { formatChecks, runChecks } from "./doctor.js";
 import { PERMISSION_MODES, type EffortLevel, type SessionSettings, type VcPermissionMode } from "./protocol.js";
 import { newSecret } from "./auth.js";
 import { sessionCwd } from "./cwd.js";
@@ -81,6 +82,14 @@ async function main(): Promise<number> {
   }
 
   const root = projectRoot();
+  if (args.doctor) {
+    const cwd = process.cwd();
+    const { text, code } = formatChecks(
+      await runChecks({ root, cwd, env: process.env, nodeVersion: process.version, platform: process.platform, claudePath: claudePath(), artifactRoot: artifactRoot(cwd) }),
+    );
+    process.stdout.write(text);
+    return code;
+  }
   const missing = missingBuild(root);
   if (missing) {
     process.stderr.write(missing + "\n");

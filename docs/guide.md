@@ -13,7 +13,10 @@ vc --fork "$CLAUDE_CODE_SESSION_ID"  # continue the CLI session you are in, as a
 vc --continue                        # resume the last vc session of this folder, in place (--force after Back to CLI)
 vc --permission-mode acceptEdits     # default | acceptEdits | plan | auto
 vc --no-open --port 4321             # print the URL instead of opening a browser
+vc doctor                            # check Node, the build, the token, Claude Code, Chrome, folders and ports
 ```
+
+If vc won't start, or Compare and Diff fail, run `vc doctor` first. ✗ marks something vc can't run without, and ! marks something that only limits a feature, such as Chrome for Compare. Each problem comes with the fix.
 
 `vc` prints a URL with a session key and opens it. A new session first asks whether to load the folder's project settings and hooks (**Trust**), or to run with your user settings only.
 
