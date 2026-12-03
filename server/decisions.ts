@@ -9,6 +9,8 @@ export type PickLine = {
   recommended?: string[];
   followedRecommendation?: boolean | null;
   mix?: Record<string, string>;
+  scores?: Record<string, Record<string, number>>;
+  verdict?: "decide" | "defer" | "delegate";
   head?: string | null;
   message?: string;
   timestamp?: number;
@@ -45,6 +47,25 @@ function named(value: string, labels: Record<string, string> | undefined): strin
   return title && title !== value ? `${oneLine(title)} (\`${value}\`)` : `\`${value}\``;
 }
 
+/** A markdown table of the scores, one row per scored option, best total first; [] when nothing was scored. */
+export function scoreTable(p: Pick<PickLine, "scores" | "labels">): string[] {
+  const rows = Object.entries(p.scores ?? {});
+  if (!rows.length) return [];
+  const criteria = [...new Set(rows.flatMap(([, r]) => Object.keys(r)))];
+  const total = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
+  const cell = (s: string) => oneLine(s).replace(/\|/g, "\\|");
+  return [
+    `| Option | ${criteria.map(cell).join(" | ")} | Total |`,
+    `| --- | ${criteria.map(() => "---").join(" | ")} | --- |`,
+    ...rows.sort((a, b) => total(b[1]) - total(a[1])).map(([c, r]) => `| ${cell(named(c, p.labels))} | ${criteria.map((k) => (k in r ? String(r[k]) : "–")).join(" | ")} | ${total(r)} |`),
+  ];
+}
+
+/** The verdict line for a pick that was not a decision, or "". */
+export function verdictText(p: Pick<PickLine, "verdict">): string {
+  return p.verdict === "defer" ? "**Deferred**: decide later" : p.verdict === "delegate" ? "**Delegated**: someone else decides (see the message)" : "";
+}
+
 /** "header from Toolbar (`c`), footer from Plain (`a`)", or "" when nothing was mixed in. */
 export function mixText(p: Pick<PickLine, "mix" | "labels">): string {
   return Object.entries(p.mix ?? {})
@@ -75,6 +96,8 @@ export function renderDecisions(lines: LogLine[]): string {
     out.push(`- **Picked:** ${choices.length ? choices.map((c) => named(c, p.labels)).join(", ") : "no option"}`);
     const mix = mixText(p);
     if (mix) out.push(`- **Mixed in:** ${mix}`);
+    const verdict = verdictText(p);
+    if (verdict) out.push(`- **Answer:** ${verdict}`);
     if (rec.length) {
       const verdict = p.followedRecommendation === true ? "followed" : p.followedRecommendation === false ? "**overridden**" : "no option picked";
       out.push(`- **Recommended:** ${rec.map((c) => named(c, p.labels)).join(", ")} (${verdict})`);
@@ -85,6 +108,8 @@ export function renderDecisions(lines: LogLine[]): string {
     if (build) out.push(`- **Build approved:** ${build.head ? `at \`${build.head.slice(0, 12)}\`` : "outside git"}${build.compare ? ` (${build.compare})` : ""}`);
     const message = (p.message ?? "").trim();
     if (message) out.push("", ...message.split("\n").map((l) => `> ${l}`.trimEnd()));
+    const table = scoreTable(p);
+    if (table.length) out.push("", ...table);
     out.push("");
   });
   return out.join("\n");

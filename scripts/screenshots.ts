@@ -9,7 +9,7 @@
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright-core";
 import { newSecret } from "../server/auth.js";
 import { AppServer } from "../server/http.js";
@@ -109,7 +109,7 @@ const QUESTION = {
 type Stage = {
   name: string;
   setup: (hub: Hub) => void | Promise<void>;
-  after?: (page: Page) => Promise<void>;
+  after?: (page: Page, files: SessionFiles) => Promise<void>;
   clip?: { x: number; y: number; width: number; height: number };
 };
 
@@ -200,6 +200,67 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "draw",
+    setup: (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "On screen: three header styles. Drag a box over anything that feels off.");
+      void hub.screens.show("headers.html", HEADERS);
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: "▭ Draw (D)" }).click();
+      const frame = page.frameLocator("iframe").first();
+      const tabs = (await frame.locator('[data-choice="c"] .wf-head').boundingBox())!;
+      await page.mouse.move(tabs.x - 8, tabs.y - 8);
+      await page.mouse.down();
+      await page.mouse.move(tabs.x + tabs.width * 0.45, tabs.y + tabs.height + 8, { steps: 6 });
+      await page.mouse.up();
+      await frame.locator(".vc-box-note textarea").fill("Tabs feel cramped next to the title");
+    },
+  },
+  {
+    name: "score",
+    setup: (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "Three header styles. Score each one if a single pick doesn't say enough.");
+      void hub.screens.show("headers-scored.html", HEADERS.replace('<div class="options">', '<div class="options" data-criteria="Effort, Clarity, Fit">'));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      const rate = async (choice: string, criterion: string, n: number) =>
+        frame.getByRole("radiogroup", { name: `${criterion} for ${choice}` }).getByRole("radio", { name: String(n) }).click();
+      for (const [c, e, cl, fit] of [["a", 5, 3, 2], ["b", 3, 5, 5], ["c", 2, 4, 3]] as const) {
+        await rate(c, "Effort", e);
+        await rate(c, "Clarity", cl);
+        await rate(c, "Fit", fit);
+      }
+      await page.getByLabel("Your answer").selectOption("delegate");
+      await page.getByLabel("Message for the whole screen").fill("Ask the design lead: B vs C depends on the tab roadmap");
+    },
+  },
+  {
+    name: "export",
+    setup: (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "Three header styles. Score each one if a single pick doesn't say enough.");
+      void hub.screens.show("headers.html", HEADERS.replace('<div class="options">', '<div class="options" data-criteria="Effort, Clarity, Fit">'));
+    },
+    after: async (page, files) => {
+      const frame = page.frameLocator("iframe").first();
+      const rate = async (choice: string, criterion: string, n: number) =>
+        frame.getByRole("radiogroup", { name: `${criterion} for ${choice}` }).getByRole("radio", { name: String(n) }).click();
+      for (const [c, e, cl, fit] of [["a", 5, 3, 2], ["b", 3, 5, 5], ["c", 2, 4, 3]] as const) {
+        await rate(c, "Effort", e);
+        await rate(c, "Clarity", cl);
+        await rate(c, "Fit", fit);
+      }
+      await frame.locator('[data-choice="b"] h3').click();
+      await page.getByLabel("Message for the whole screen").fill("B: the underline reads clearly and leaves room for more tabs");
+      await page.getByRole("button", { name: "Send to Claude" }).click();
+      await page.waitForTimeout(400);
+      await page.getByRole("button", { name: "⇩ Export" }).click();
+      await page.waitForFunction(() => document.querySelector('button[title*="export.html"]'));
+      await page.goto(pathToFileURL(join(files.dir, "export.html")).href);
+      await page.waitForTimeout(600);
+    },
+  },
+  {
     name: "rank",
     setup: (hub) => {
       intro(hub, "Help me order the dashboard widgets", "On screen: the four widgets as a ranked list next to a live mockup.");
@@ -236,11 +297,13 @@ async function main(): Promise<void> {
   const browser = await chromium.launch({ executablePath: process.env.CHROME ?? process.env.VC_CHROME ?? "/usr/bin/google-chrome-stable" });
   const scratch = mkdtempSync(join(tmpdir(), "vc-shots-"));
   try {
-    for (const stage of STAGES) {
+    // ONLY=mix,draw shoots just those stages.
+    for (const stage of STAGES.filter((s) => !process.env.ONLY || process.env.ONLY.split(",").includes(s.name))) {
       const files = new SessionFiles(scratch, stage.name);
       let server: AppServer | null = null;
       const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id) });
       server = new AppServer({ hub, key: newSecret(), screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content });
+      hub.configure({ frameCss: () => server!.frameCss() });
       await server.listen(0);
       await stage.setup(hub);
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
@@ -248,7 +311,7 @@ async function main(): Promise<void> {
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(800);
       if (stage.after) {
-        await stage.after(page);
+        await stage.after(page, files);
         await page.waitForTimeout(400);
       }
       const path = join(out, `${stage.name}.png`);

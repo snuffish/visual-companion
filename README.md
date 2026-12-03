@@ -34,6 +34,8 @@ vc doctor                           # check this machine's setup
 
 The menu in the top bar switches the model, the effort level and the permission mode mid-session (`default`, `acceptEdits`, `plan` or `auto`; `bypassPermissions` is never offered). The choice carries over to a rewind, a fork, a new session and a resume.
 
+**⇩ Export** in the top bar downloads the session as one self-contained HTML file to share: every screen with your picks marked, and what you sent on each (see the [guide](docs/guide.md#exporting-a-session)).
+
 **Compare** (`compare_screen`) needs Chrome or Chromium on the machine: vc looks at `VC_CHROME`, then `CHROME`, then the usual install paths (macOS `/Applications/Google Chrome.app`, Linux `/usr/bin/google-chrome`, `/usr/bin/chromium`, …). Without one, only that tool fails, with a message naming `VC_CHROME`. It screenshots only `http(s)` URLs on `localhost`, `127.0.0.1` or `[::1]`, never vc's own ports, and asks once per origin before the first shot.
 
 The server binds `127.0.0.1` only and prints a URL with a session key. Screens and mockups are saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<app-session>/`. Set `VC_BROWSER=brave` to pick the browser, `VC_ARTIFACT_DIR` to move the artifacts and `VC_CLAUDE` to pick the `claude` binary.
@@ -45,7 +47,7 @@ npm run typecheck
 npm test            # mocks query(): no network, no token
 npm run build
 npm run test:e2e    # after a build: the real server and web app in headless Chrome (VC_CHROME, else the usual paths)
-npm run docs:screenshots   # regenerates docs/images from canned data; set CHROME to your browser binary
+npm run docs:screenshots   # regenerates docs/images from canned data; set CHROME to your browser binary, ONLY=mix,draw for some
 ```
 
 `server/` is the Node app (HTTP, WebSocket, SDK session), `web/` the React client and the screen runtime that runs inside each screen frame (served from its own port), `prompt.md` the system prompt appended for the agent.

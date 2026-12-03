@@ -92,7 +92,7 @@ body.vc-has-comments .vc-comments { display: block; }
 .vc-comment.vc-flip { border-left: none; border-right: 3px solid #ff9f0a; }
 .vc-comment:focus-within { z-index: 1003; }
 .vc-comment b { flex-shrink: 0; }
-.vc-comment textarea { flex: 1; min-width: 0; border: none; background: transparent; resize: vertical; font: inherit; color: inherit; padding: 0; min-height: 1.4em; }
+.vc-comment textarea { flex: 1; min-width: 0; border: none; background: transparent; resize: none; overflow: hidden; font: inherit; color: inherit; padding: 0; min-height: 1.4em; }
 .vc-flash { animation: vc-flash .9s ease-out; }
 @keyframes vc-flash { 0% { box-shadow: 0 0 0 6px #ff9f0a; } 100% { box-shadow: 0 0 0 0 transparent; } }
 /* A comment carried over from the earlier version of the screen */
@@ -106,3 +106,22 @@ body.vc-has-comments .vc-comments { display: block; }
 .vc-part-use[aria-pressed="true"] { background: #0a84ff; color: #fff; }
 [data-vc-mixed] { outline: 2px dashed #0a84ff; outline-offset: 3px; }
 @media (hover: none) { .vc-part-use { opacity: 1; } }
+
+/* Drawings: boxes dragged over the screen in draw mode (D), each with a note. */
+body.vc-drawing, body.vc-drawing * { cursor: crosshair !important; user-select: none; }
+body.vc-drawing .vc-box-note, body.vc-drawing .vc-box-note * { cursor: auto !important; user-select: text; }
+.vc-box { position: absolute; z-index: 1000; box-sizing: border-box; border: 2px solid #bf5af2; background: rgba(191, 90, 242, .08); border-radius: 3px; pointer-events: none; }
+.vc-box-ghost { border-style: dashed; }
+.vc-box-note { position: absolute; z-index: 1001; width: 240px; box-sizing: border-box; display: flex; gap: 6px; align-items: flex-start; border-left: 3px solid #bf5af2; padding: 3px 6px; background: #f8f0fd; box-shadow: 0 2px 6px rgba(0,0,0,.18); font: 11px/1.4 system-ui, sans-serif; color: #1d1d1f; }
+.vc-box-note b { color: #8e3fb8; }
+.vc-box-note textarea { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: inherit; resize: none; overflow: hidden; padding: 0; min-height: 1.4em; }
+.vc-box-note button { border: 0; background: none; color: #6e6e73; cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; }
+
+/* Scoring matrix: rating rows the runtime adds to each option of a [data-criteria] container. */
+.vc-scores { margin-top: 10px; display: grid; gap: 4px; font: 12px/1.3 system-ui, sans-serif; }
+.vc-score-row { display: flex; align-items: center; gap: 3px; }
+.vc-score-name { width: 90px; flex: none; color: #6e6e73; }
+.vc-score { width: 24px; height: 22px; padding: 0; border: 1px solid #c7c7cc; border-radius: 4px; background: #fff; color: #1d1d1f; font: inherit; cursor: pointer; }
+.vc-score.vc-on { background: #ff9f0a; border-color: #ff9f0a; color: #fff; }
+.vc-score:focus-visible { outline: 2px solid #0a84ff; outline-offset: 1px; }
+.vc-score-total { font-weight: 600; color: #1d1d1f; min-height: 1em; }

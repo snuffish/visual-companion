@@ -1,7 +1,11 @@
+import { pathToFileURL } from "node:url";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { PNG } from "pngjs";
 import type { Contract } from "../../server/contract.js";
+import { cropDrawings } from "../../server/drawings.js";
+import { screenToolContent } from "../../server/show-screen.js";
 import type { ScreenOutcome } from "../../server/show-screen.js";
 import { tempDir } from "../server/helpers.js";
 import { canRun, closeBrowser, frame, openApp, type App } from "./harness.js";
@@ -91,6 +95,75 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await page.getByRole("button", { name: "Back to the current screen" }).click();
     await page.getByRole("button", { name: "Send to Claude" }).click();
     expect(await sent(v2)).toMatchObject({ choices: ["a"] });
+  });
+
+  it("a box drawn over an area reaches Claude with its note, the elements and a cropped image", async () => {
+    app = await openApp();
+    const { hub, page, files, server } = app;
+    const html = `<div style="padding:40px"><div id="target" style="width:200px;height:120px;background:rgb(255,0,0)"></div><p id="other" style="margin-top:300px">far below</p></div>`;
+    const outcome = hub.screens.show("draw.html", html);
+    await page.getByRole("button", { name: "▭ Draw (D)" }).click();
+    const box = (await frame(page).locator("#target").boundingBox())!;
+    await page.mouse.move(box.x - 10, box.y - 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 10, box.y + box.height + 10, { steps: 5 });
+    await page.mouse.up();
+    await frame(page).locator(".vc-box-note textarea").fill("make this calmer");
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("1 drawing");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    const o = await outcome;
+    const crop = (file: string, shapes: Parameters<typeof cropDrawings>[2]) =>
+      cropDrawings({ shoot: app!.shoot, screenUrl: (f) => (hub.screens.idOf(f) ? server.screenUrl(hub.screens.idOf(f)!) : null), dir: files.dir }, file, shapes);
+    const content = await screenToolContent(o, crop);
+    const body = JSON.parse((content[0] as { text: string }).text);
+    expect(body.result.drawings).toEqual([expect.objectContaining({ note: "make this calmer", elements: ["#target"], w: 220, h: 140, image: expect.stringMatching(/drawings\/draw-1\.png$/) })]);
+    expect(content[1]).toMatchObject({ type: "image", mimeType: "image/png" });
+    // The crop shows the red block the box was drawn around.
+    const png = PNG.sync.read(readFileSync(body.result.drawings[0].image));
+    const mid = ((png.height >> 1) * png.width + (png.width >> 1)) * 4;
+    expect(Array.from(png.data.subarray(mid, mid + 3))).toEqual([255, 0, 0]);
+  });
+
+  it("scoring options and deferring the decision reach Claude", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const html = `<div class="options" data-criteria="Effort, Fit"><div class="option" data-choice="a"><h3>Plain</h3></div><div class="option" data-choice="b"><h3>Split</h3></div></div>`;
+    const outcome = hub.screens.show("score.html", html);
+    const f = frame(page);
+    await f.getByRole("radiogroup", { name: "Effort for a" }).getByRole("radio", { name: "4" }).click();
+    await f.getByRole("radiogroup", { name: "Fit for b" }).getByRole("radio", { name: "5" }).click();
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("2 options scored");
+    await page.getByLabel("Your answer").selectOption("defer");
+    await page.getByLabel("Message for the whole screen").fill("after the user study");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(outcome)).toMatchObject({ choices: [], scores: { a: { Effort: 4 }, b: { Fit: 5 } }, verdict: "defer", message: "after the user study" });
+  });
+
+  it("Export downloads the session as one HTML file that opens offline with the picks marked", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const outcome = hub.screens.show("export.html", `<div class="options"><div class="option" data-choice="a"><h3>Plain</h3></div><div class="option" data-choice="b"><h3>Split</h3></div></div>`);
+    await frame(page).getByText("Split").click();
+    await page.getByLabel("Message for the whole screen").fill("split reads better");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    await sent(outcome);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "⇩ Export" }).click();
+    const got = await download;
+    expect(got.suggestedFilename()).toMatch(/-vc-\d{4}-\d{2}-\d{2}\.html$/);
+    const file = join(tempDir("vc-e2e-export-"), got.suggestedFilename());
+    await got.saveAs(file);
+    const html = readFileSync(file, "utf8");
+    expect(html).toContain("split reads better");
+    expect(html).not.toMatch(/<script/i);
+    // Opened on its own, the static copy shows B picked and nothing runs or loads.
+    const view = await page.context().browser()!.newPage();
+    await view.goto(pathToFileURL(file).href);
+    const shot = view.frameLocator("iframe").first();
+    await expect.poll(() => shot.locator('[data-choice="b"]').getAttribute("class")).toContain("selected");
+    expect(await shot.locator('[data-choice="a"]').getAttribute("class")).not.toContain("selected");
+    await expect.poll(() => page.getByRole("button", { name: "⇩ Export" }).getAttribute("title")).toContain("export.html");
+    await view.close();
   });
 
   it("an approval card answered in the page reaches the tool call", async () => {

@@ -1,3 +1,5 @@
+import { chmodSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { EventType, type StreamChunk } from "@tanstack/ai";
 import { STOPPED_CODE } from "./agui.js";
@@ -16,7 +18,9 @@ import { promptText } from "./history.js";
 import { ScreenBroker, type ScreenOutcome } from "./show-screen.js";
 import { restoredAnswerText, type FoundScreens } from "./screen-log.js";
 import { headSha } from "./git.js";
-import { ContractStore } from "./contract.js";
+import { ContractStore, GENERATED_SCREEN } from "./contract.js";
+import { readResultsLog } from "./decisions.js";
+import { renderExport } from "./export.js";
 import { saveDecision } from "./decision-record.js";
 import type { SessionFiles } from "./session-files.js";
 
@@ -63,6 +67,8 @@ export const TOKEN_REJECTED_NOTICE =
 export type HubOptions = {
   /** Pixel diff of two shown screens for the compare view; absent when no browser is wired. */
   diffScreens?: (before: string, after: string, width?: number) => Promise<ScreenDiffResult>;
+  /** The screen frame's CSS, for the session export; absent when the web app is not built. */
+  frameCss?: () => string;
   files: SessionFiles;
   context: SessionContext;
   screenUrl: (id: string) => string;
@@ -360,7 +366,7 @@ export class Hub {
   }
 
   /** History and switching are wired after construction: they need the agent launcher in main. */
-  configure(extra: Pick<HubOptions, "history" | "onSwitch" | "diffScreens">): void {
+  configure(extra: Pick<HubOptions, "history" | "onSwitch" | "diffScreens" | "frameCss">): void {
     Object.assign(this.opts, extra);
   }
 
@@ -426,6 +432,40 @@ export class Hub {
       reply({ error: (e as Error).message });
     } finally {
       this.diffing = false;
+    }
+  }
+
+  /**
+   * The whole session as one HTML file: every screen shown (static, picks marked), what the user sent,
+   * the contracts. Written to `export.html` in the session folder and sent to the tab to download.
+   */
+  exportSession(): Extract<ServerMsg, { type: "session-export" }> {
+    try {
+      const { files, context } = this.opts;
+      const screens: { file: string; html: string }[] = [];
+      for (const card of this.screens.history()) {
+        const html = this.screens.html(card.id);
+        if (html !== null && !GENERATED_SCREEN.test(card.file)) screens.push({ file: card.file, html });
+      }
+      const date = new Date(this.clock.now());
+      const html = renderExport({
+        cwd: context.cwd,
+        session: this.agent?.sessionId ?? context.sessionId,
+        date,
+        screens,
+        lines: [...files.inherited, ...readResultsLog(files.dir)],
+        contracts: this.contracts.all(),
+        frameCss: this.opts.frameCss?.() ?? "",
+        contentDir: files.content,
+        sessionDir: files.dir,
+      });
+      const path = join(files.dir, "export.html");
+      writeFileSync(path, html, { mode: 0o600 });
+      chmodSync(path, 0o600);
+      const project = basename(context.cwd).replace(/[^\w.-]+/g, "-") || "session";
+      return { type: "session-export", name: `${project}-vc-${date.toISOString().slice(0, 10)}.html`, html, path };
+    } catch (e) {
+      return { type: "session-export", error: (e as Error).message };
     }
   }
 
@@ -618,6 +658,9 @@ export class Hub {
         return;
       case "save-decision":
         void this.saveDecision(client, msg.screen);
+        return;
+      case "export-session":
+        client.send(this.exportSession());
         return;
       case "bash": {
         const checked = checkMessage(msg.command, false);

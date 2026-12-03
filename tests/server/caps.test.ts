@@ -49,3 +49,19 @@ describe("server/caps.ts mix and comment anchors", () => {
     expect(checkScreenResult({ comments: [{ selector: "#h", note: "", choice: 1 }] }).ok).toBe(false);
   });
 });
+
+describe("server/caps.ts scores and verdict", () => {
+  it("keeps whole-number scores 1 to 10 and titles for scored options", () => {
+    const r = checkScreenResult({ choices: [], scores: { a: { Effort: 3 } }, labels: { a: "Plain" }, verdict: "defer" });
+    expect(r.ok && r.value).toMatchObject({ scores: { a: { Effort: 3 } }, labels: { a: "Plain" }, verdict: "defer" });
+  });
+  it("drops verdict decide and rejects bad scores and verdicts", () => {
+    const r = checkScreenResult({ verdict: "decide" });
+    expect(r.ok && "verdict" in r.value).toBe(false);
+    expect(checkScreenResult({ verdict: "later" }).ok).toBe(false);
+    expect(checkScreenResult({ scores: { a: { Effort: 11 } } }).ok).toBe(false);
+    expect(checkScreenResult({ scores: { a: { Effort: 2.5 } } }).ok).toBe(false);
+    expect(checkScreenResult({ scores: { a: 3 } }).ok).toBe(false);
+  });
+});
+

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { CroppedDrawings, DrawingShape } from "./drawings.js";
 import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -123,8 +124,8 @@ export class ScreenBroker {
       card.replaces = earlier;
       const sent = this.results.get(earlier);
       if (sent) {
-        const { choices, fields, ranks, sliders, comments, mix } = sent;
-        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments, ...(mix ? { mix } : {}) } };
+        const { choices, fields, ranks, sliders, comments, mix, scores } = sent;
+        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments, ...(mix ? { mix } : {}), ...(scores ? { scores } : {}) } };
       }
     }
     this.shown.push(card);
@@ -203,6 +204,10 @@ const DESCRIPTION = [
   "A new version of a screen (replaces, or a -vN file name) starts from what the user sent on the earlier one:",
   "picks, fields and comments whose selector still matches come back, and kept comments return with carried: true.",
   "Keep ids and choice values stable between versions so they carry over.",
+  "Add data-criteria=\"Effort, Clarity, Fit\" (and data-scale, default 5) to an .options container to let the user score each option;",
+  "scores maps choice → criterion → score. verdict is defer (decide later) or delegate (someone else decides; the message says who) when the user did not decide.",
+  "drawings are boxes the user dragged over an area ({x, y, w, h, width, note, elements, image}): each comes with a cropped image",
+  "of that area after the JSON (the screen as you wrote it, without the user's picks), and elements names what the box covers.",
 ].join(" ");
 
 const CONTRACT_DESCRIPTION = [
@@ -227,10 +232,22 @@ export type ToolDeps = {
   files?: SessionFiles;
   /** compare_screen's handler; the tool is left out without it. */
   compare?: (input: unknown) => Promise<unknown>;
+  /** Crops the boxes a user drew out of a screenshot of the screen; without it they come back as text only. */
+  drawings?: (file: string, shapes: DrawingShape[]) => Promise<CroppedDrawings>;
 };
 
+/** show_screen's tool result: the outcome as JSON, then one image per drawn box that could be cropped. */
+export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolDeps["drawings"]) {
+  const text = (v: unknown) => ({ type: "text" as const, text: JSON.stringify(v) });
+  const shapes = outcome.status === "sent" ? outcome.result.drawings : undefined;
+  if (outcome.status !== "sent" || !shapes?.length || !drawings) return [text(outcome)];
+  const c = await drawings(outcome.file, shapes).catch((e: Error) => ({ drawings: shapes, images: [] as string[], error: e.message }));
+  const body = { ...outcome, result: { ...outcome.result, drawings: c.drawings }, ...(c.error ? { drawingImages: `not made: ${c.error}` } : {}) };
+  return [text(body), ...c.images.map((data) => ({ type: "image" as const, data, mimeType: "image/png" }))];
+}
+
 export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
-  const { contracts, files, compare } = deps;
+  const { contracts, files, compare, drawings } = deps;
   return createSdkMcpServer({
     name: "vc",
     version: "0.1.0",
@@ -250,7 +267,7 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
           try {
             if (GENERATED_SCREEN.test(file)) throw new Error(`file names starting with contract- or compare- are vc's own; use another name than "${file}"`);
             const outcome = await broker.show(file, html, replaces);
-            return { content: [{ type: "text", text: JSON.stringify(outcome) }] };
+            return { content: await screenToolContent(outcome, drawings) };
           } catch (e) {
             return { content: [{ type: "text", text: (e as Error).message }], isError: true };
           }

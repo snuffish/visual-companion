@@ -15,6 +15,13 @@ export type ScreenState = {
   /** `carried`: came over from the earlier version of the screen, and the user kept it. */
   /** `choice`/`part`: the option and the `data-part` the commented element sits in, if any. */
   comments: { selector: string; note: string; carried?: boolean; choice?: string; part?: string }[];
+  /**
+   * Boxes drawn on the screen: page coordinates in CSS px at viewport `width`, the note, and the
+   * selectors of the elements the box covers. The server crops each box from a screenshot for Claude.
+   */
+  drawings?: Drawing[];
+  /** Scoring matrix: choice value → criterion → score (1 to the scale), for options the user rated. */
+  scores?: Record<string, Record<string, number>>;
   /** Mix and match: `data-part` name → the choice value whose version of that part the user wants. */
   mix?: Record<string, string>;
   /** Picked and recommended choice values → the option's title. */
@@ -23,24 +30,28 @@ export type ScreenState = {
   recommended?: string[];
 };
 
+export type Drawing = { x: number; y: number; w: number; h: number; width: number; note: string; elements: string[] };
+
 export type FrameMsg =
   | { vc: "screen"; type: "state"; state: ScreenState; summary: string }
   | { vc: "screen"; type: "collected"; state: ScreenState; summary: string }
   | { vc: "screen"; type: "event"; event: { type: string; [k: string]: unknown } }
   | { vc: "screen"; type: "comment-mode"; on: boolean }
+  | { vc: "screen"; type: "draw-mode"; on: boolean }
   /** Text selected in the frame, with its box in frame coordinates; empty text when the selection ends. */
   | { vc: "screen"; type: "selection"; text: string; rect: SelectionRect | null };
 
 export type ParentMsg =
   | { vc: "parent"; type: "collect" }
   | { vc: "parent"; type: "comment-mode"; on: boolean }
+  | { vc: "parent"; type: "draw-mode"; on: boolean }
   /**
    * Picks to put back: saved before a reload, or (`carried`) sent on the earlier version `from`,
    * whose comments come back marked as carried over.
    */
   | { vc: "parent"; type: "restore"; state: ScreenState; from?: string; carried?: boolean };
 
-const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "selection"]);
+const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "selection"]);
 
 /** Accept only messages whose source is the current screen frame's window and whose type is a screen type. */
 export function screenMessage(e: MessageEvent, frame: Window | null | undefined): FrameMsg | null {

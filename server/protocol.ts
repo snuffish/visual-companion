@@ -10,11 +10,22 @@ export type ScreenResult = {
   message: string;
   /** Mix and match: `data-part` name → the choice whose version of that part the user took. */
   mix?: Record<string, string>;
+  /** Scoring matrix: choice value → criterion → score, for the options the user rated. */
+  scores?: Record<string, Record<string, number>>;
+  /** The user did not decide: "defer" (decide later) or "delegate" (someone else decides; the message says who). */
+  verdict?: Verdict;
+  /**
+   * Boxes the user drew: page coordinates in CSS px at viewport `width`, their note, and the elements
+   * each covers. `image` is the cropped screenshot's path, set by the server once it has made one.
+   */
+  drawings?: { x: number; y: number; w: number; h: number; width: number; note: string; elements: string[]; image?: string }[];
   /** Picked and recommended choice values → the option's title, as the screen showed it. */
   labels?: Record<string, string>;
   /** Choice values the screen marked `.recommended`. */
   recommended?: string[];
 };
+
+export type Verdict = "decide" | "defer" | "delegate";
 
 export type QuestionOption = { label: string; description: string; preview?: string };
 export type Question = { question: string; header: string; multiSelect: boolean; options: QuestionOption[] };
@@ -45,7 +56,7 @@ export type ScreenCard = {
 };
 
 /** The parts of a sent result that carry over to a new version of the screen. */
-export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | "mix">;
+export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | "mix" | "scores">;
 
 export type AuthState = "starting" | "subscription" | "failed";
 
@@ -166,7 +177,8 @@ export type ServerMsg =
   | { type: "contract"; contract: ContractStatus | null }
   | { type: "session-settings"; settings: SessionSettings }
   /** Pixel diff of two screens, to the tab that asked; `error` when it could not be made. */
-  | { type: "screen-diff"; before: string; after: string; diff?: ScreenDiffResult; error?: string };
+  | { type: "screen-diff"; before: string; after: string; diff?: ScreenDiffResult; error?: string }
+  | { type: "session-export"; name?: string; html?: string; path?: string; error?: string };
 
 export type ScreenStatus = "sent" | "superseded" | "cancelled";
 
@@ -212,7 +224,8 @@ export type ClientMsg =
   /** Screenshot two shown screens at `width` px and diff them (compare view). */
   | { type: "diff-screens"; before: string; after: string; width?: number }
   /** Write a decision record for an approved contract into the repository (asks once per repository). */
-  | { type: "save-decision"; screen: string };
+  | { type: "save-decision"; screen: string }
+  | { type: "export-session" };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";

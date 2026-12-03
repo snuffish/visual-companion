@@ -1,10 +1,12 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { CAPS, type ScreenCard } from "../../server/protocol";
+import { CAPS, type ScreenCard, type Verdict } from "../../server/protocol";
 import { QUOTE_MAX, screenMessage, screenOrigin, type ParentMsg, type ScreenState } from "./frame-protocol";
 import type { QuoteSelection } from "./quote";
 import { loadScreenDraft, saveScreenDraft } from "./screen-draft";
 
 export type ScreenPaneHandle = {
+  /** Decide, defer or delegate: what the user chose next to Send. */
+  verdict: () => Verdict;
   /** Current picks from the frame (asks it, falls back to the last state it reported). */
   collect: () => Promise<ScreenState>;
   /** The footer's optional message for the whole screen, trimmed. */
@@ -62,6 +64,9 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const waiters = useRef<((s: ScreenState) => void)[]>([]);
   const [summary, setSummary] = useState("Nothing picked yet");
   const [commentMode, setCommentMode] = useState(false);
+  const [drawMode, setDrawMode] = useState(false);
+  /** Decide now (the default), defer the decision, or ask someone else to make it. */
+  const [verdict, setVerdict] = useState<Verdict>("decide");
   const [note, setNote] = useState("");
   /** No state from this frame yet: its first report is where saved picks go back in. */
   const fresh = useRef(true);
@@ -80,6 +85,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     last.current = EMPTY;
     setSummary("Nothing picked yet");
     setCommentMode(false);
+    setDrawMode(false);
+    setVerdict("decide");
     setNote("");
   }, [screen.id]);
 
@@ -118,6 +125,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         }
         if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
       } else if (m.type === "comment-mode") setCommentMode(m.on);
+      else if (m.type === "draw-mode") setDrawMode(m.on);
       else if (m.type === "event") {
         if (!preview) onEvent(m.event);
       }
@@ -148,12 +156,20 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         post({ vc: "parent", type: "collect" });
       }),
     note: () => note.trim(),
+    verdict: () => verdict,
   }));
 
   const toggleComments = () => {
     const on = !commentMode;
     setCommentMode(on);
+    if (on) setDrawMode(false);
     post({ vc: "parent", type: "comment-mode", on });
+  };
+  const toggleDraw = () => {
+    const on = !drawMode;
+    setDrawMode(on);
+    if (on) setCommentMode(false);
+    post({ vc: "parent", type: "draw-mode", on });
   };
 
   return (
@@ -164,6 +180,15 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           {!sent && !preview && (
             <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
               {commentMode ? "✎ Comment mode on (C)" : "✎ Comment (C)"}
+            </button>
+          )}
+          {!sent && !preview && (
+            <button
+              className={drawMode ? "mode-on" : "mode-off"}
+              title="Drag a box over any area and say what is wrong with it; Claude gets the note and a cropped image of the area"
+              onClick={toggleDraw}
+            >
+              {drawMode ? "▭ Drawing (D, Esc to stop)" : "▭ Draw (D)"}
             </button>
           )}
           {carriedFrom && !preview && !sent && (
@@ -208,7 +233,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             <input
               className="screen-note"
               aria-label="Message for the whole screen"
-              placeholder="Optional message about the whole screen…"
+              placeholder={verdict === "delegate" ? "Who should decide, and what they need to know…" : verdict === "defer" ? "Why wait, and until when…" : "Optional message about the whole screen…"}
               value={note}
               maxLength={CAPS.message}
               disabled={disabled}
@@ -220,6 +245,18 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
                 }
               }}
             />
+            <select
+              className="verdict"
+              aria-label="Your answer"
+              title="Decide now, or tell Claude to leave this open"
+              value={verdict}
+              disabled={disabled}
+              onChange={(e) => setVerdict(e.target.value as Verdict)}
+            >
+              <option value="decide">Decide</option>
+              <option value="defer">Defer</option>
+              <option value="delegate">Ask someone else</option>
+            </select>
             <button className="send" onClick={onSend} disabled={disabled}>
               Send to Claude
             </button>

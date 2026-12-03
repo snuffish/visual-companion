@@ -144,6 +144,11 @@ export class AppServer {
     return Boolean(value) && safeEqual(value!, this.opts.key);
   }
 
+  /** The screen frame's CSS (web/dist/runtime/frame.css). */
+  frameCss(): string {
+    return this.loadRuntime().css;
+  }
+
   private loadRuntime(): { css: string; js: string } {
     if (!this.runtime) {
       const dir = join(this.opts.webDist, "runtime");
