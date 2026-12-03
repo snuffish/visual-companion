@@ -1,0 +1,368 @@
+// Runs inside the sandboxed screen frame (sandbox="allow-scripts", opaque origin, CSP: no network).
+// It reports screen state to the parent with postMessage and nothing else.
+import "./frame.css";
+import type { FrameMsg, ParentMsg, ScreenState } from "../frame-protocol";
+
+type Post = (m: FrameMsg) => void;
+
+/** fx/fy: where the pin sits inside its element, as a fraction of its box, so the pin follows the element. */
+type Comment = { n: number; el: Element; fx: number; fy: number; note: string; pin: HTMLElement; outline: HTMLElement; row: HTMLElement };
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * Footer line next to Send, per the Build contract: "Picked: Toolbar · 1 comment" or "Rank set · 2 sliders · 2 comments".
+ * Fields are left out (contract rows "Footer summary"); `label` turns a choice value into the option's title.
+ */
+export function summarize(s: ScreenState, rankTouched: boolean, label: (choice: string) => string = (c) => c): string {
+  const parts: string[] = [];
+  if (s.choices.length) parts.push(`Picked: ${s.choices.map(label).join(", ")}`);
+  if (rankTouched) parts.push("Rank set");
+  const sliders = Object.keys(s.sliders).length;
+  if (sliders) parts.push(plural(sliders, "slider"));
+  if (s.comments.length) parts.push(plural(s.comments.length, "comment"));
+  return parts.length ? parts.join(" · ") : "Nothing picked yet";
+}
+
+/** An option's title: its heading, else its text without the letter badge, else the value. */
+export function choiceTitle(el: Element | null, value: string): string {
+  if (!el) return value;
+  const heading = el.querySelector("h1, h2, h3, h4, .card-body > :first-child");
+  const text = heading ? heading.cloneNode(true) as Element : el.cloneNode(true) as Element;
+  text.querySelectorAll(".letter, .recommended").forEach((n) => n.remove());
+  const t = (text.textContent ?? "").replace(/\s+/g, " ").trim();
+  return t ? (t.length > 40 ? t.slice(0, 39) + "…" : t) : value;
+}
+
+/** Stable CSS selector: #id when unique, else a :nth-of-type path from the nearest id'd ancestor or the screen root. */
+export function selectorFor(el: Element, root: Element): string {
+  const doc = el.ownerDocument;
+  const esc = (s: string) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(s) : s.replace(/[^\w-]/g, "\\$&"));
+  const parts: string[] = [];
+  let cur: Element | null = el;
+  while (cur && cur !== root && cur !== doc.documentElement) {
+    // A rank row is named by its value, not its position: rows move after the comment is pinned.
+    const item = cur.getAttribute("data-item");
+    const rank = cur.parentElement?.getAttribute("data-rank");
+    if (item !== null && rank != null) {
+      parts.unshift(`[data-rank="${esc(rank)}"] > [data-item="${esc(item)}"]`);
+      return parts.join(" > ");
+    }
+    // Handles, numbers and labels the runtime added are not the author's markup: name their owner instead.
+    if (Array.from(cur.classList).some((c) => c.startsWith("vc-"))) {
+      parts.length = 0;
+      cur = cur.parentElement;
+      continue;
+    }
+    if (cur.id && doc.querySelectorAll(`#${esc(cur.id)}`).length === 1) {
+      parts.unshift(`#${esc(cur.id)}`);
+      return parts.join(" > ");
+    }
+    const tag = cur.tagName.toLowerCase();
+    const parent: Element | null = cur.parentElement;
+    const same = parent ? Array.from(parent.children).filter((c) => c.tagName === cur!.tagName) : [];
+    parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(cur) + 1})` : tag);
+    cur = parent;
+  }
+  // A click on the screen's own background comments on the whole screen (Phase 5: was "#vc-screen > ").
+  const rootSel = root.id ? `#${esc(root.id)}` : ":scope";
+  return parts.length ? `${rootSel} > ${parts.join(" > ")}` : rootSel;
+}
+
+export type Runtime = {
+  state: () => ScreenState;
+  setCommentMode: (on: boolean) => void;
+  commentMode: () => boolean;
+  handle: (m: ParentMsg) => void;
+};
+
+export function install(doc: Document, post: Post): Runtime {
+  const win = doc.defaultView!;
+  const root = doc.getElementById("vc-screen") ?? doc.body;
+  let commenting = false;
+  let rankTouched = false;
+  const comments: Comment[] = [];
+  let counter = 0;
+  const title = (value: string) =>
+    choiceTitle(Array.from(root.querySelectorAll<HTMLElement>("[data-choice]")).find((el) => el.dataset.choice === value) ?? null, value);
+
+  const list = doc.createElement("div");
+  list.className = "vc-comments";
+  doc.body.appendChild(list);
+
+  const choices = () => Array.from(root.querySelectorAll(".selected[data-choice]")).map((el) => (el as HTMLElement).dataset.choice!);
+
+  const fields = (): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const el of Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input[name], select[name], textarea[name]"))) {
+      if (el instanceof win.HTMLInputElement) {
+        if (el.type === "range") continue;
+        if (el.type === "radio") {
+          if (el.checked) out[el.name] = el.value;
+          else if (!(el.name in out)) out[el.name] = "";
+          continue;
+        }
+        if (el.type === "checkbox") {
+          out[el.name] = String(el.checked);
+          continue;
+        }
+      }
+      out[el.name] = el.value;
+    }
+    return out;
+  };
+
+  const rankItems = (list: Element) => Array.from(list.children).filter((c) => !c.classList.contains("vc-pin"));
+  const rankLabel = (item: Element) => (item as HTMLElement).dataset.item ?? item.querySelector(".vc-rank-label")?.textContent?.trim() ?? item.textContent?.trim() ?? "";
+  const ranks = (): Record<string, string[]> => {
+    const out: Record<string, string[]> = {};
+    for (const l of Array.from(root.querySelectorAll<HTMLElement>("[data-rank]"))) out[l.dataset.rank!] = rankItems(l).map(rankLabel);
+    return out;
+  };
+
+  const sliders = (): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const el of Array.from(root.querySelectorAll<HTMLInputElement>('input[type="range"][name]'))) out[el.name] = Number(el.value);
+    return out;
+  };
+
+  const state = (): ScreenState => ({
+    choices: choices(),
+    fields: fields(),
+    ranks: ranks(),
+    sliders: sliders(),
+    comments: comments.map((c) => ({ selector: selectorFor(c.el, root), note: c.note })),
+  });
+
+  const report = () => {
+    relayout();
+    const s = state();
+    post({ vc: "screen", type: "state", state: s, summary: summarize(s, rankTouched, title) });
+  };
+
+  // ---- Choices (helper.js toggleSelect, by delegation: CSP blocks inline onclick)
+  const select = (el: HTMLElement) => {
+    const container = el.parentElement?.closest("[data-multiselect], .options, .cards");
+    const multi = container?.hasAttribute("data-multiselect") ?? false;
+    if (multi) el.classList.toggle("selected");
+    else {
+      const scope = container ?? root;
+      for (const o of Array.from(scope.querySelectorAll(".selected[data-choice]"))) if (o !== el) o.classList.remove("selected");
+      el.classList.add("selected");
+    }
+    post({ vc: "screen", type: "event", event: { type: "click", choice: el.dataset.choice!, text: (el.textContent ?? "").trim().slice(0, 200) } });
+    report();
+  };
+
+  // ---- Live CSS variables: screens have no scripts, so sliders and ranks drive the mockup through CSS.
+  const cssName = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
+  const setVar = (name: string, value: string) => doc.documentElement.style.setProperty(`--${cssName(name)}`, value);
+
+  // ---- Ranks: handles, numbers, drag and Alt+Arrow keys; --rank-<list>-<item> = position from 1
+  const renumber = (l: Element) =>
+    rankItems(l).forEach((item, i) => {
+      const n = item.querySelector(".vc-rank-n");
+      if (n) n.textContent = String(i + 1);
+      setVar(`rank-${(l as HTMLElement).dataset.rank ?? ""}-${rankLabel(item)}`, String(i + 1));
+    });
+  for (const l of Array.from(root.querySelectorAll<HTMLElement>("[data-rank]"))) {
+    for (const item of rankItems(l) as HTMLElement[]) {
+      if (!item.dataset.item) item.dataset.item = (item.textContent ?? "").trim();
+      const label = doc.createElement("span");
+      label.className = "vc-rank-label";
+      while (item.firstChild) label.appendChild(item.firstChild);
+      const handle = doc.createElement("span");
+      handle.className = "vc-handle";
+      handle.textContent = "⋮⋮";
+      const n = doc.createElement("span");
+      n.className = "vc-rank-n";
+      item.append(handle, n, label);
+      item.draggable = true;
+      item.tabIndex = 0;
+      item.setAttribute("aria-roledescription", "sortable item");
+    }
+    renumber(l);
+    let dragging: HTMLElement | null = null;
+    l.addEventListener("dragstart", (e) => {
+      dragging = (e.target as HTMLElement).closest("[data-rank] > *");
+      dragging?.classList.add("vc-dragging");
+    });
+    l.addEventListener("dragover", (e) => {
+      if (!dragging) return;
+      e.preventDefault();
+      const over = (e.target as HTMLElement).closest("[data-rank] > *");
+      if (!over || over === dragging || over.parentElement !== l) return;
+      const after = (e as DragEvent).clientY > over.getBoundingClientRect().top + over.getBoundingClientRect().height / 2;
+      l.insertBefore(dragging, after ? over.nextSibling : over);
+      renumber(l);
+    });
+    l.addEventListener("dragend", () => {
+      dragging?.classList.remove("vc-dragging");
+      dragging = null;
+      rankTouched = true;
+      report();
+    });
+    l.addEventListener("keydown", (e) => {
+      const item = (e.target as HTMLElement).closest("[data-rank] > *") as HTMLElement | null;
+      if (!item || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      const sib = e.key === "ArrowUp" ? item.previousElementSibling : item.nextElementSibling?.nextElementSibling ?? null;
+      if (e.key === "ArrowUp" && !sib) return;
+      l.insertBefore(item, sib);
+      item.focus();
+      renumber(l);
+      rankTouched = true;
+      report();
+    });
+  }
+
+  // ---- Sliders: live value next to the track
+  for (const el of Array.from(root.querySelectorAll<HTMLInputElement>('input[type="range"][name]'))) {
+    let out = root.querySelector<HTMLElement>(`[data-value-for="${el.name}"]`);
+    if (!out) {
+      out = doc.createElement("span");
+      out.className = "vc-slider-value";
+      el.insertAdjacentElement("afterend", out);
+    }
+    // --<name> carries the unit (370px), --<name>-n the bare number for calc().
+    const show = () => {
+      out!.textContent = `${el.value}${el.dataset.unit ? " " + el.dataset.unit : ""}`;
+      setVar(el.name, `${el.value}${el.dataset.unit ?? ""}`);
+      setVar(`${el.name}-n`, el.value);
+    };
+    show();
+    el.addEventListener("input", show);
+    el.addEventListener("change", report);
+  }
+
+  // ---- Comments (pick B): mode button in the pane header or key C; pins, outline, editable list
+  const place = (c: Comment) => {
+    const r = c.el.getBoundingClientRect();
+    c.outline.style.left = `${r.left + win.scrollX - 3}px`;
+    c.outline.style.top = `${r.top + win.scrollY - 3}px`;
+    c.outline.style.width = `${r.width + 6}px`;
+    c.outline.style.height = `${r.height + 6}px`;
+    c.pin.style.left = `${r.left + c.fx * r.width + win.scrollX}px`;
+    c.pin.style.top = `${r.top + c.fy * r.height + win.scrollY}px`;
+  };
+  // Sliders, rank moves, CSS transitions and window resizes all move elements: re-place every pin.
+  const relayout = () => comments.forEach(place);
+  const resized = typeof ResizeObserver !== "undefined" ? new ResizeObserver(relayout) : null;
+  const fraction = (v: number, start: number, size: number) => (size > 0 ? Math.min(1, Math.max(0, (v - start) / size)) : 0.5);
+
+  const renumberComments = () => {
+    comments.forEach((c, i) => {
+      c.n = i + 1;
+      c.pin.textContent = String(c.n);
+      c.row.querySelector("b")!.textContent = String(c.n);
+    });
+    // The list gets its own column beside the content (contract: comments listed beside the mockup),
+    // so it never covers what it comments on. The author's markup is left untouched: selectors stay valid.
+    doc.body.classList.toggle("vc-has-comments", comments.length > 0);
+    relayout();
+  };
+
+  const addComment = (el: Element, x: number, y: number, note = "") => {
+    const pin = doc.createElement("div");
+    pin.className = "vc-pin";
+    const outline = doc.createElement("div");
+    outline.className = "vc-outline";
+    const row = doc.createElement("div");
+    row.className = "vc-comment";
+    const num = doc.createElement("b");
+    const text = doc.createElement("textarea");
+    text.rows = 1;
+    text.placeholder = "What should change here?";
+    text.value = note;
+    const del = doc.createElement("button");
+    del.type = "button";
+    del.title = "Remove comment";
+    del.textContent = "×";
+    row.append(num, text, del);
+    list.appendChild(row);
+    doc.body.append(outline, pin);
+    const r = el.getBoundingClientRect();
+    const c: Comment = { n: ++counter, el, fx: fraction(x, r.left, r.width), fy: fraction(y, r.top, r.height), note, pin, outline, row };
+    comments.push(c);
+    renumberComments();
+    place(c);
+    resized?.observe(el);
+    text.addEventListener("input", () => {
+      c.note = text.value;
+      report();
+    });
+    del.addEventListener("click", () => {
+      comments.splice(comments.indexOf(c), 1);
+      if (!comments.some((o) => o.el === el)) resized?.unobserve(el);
+      row.remove();
+      pin.remove();
+      outline.remove();
+      renumberComments();
+      report();
+    });
+    text.focus();
+    post({ vc: "screen", type: "event", event: { type: "comment", selector: selectorFor(el, root) } });
+    report();
+    return c;
+  };
+
+  const setCommentMode = (on: boolean) => {
+    commenting = on;
+    doc.body.classList.toggle("vc-commenting", on);
+  };
+
+  doc.addEventListener(
+    "click",
+    (e) => {
+      const target = e.target as Element | null;
+      if (!target || list.contains(target)) return;
+      if (commenting) {
+        if (!root.contains(target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        addComment(target, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
+        return;
+      }
+      const choice = target.closest<HTMLElement>("[data-choice]");
+      if (choice && root.contains(choice)) select(choice);
+    },
+    true,
+  );
+
+  doc.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement | null;
+    const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "c" || e.key === "C") {
+      setCommentMode(!commenting);
+      post({ vc: "screen", type: "comment-mode", on: commenting });
+    }
+  });
+
+  root.addEventListener("input", report);
+  root.addEventListener("change", report);
+  win.addEventListener("resize", relayout);
+  doc.addEventListener("transitionend", relayout);
+
+  const handle = (m: ParentMsg) => {
+    if (m.type === "collect") {
+      const s = state();
+      post({ vc: "screen", type: "collected", state: s, summary: summarize(s, rankTouched, title) });
+    } else if (m.type === "comment-mode") setCommentMode(Boolean(m.on));
+  };
+
+  win.addEventListener("message", (e: MessageEvent) => {
+    if (e.source !== win.parent) return;
+    const d = e.data as ParentMsg | null;
+    if (d && typeof d === "object" && d.vc === "parent") handle(d);
+  });
+
+  report();
+  return { state, setCommentMode, commentMode: () => commenting, handle };
+}
+
+if (typeof window !== "undefined" && window.parent !== window) {
+  const start = () => install(document, (m) => window.parent.postMessage(m, "*"));
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+}

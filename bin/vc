@@ -1,0 +1,14 @@
+#!/usr/bin/env node
+// Visual Companion launcher. Node resolves the symlink in ~/.local/bin, so paths are the project's.
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const main = join(root, "server", "dist", "main.js");
+if (!existsSync(main)) {
+  process.stderr.write(`vc: the app is not built on this machine.\nBuild it once:\n  npm --prefix ${root} ci\n  npm --prefix ${root} run build\n`);
+  process.exit(1);
+}
+const { run } = await import(main);
+run();

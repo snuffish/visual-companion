@@ -1,0 +1,172 @@
+/**
+ * Regenerates the images in docs/images: runs the real server and web client on canned data
+ * (no Claude session, no token) and captures each state in headless Chrome.
+ *
+ *   npm run build && npm run docs:screenshots
+ *
+ * Set CHROME to the browser binary when it is not /usr/bin/google-chrome-stable.
+ */
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type Page } from "playwright-core";
+import { newSecret } from "../server/auth.js";
+import { AppServer } from "../server/http.js";
+import { Hub } from "../server/hub.js";
+import { SessionFiles } from "../server/session-files.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = join(root, "docs", "images");
+mkdirSync(out, { recursive: true });
+
+const HEADERS = `
+<div class="recommend"><b>My recommendation: B.</b> The split header keeps the save action in reach on long forms and matches the existing toolbar. It costs one extra row on small screens.</div>
+<div class="options">
+  <div class="option" data-choice="a"><div class="letter">A</div><div class="content"><h3>Plain title</h3><p>Title and breadcrumb only. Actions live at the bottom of the form.</p>
+    <div class="wf-head" style="background:#fff;color:#222;border:1px solid #ccc;padding:12px;border-radius:6px"><small style="color:#888">Settings / Account</small><div style="font-size:18px;font-weight:600">Account</div></div></div></div>
+  <div class="option" data-choice="b"><div class="letter">B</div><div class="content"><h3>Split header <span class="recommended">Recommended</span></h3><p>Title on the left, Save and Cancel on the right, sticky while scrolling.</p>
+    <div class="wf-head" style="background:#fff;color:#222;border:1px solid #ccc;padding:12px;border-radius:6px;display:flex;justify-content:space-between;align-items:center"><div style="font-size:18px;font-weight:600">Account</div><div><span style="border:1px solid #999;padding:4px 10px;border-radius:4px;margin-right:6px">Cancel</span><span style="background:#2b6cb0;color:#fff;padding:4px 10px;border-radius:4px">Save</span></div></div></div></div>
+  <div class="option" data-choice="c"><div class="letter">C</div><div class="content"><h3>Tabbed header</h3><p>Title above a tab row for Profile, Security and Billing.</p>
+    <div class="wf-head" style="background:#fff;color:#222;border:1px solid #ccc;padding:12px;border-radius:6px"><div style="font-size:18px;font-weight:600">Account</div><div style="margin-top:8px;display:flex;gap:16px;font-size:13px"><b style="border-bottom:2px solid #2b6cb0">Profile</b><span>Security</span><span>Billing</span></div></div></div></div>
+</div>
+<div class="section"><div class="label">Header height</div><input type="range" name="header_height" min="48" max="96" value="64" data-unit="px"></div>
+<div class="section"><div class="label">Anything else?</div><textarea name="notes" placeholder="Optional note for Claude"></textarea></div>`;
+
+const RANK = `
+<h2>Which widgets matter most on the dashboard?</h2>
+<p class="subtitle">Drag to reorder. The mockup on the right follows the order.</p>
+<div class="split">
+  <ol data-rank="widgets"><li>Open tickets</li><li>Approvals</li><li>Recent activity</li><li>Team load</li></ol>
+  <div class="mockup"><div class="mockup-header">Dashboard</div><div class="mockup-body" style="display:flex;flex-direction:column;gap:8px;background:#f5f7fa;color:#222">
+    <div class="wf-w" style="order:var(--rank-widgets-Open_tickets);background:#fff;border:1px solid #ccd;padding:10px;border-radius:6px">Open tickets</div>
+    <div class="wf-w" style="order:var(--rank-widgets-Approvals);background:#fff;border:1px solid #ccd;padding:10px;border-radius:6px">Approvals</div>
+    <div class="wf-w" style="order:var(--rank-widgets-Recent_activity);background:#fff;border:1px solid #ccd;padding:10px;border-radius:6px">Recent activity</div>
+    <div class="wf-w" style="order:var(--rank-widgets-Team_load);background:#fff;border:1px solid #ccd;padding:10px;border-radius:6px">Team load</div>
+  </div></div>
+</div>`;
+
+const preview = (side: "left" | "right") => {
+  const rail = `<div style="width:40px;background:#3b4252;color:#fff;padding:6px;box-sizing:border-box">&#9632;<br>&#9632;<br>&#9632;</div>`;
+  const main = `<div style="flex:1;padding:8px;background:#eceff4;color:#222">Main content</div>`;
+  return `<div style="display:flex;height:140px;border:1px solid #888;font-family:sans-serif;font-size:12px">${side === "left" ? rail + main : main + rail}</div>`;
+};
+
+const QUESTION = {
+  questions: [
+    {
+      question: "Which side should the navigation rail sit on?",
+      header: "Layout",
+      multiSelect: false,
+      options: [
+        { label: "Rail left", description: "Vertical navigation rail on the left side of the screen.", preview: preview("left") },
+        { label: "Rail right", description: "Vertical navigation rail on the right side of the screen.", preview: preview("right") },
+      ],
+    },
+  ],
+};
+
+type Stage = {
+  name: string;
+  setup: (hub: Hub) => void;
+  after?: (page: Page) => Promise<void>;
+  clip?: { x: number; y: number; width: number; height: number };
+};
+
+const intro = (hub: Hub, brief: string, reply: string, tools: string[] = []) => {
+  hub.setAuth("subscription");
+  hub.setContext({ sessionId: "00000000-0000-4000-8000-000000000000" });
+  hub.addChat({ kind: "user", text: brief });
+  for (const t of tools) hub.addChat({ kind: "tool", text: t });
+  hub.addChat({ kind: "assistant", text: reply });
+};
+
+const signal = () => new AbortController().signal;
+
+const STAGES: Stage[] = [
+  {
+    name: "screen",
+    setup: (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "On screen: three header styles for the account page, with my pick marked. Drag the slider to try heights.", [
+        "Read web/src/settings/AccountPage.tsx",
+        "Read web/src/components/Toolbar.tsx",
+      ]);
+      void hub.screens.show("headers.html", HEADERS);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="b"]').click();
+      await frame.locator('input[name="header_height"]').fill("72");
+    },
+  },
+  {
+    name: "rank",
+    setup: (hub) => {
+      intro(hub, "Help me order the dashboard widgets", "On screen: the four widgets as a ranked list next to a live mockup.");
+      void hub.screens.show("widgets.html", RANK);
+    },
+  },
+  {
+    name: "question",
+    setup: (hub) => {
+      intro(hub, "Where should the navigation go?", "Two layouts to pick from; each option has a preview.");
+      void hub.cards.canUseTool("AskUserQuestion", QUESTION, { signal: signal(), toolUseID: "q1" } as never);
+    },
+  },
+  {
+    name: "approval",
+    clip: { x: 0, y: 40, width: 380, height: 270 },
+    setup: (hub) => {
+      intro(hub, "Add a test for the header and run it", "Test added. Running it now.", ["Write tests/web/header.test.tsx"]);
+      hub.setBusy(true);
+      void hub.cards.canUseTool(
+        "Bash",
+        { command: "npm test -- tests/web/header.test.tsx", description: "Run the new header test" },
+        {
+          signal: signal(),
+          toolUseID: "b1",
+          suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "npm test:*" }], behavior: "allow", destination: "localSettings" }],
+        } as never,
+      );
+    },
+  },
+];
+
+async function main(): Promise<void> {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome-stable" });
+  const scratch = mkdtempSync(join(tmpdir(), "vc-shots-"));
+  try {
+    for (const stage of STAGES) {
+      const files = new SessionFiles(scratch, stage.name);
+      let server: AppServer | null = null;
+      const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id) });
+      server = new AppServer({ hub, key: newSecret(), screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content });
+      await server.listen(0);
+      stage.setup(hub);
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+      await page.goto(server.url);
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(800);
+      if (stage.after) {
+        await stage.after(page);
+        await page.waitForTimeout(400);
+      }
+      const path = join(out, `${stage.name}.png`);
+      await page.screenshot({ path, clip: stage.clip });
+      process.stdout.write(`wrote ${path}\n`);
+      await page.close();
+      hub.stop();
+      await server.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+main().then(
+  () => process.exit(0),
+  (e) => {
+    process.stderr.write(String(e?.stack ?? e) + "\n");
+    process.exit(1);
+  },
+);

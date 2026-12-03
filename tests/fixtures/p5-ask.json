@@ -1,0 +1,51 @@
+{
+  "tool": "AskUserQuestion",
+  "input": {
+    "questions": [
+      {
+        "question": "Which layout?",
+        "header": "Layout",
+        "options": [
+          {
+            "label": "Rail left",
+            "description": "Vertical navigation rail on the left side of the screen.",
+            "preview": "<div style=\"display:flex;height:120px;border:1px solid #888;font-family:sans-serif;font-size:12px\"><div style=\"width:40px;background:#3b4252;color:#fff;padding:6px;box-sizing:border-box\">&#9632;<br>&#9632;<br>&#9632;</div><div style=\"flex:1;padding:8px;background:#eceff4\">Main content</div></div>"
+          },
+          {
+            "label": "Rail right",
+            "description": "Vertical navigation rail on the right side of the screen.",
+            "preview": "<div style=\"display:flex;height:120px;border:1px solid #888;font-family:sans-serif;font-size:12px\"><div style=\"flex:1;padding:8px;background:#eceff4\">Main content</div><div style=\"width:40px;background:#3b4252;color:#fff;padding:6px;box-sizing:border-box\">&#9632;<br>&#9632;<br>&#9632;</div></div>"
+          }
+        ],
+        "multiSelect": false
+      }
+    ]
+  },
+  "result": {
+    "behavior": "allow",
+    "updatedInput": {
+      "questions": [
+        {
+          "question": "Which layout?",
+          "header": "Layout",
+          "options": [
+            {
+              "label": "Rail left",
+              "description": "Vertical navigation rail on the left side of the screen.",
+              "preview": "<div style=\"display:flex;height:120px;border:1px solid #888;font-family:sans-serif;font-size:12px\"><div style=\"width:40px;background:#3b4252;color:#fff;padding:6px;box-sizing:border-box\">&#9632;<br>&#9632;<br>&#9632;</div><div style=\"flex:1;padding:8px;background:#eceff4\">Main content</div></div>"
+            },
+            {
+              "label": "Rail right",
+              "description": "Vertical navigation rail on the right side of the screen.",
+              "preview": "<div style=\"display:flex;height:120px;border:1px solid #888;font-family:sans-serif;font-size:12px\"><div style=\"flex:1;padding:8px;background:#eceff4\">Main content</div><div style=\"width:40px;background:#3b4252;color:#fff;padding:6px;box-sizing:border-box\">&#9632;<br>&#9632;<br>&#9632;</div></div>"
+            }
+          ],
+          "multiSelect": false
+        }
+      ],
+      "answers": {
+        "Which layout?": "Rail left"
+      }
+    }
+  }
+}

@@ -1,0 +1,213 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from "vitest";
+import type { FrameMsg } from "../../web/src/frame-protocol";
+import { install, selectorFor, summarize } from "../../web/src/screen-runtime/runtime";
+
+const SCREEN = `
+<main id="vc-screen">
+  <div class="options">
+    <div class="option" data-choice="a"><h3>A</h3></div>
+    <div class="option" data-choice="b"><h3>B</h3></div>
+  </div>
+  <div class="cards" data-multiselect>
+    <div class="card" data-choice="x">X</div>
+    <div class="card" data-choice="y">Y</div>
+  </div>
+  <form>
+    <input name="title" value="Team overview">
+    <input type="checkbox" role="switch" name="empty" checked>
+    <label><input type="radio" name="size" value="s"> S</label>
+    <label><input type="radio" name="size" value="m" checked> M</label>
+    <select name="theme"><option>light</option><option selected>dark</option></select>
+  </form>
+  <ol data-rank="widgets"><li>Open tickets</li><li>Activity</li><li>Team load</li></ol>
+  <label>Spacing <input type="range" name="spacing" min="0" max="24" value="8" data-unit="px"></label>
+  <div class="mockup"><div id="hdr">Header</div><section><p>one</p><p>two</p></section></div>
+</main>`;
+
+let posted: FrameMsg[];
+const click = (el: Element) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
+const $ = (s: string) => document.querySelector(s)!;
+
+beforeEach(() => {
+  document.documentElement.removeAttribute("style");
+  document.body.className = "";
+  document.body.innerHTML = SCREEN;
+  posted = [];
+});
+
+describe("web/src/screen-runtime/runtime.ts result shape", () => {
+  it("choices: single select replaces, multiselect toggles", () => {
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="a"]'));
+    click($('[data-choice="b"]'));
+    click($('[data-choice="x"]'));
+    click($('[data-choice="y"]'));
+    click($('[data-choice="x"]'));
+    expect(rt.state().choices).toEqual(["b", "y"]);
+    expect(posted.filter((m) => m.type === "event").map((m) => (m as unknown as { event: { choice: string } }).event.choice)).toEqual(["a", "b", "x", "y", "x"]);
+  });
+
+  it("fields: text, switch, radio, select; sliders: number with live value", () => {
+    const rt = install(document, (m) => posted.push(m));
+    const s = rt.state();
+    expect(s.fields).toEqual({ title: "Team overview", empty: "true", size: "m", theme: "dark" });
+    expect(s.sliders).toEqual({ spacing: 8 });
+    expect($(".vc-slider-value").textContent).toBe("8 px");
+    const range = $('input[name="spacing"]') as HTMLInputElement;
+    range.value = "12";
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    expect($(".vc-slider-value").textContent).toBe("12 px");
+    expect(rt.state().sliders.spacing).toBe(12);
+  });
+
+  it("live CSS variables: sliders set --<name> and --<name>-n, ranks set --rank-<list>-<item> (Phase 5 feedback)", () => {
+    const rt = install(document, (m) => posted.push(m));
+    const v = (n: string) => document.documentElement.style.getPropertyValue(n);
+    expect(v("--spacing")).toBe("8px");
+    expect(v("--spacing-n")).toBe("8");
+    const range = $('input[name="spacing"]') as HTMLInputElement;
+    range.value = "16";
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(v("--spacing")).toBe("16px");
+    expect([v("--rank-widgets-Open_tickets"), v("--rank-widgets-Activity"), v("--rank-widgets-Team_load")]).toEqual(["1", "2", "3"]);
+    document.querySelectorAll("[data-rank] > li")[2]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true }));
+    expect(rt.state().ranks.widgets).toEqual(["Open tickets", "Team load", "Activity"]);
+    expect([v("--rank-widgets-Team_load"), v("--rank-widgets-Activity")]).toEqual(["2", "3"]);
+  });
+
+  it("ranks: handles and numbers added; Alt+Arrow reorders", () => {
+    const rt = install(document, (m) => posted.push(m));
+    expect($('[data-rank] > li').textContent).toBe("⋮⋮1Open tickets");
+    expect(rt.state().ranks).toEqual({ widgets: ["Open tickets", "Activity", "Team load"] });
+    const second = document.querySelectorAll("[data-rank] > li")[1]!;
+    second.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true }));
+    expect(rt.state().ranks.widgets).toEqual(["Activity", "Open tickets", "Team load"]);
+    const first = document.querySelectorAll("[data-rank] > li")[0]!;
+    first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true }));
+    expect(rt.state().ranks.widgets).toEqual(["Open tickets", "Activity", "Team load"]);
+    const last = posted.filter((m) => m.type === "state").at(-1) as { summary: string };
+    expect(last.summary).toContain("Rank set");
+  });
+
+  it("comments: mode on, click drops a numbered pin and an editable note with a stable selector", () => {
+    const rt = install(document, (m) => posted.push(m));
+    rt.handle({ vc: "parent", type: "comment-mode", on: true });
+    click($("#hdr"));
+    click($("section > p:nth-of-type(2)"));
+    const notes = document.querySelectorAll<HTMLTextAreaElement>(".vc-comment textarea");
+    notes[0]!.value = "one line, not two";
+    notes[0]!.dispatchEvent(new Event("input"));
+    notes[1]!.value = "too light";
+    notes[1]!.dispatchEvent(new Event("input"));
+    expect(rt.state().comments).toEqual([
+      { selector: "#hdr", note: "one line, not two" },
+      { selector: "#vc-screen > div:nth-of-type(3) > section > p:nth-of-type(2)", note: "too light" },
+    ]);
+    for (const c of rt.state().comments) expect(document.querySelectorAll(c.selector)).toHaveLength(1);
+    expect(document.querySelector(rt.state().comments[1]!.selector)!.textContent).toBe("two");
+    expect(Array.from(document.querySelectorAll(".vc-pin")).map((p) => p.textContent)).toEqual(["1", "2"]);
+    expect(document.querySelectorAll(".vc-outline")).toHaveLength(2);
+    expect(rt.state().choices).toEqual([]);
+  });
+
+  it("comment mode: clicking a choice comments instead of picking; C toggles and tells the parent", () => {
+    const rt = install(document, (m) => posted.push(m));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
+    expect(rt.commentMode()).toBe(true);
+    expect(posted).toContainEqual({ vc: "screen", type: "comment-mode", on: true });
+    click($('[data-choice="a"]'));
+    expect(rt.state().choices).toEqual([]);
+    expect(rt.state().comments).toHaveLength(1);
+    document.querySelector<HTMLButtonElement>(".vc-comment button")!.click();
+    expect(rt.state().comments).toHaveLength(0);
+  });
+
+  it("a comment on a rank row names the row by data-item, also after the row moves (Phase 5, rank-slider-v4)", () => {
+    document.body.innerHTML = `<main id="vc-screen"><ol data-rank="rail_priority"><li data-item="approvals">Approval cards</li><li data-item="questions">Question stub</li></ol></main>`;
+    const rt = install(document, (m) => posted.push(m));
+    rt.handle({ vc: "parent", type: "comment-mode", on: true });
+    click(document.querySelectorAll("[data-rank] > li")[1]!);
+    rt.handle({ vc: "parent", type: "comment-mode", on: false });
+    document.querySelectorAll("[data-rank] > li")[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true }));
+    expect(rt.state().ranks.rail_priority).toEqual(["questions", "approvals"]);
+    const sel = rt.state().comments[0]!.selector;
+    expect(sel).toBe('[data-rank="rail_priority"] > [data-item="questions"]');
+    expect(document.querySelector(sel)!.getAttribute("data-item")).toBe("questions");
+  });
+
+  it("a pin follows its element when a slider moves it (Phase 5: 'where is this comment?')", () => {
+    const rt = install(document, (m) => posted.push(m));
+    const target = $("#hdr") as HTMLElement;
+    let left = 100;
+    target.getBoundingClientRect = () => ({ left, top: 50, width: 200, height: 20, right: left + 200, bottom: 70, x: left, y: 50, toJSON: () => ({}) }) as DOMRect;
+    rt.handle({ vc: "parent", type: "comment-mode", on: true });
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 150, clientY: 60 }));
+    const pin = $(".vc-pin") as HTMLElement;
+    const outline = $(".vc-outline") as HTMLElement;
+    expect([pin.style.left, pin.style.top]).toEqual(["150px", "60px"]);
+    left = 180;
+    const range = $('input[name="spacing"]') as HTMLInputElement;
+    range.value = "20";
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(pin.style.left).toBe("230px");
+    expect(outline.style.left).toBe("177px");
+    left = 40;
+    window.dispatchEvent(new Event("resize"));
+    expect(pin.style.left).toBe("90px");
+  });
+
+  it("collect answers with the full state", () => {
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="a"]'));
+    rt.handle({ vc: "parent", type: "collect" });
+    const collected = posted.at(-1) as Extract<FrameMsg, { type: "collected" }>;
+    expect(collected.type).toBe("collected");
+    expect(Object.keys(collected.state).sort()).toEqual(["choices", "comments", "fields", "ranks", "sliders"]);
+    expect(collected.summary).toBe("Picked: A · 1 slider");
+  });
+
+  it("Compare fixes: footer names the option title, never fields; rank-row comments name the row; the list gets a column", () => {
+    document.body.innerHTML = SCREEN.replace('<h3>B</h3>', '<div class="letter">B</div><h3>One-line bar <span class="recommended">Recommended</span></h3>');
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="b"]'));
+    const last = () => posted.filter((m) => m.type === "state").at(-1) as { summary: string };
+    expect(last().summary).toBe("Picked: One-line bar · 1 slider");
+    expect(last().summary).not.toContain("field");
+
+    expect(document.body.classList.contains("vc-has-comments")).toBe(false);
+    rt.handle({ vc: "parent", type: "comment-mode", on: true });
+    click($("[data-rank] > li:nth-child(2) .vc-rank-n"));
+    click($("[data-rank] > li:nth-child(3) .vc-rank-label"));
+    const sels = rt.state().comments.map((c) => c.selector);
+    expect(sels[0]).toBe('[data-rank="widgets"] > [data-item="Activity"]');
+    expect(sels.map((s) => document.querySelector(s))).toEqual([$("[data-rank] > li:nth-child(2)"), $("[data-rank] > li:nth-child(3)")]);
+    expect(sels.join()).not.toContain("span");
+    expect(document.body.classList.contains("vc-has-comments")).toBe(true);
+    document.querySelectorAll<HTMLButtonElement>(".vc-comment button").forEach((b) => b.click());
+    expect(document.body.classList.contains("vc-has-comments")).toBe(false);
+  });
+});
+
+describe("web/src/screen-runtime/runtime.ts summarize", () => {
+  it("matches the contract's footer lines", () => {
+    const empty = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
+    expect(summarize({ ...empty, choices: ["Toolbar"], comments: [{ selector: "a", note: "b" }] }, false)).toBe("Picked: Toolbar · 1 comment");
+    expect(summarize({ ...empty, sliders: { a: 1, b: 2 }, comments: [{ selector: "a", note: "" }, { selector: "b", note: "" }] }, true)).toBe("Rank set · 2 sliders · 2 comments");
+    expect(summarize(empty, false)).toBe("Nothing picked yet");
+  });
+  it("selectorFor prefers a unique id", () => {
+    document.body.innerHTML = SCREEN;
+    expect(selectorFor($("#hdr"), $("#vc-screen"))).toBe("#hdr");
+  });
+  it("selectorFor on the screen background names the screen, never a dangling '>' (live Phase 5)", () => {
+    document.body.innerHTML = SCREEN;
+    expect(selectorFor($("#vc-screen"), $("#vc-screen"))).toBe("#vc-screen");
+    expect(selectorFor($("#vc-screen > form"), $("#vc-screen"))).toBe("#vc-screen > form");
+    for (const el of Array.from(document.querySelectorAll("#vc-screen, #vc-screen *"))) {
+      const sel = selectorFor(el, $("#vc-screen"));
+      expect(sel).not.toMatch(/>\s*$/);
+      expect(document.querySelector(sel)).toBe(el);
+    }
+  });
+});

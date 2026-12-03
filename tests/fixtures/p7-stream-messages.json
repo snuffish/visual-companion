@@ -1,0 +1,73 @@
+[
+  {
+    "t": 574,
+    "type": "system",
+    "subtype": "init"
+  },
+  {
+    "t": 1668,
+    "type": "rate_limit_event"
+  },
+  {
+    "t": 1843,
+    "type": "assistant"
+  },
+  {
+    "t": 4853,
+    "type": "user"
+  },
+  {
+    "t": 4853,
+    "type": "system",
+    "subtype": "thinking_tokens"
+  },
+  {
+    "t": 4853,
+    "type": "system",
+    "subtype": "thinking_tokens"
+  },
+  {
+    "t": 4853,
+    "type": "system",
+    "subtype": "thinking_tokens"
+  },
+  {
+    "t": 4853,
+    "type": "assistant"
+  },
+  {
+    "t": 4853,
+    "type": "assistant"
+  },
+  {
+    "t": 4853,
+    "type": "assistant"
+  },
+  {
+    "t": 5432,
+    "type": "user"
+  },
+  {
+    "t": 5433,
+    "type": "user"
+  },
+  {
+    "t": 5436,
+    "type": "result",
+    "subtype": "error_during_execution"
+  },
+  {
+    "t": 5466,
+    "type": "system",
+    "subtype": "init"
+  },
+  {
+    "t": 6245,
+    "type": "assistant"
+  },
+  {
+    "t": 6291,
+    "type": "result",
+    "subtype": "success"
+  }
+]

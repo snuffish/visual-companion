@@ -1,0 +1,59 @@
+# User guide
+
+Visual Companion runs a Claude Code session in your browser. The chat sits in a rail on the left. Everything Claude wants you to look at or decide on appears in the pane on the right, and your answer goes back to Claude as the tool's result.
+
+The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
+
+## Starting
+
+```bash
+vc                                   # new session in the current folder
+vc --brief "Show me 3 header styles" # start with a first message (text, or a path to a file)
+vc --fork "$CLAUDE_CODE_SESSION_ID"  # continue the CLI session you are in, as a fork
+vc --permission-mode acceptEdits     # default | acceptEdits | plan | auto
+vc --no-open --port 4321             # print the URL instead of opening a browser
+```
+
+`vc` prints a URL with a session key and opens it. A new session first asks whether to load the folder's project settings and hooks (**Trust**), or to run with your user settings only.
+
+## Screens
+
+Claude shows a screen with the `show_screen` tool: an HTML fragment with options, form fields, ranked lists and sliders. The tool blocks until you press **Send to Claude**.
+
+![A screen with three header options, a recommendation, a slider and a note field](images/screen.png)
+
+- **Options:** click one (or several, when the list allows it). Claude puts its recommendation at the top and tags that option.
+- **Sliders:** the value shows as you drag, and the mockup follows it live through CSS variables.
+- **Fields:** text inputs, selects, toggles and text areas come back by name.
+- **Comment (C):** turn on comment mode and click any element to attach a note to it.
+- The footer sums up what you picked. Your typed note counts as much as a chat message.
+
+Ranked lists get drag handles and numbers. A mockup can follow the order live:
+
+![A ranked list of dashboard widgets next to a mockup that follows the order](images/rank.png)
+
+Each screen is saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<app-session>/content/`, never overwritten. Every send is written to `result.json` next to it, and the click path to `events`.
+
+## Questions
+
+When Claude asks a question with `AskUserQuestion`, the options and their HTML previews appear side by side in the pane. Pick one, or type your own answer under **Other**.
+
+![A question with two layout previews side by side](images/question.png)
+
+## Approvals
+
+Tools your permission rules don't already allow show up as a card in the chat:
+
+![An approval card for a Bash command with Allow, Always and Deny buttons](images/approval.png)
+
+- **Allow:** run it once.
+- **Always:** run it and add the suggested rule for this session only.
+- **Deny…:** refuse, with an optional note that Claude reads.
+
+Every open tab sees the same cards; the first answer wins.
+
+## Leaving
+
+**⟲ Back to CLI** denies anything still waiting, stops the turn and shows the `claude --resume` command that continues the session in a terminal.
+
+If you close the last tab, open approvals are denied and the screen is cancelled after 30 seconds. The server stops on its own after 4 hours idle.

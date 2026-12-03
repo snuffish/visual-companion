@@ -1,0 +1,42 @@
+# Visual Companion
+
+A browser app on the Claude Agent SDK. Chat on the left; screens, questions with HTML previews, region comments, forms, ranking and sliders on the right; tool approvals as cards. Picks go back to Claude as tool results.
+
+![Visual Companion showing three header options with a recommendation and a slider](docs/images/screen.png)
+
+- [User guide](docs/guide.md): screens, questions, approvals and handing back to the CLI.
+- [Architecture](docs/architecture.md): how the server, the web app and the screen frames fit together, and the security model.
+
+## Install (once per machine)
+
+```bash
+./install.sh
+```
+
+It runs `npm ci` and `npm run build`, then links `~/.local/bin/vc`. Builds are not committed: `node_modules`, `web/dist` and `server/dist` are git-ignored, so each machine builds its own.
+
+Auth uses your Claude subscription. Run `claude setup-token` and save the token in `~/.claude/settings.api-key.json` as `{"env": {"CLAUDE_CODE_OAUTH_TOKEN": "…"}}`, mode 0600. `vc` reads it from there, because Claude Code never passes that variable to the commands it runs. `vc` refuses to start if Claude Code would bill an API key instead.
+
+## Use
+
+```bash
+vc                                  # new session in the current folder (asks before loading its project settings)
+vc --fork "$CLAUDE_CODE_SESSION_ID" # continue the CLI session you are in, as a fork
+vc --brief "Show me 3 header styles"
+vc --no-open --port 4321
+```
+
+`vc --fork` continues a CLI session in the browser. Stop using the original terminal session after that. **⟲ Back to CLI** denies anything still waiting, stops the turn and shows the `claude --resume` command to continue in a terminal.
+
+The server binds `127.0.0.1` only and prints a URL with a session key. Screens and mockups are saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<app-session>/`. Set `VC_BROWSER=brave` to pick the browser, `VC_ARTIFACT_DIR` to move the artifacts and `VC_CLAUDE` to pick the `claude` binary.
+
+## Develop
+
+```bash
+npm run typecheck
+npm test            # mocks query(): no network, no token
+npm run build
+npm run docs:screenshots   # regenerates docs/images from canned data; set CHROME to your browser binary
+```
+
+`server/` is the Node app (HTTP, WebSocket, SDK session), `web/` the React client and the screen runtime that runs inside each sandboxed screen frame, `prompt.md` the system prompt appended for the agent.

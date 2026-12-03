@@ -1,0 +1,64 @@
+{
+  "tool": "Bash",
+  "input": {
+    "command": "touch spike-p6-a.txt",
+    "description": "Create file spike-p6-a.txt"
+  },
+  "suggestions": [
+    {
+      "type": "addRules",
+      "rules": [
+        {
+          "toolName": "Bash",
+          "ruleContent": "touch spike-p6-a.txt"
+        }
+      ],
+      "behavior": "allow",
+      "destination": "localSettings"
+    },
+    {
+      "type": "addDirectories",
+      "directories": [
+        "/tmp/claude-1000/-home-snuffish--terminal/428ab4f0-f6d9-4663-93c9-d17fb6f37775/scratchpad/vc-spike-wt-dash"
+      ],
+      "destination": "session"
+    },
+    {
+      "type": "setMode",
+      "mode": "acceptEdits",
+      "destination": "session"
+    }
+  ],
+  "result": {
+    "behavior": "allow",
+    "updatedInput": {
+      "command": "touch spike-p6-a.txt",
+      "description": "Create file spike-p6-a.txt"
+    },
+    "updatedPermissions": [
+      {
+        "type": "addRules",
+        "rules": [
+          {
+            "toolName": "Bash",
+            "ruleContent": "touch spike-p6-a.txt"
+          }
+        ],
+        "behavior": "allow",
+        "destination": "session"
+      },
+      {
+        "type": "addDirectories",
+        "directories": [
+          "/tmp/claude-1000/-home-snuffish--terminal/428ab4f0-f6d9-4663-93c9-d17fb6f37775/scratchpad/vc-spike-wt-dash"
+        ],
+        "destination": "session"
+      },
+      {
+        "type": "setMode",
+        "mode": "acceptEdits",
+        "destination": "session"
+      }
+    ]
+  }
+}
