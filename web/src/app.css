@@ -160,6 +160,9 @@ body.resizing iframe { pointer-events: none; }
 .pane.sent .screen-frame:hover { opacity: 1; filter: none; }
 .sent-note { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; color: #6e6e73; }
 .sfoot { display: flex; gap: 8px; align-items: center; margin-top: 12px; padding-top: 8px; border-top: 1px solid #d1d1d6; font-size: 12px; color: #6e6e73; }
+.screen-note { flex: 1; min-width: 120px; margin-left: 12px; padding: 5px 8px; font: inherit; color: #1d1d1f; background: #fff; border: 1px solid #d1d1d6; border-radius: 6px; }
+.screen-note:focus { outline: none; border-color: #0071e3; box-shadow: 0 0 0 2px rgba(0, 113, 227, .2); }
+.screen-note + .send { margin-left: 0; }
 .send { margin-left: auto; background: #0071e3; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; }
 .mode-on { background: #ff9f0a; color: #1d1d1f; border: none; border-radius: 5px; padding: 3px 8px; font-size: 11px; font-weight: 700; text-transform: none; letter-spacing: 0; }
 .mode-off { background: transparent; color: #6e6e73; border: 1px solid #d1d1d6; border-radius: 5px; padding: 3px 8px; font-size: 11px; text-transform: none; letter-spacing: 0; }

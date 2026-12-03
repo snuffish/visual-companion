@@ -100,6 +100,20 @@ describe("sent screen", () => {
     expect(cancelled.sentScreen).toBeNull();
   });
 
+  it("sends the footer's note as the screen's message, before any composer text", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    await s.push(hello({ screen: card }));
+    await tick();
+    fireEvent.change(screen.getByLabelText("Message for the whole screen"), { target: { value: "  bigger gaps  " } });
+    fireEvent.change(screen.getByLabelText("Message Claude"), { target: { value: "and warmer colours" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to Claude" }));
+    // No frame answers the collect in jsdom, so the pane falls back after its 1.5 s wait.
+    await vi.waitFor(() => expect(s.sent.find((m) => m.type === "screen-submit")).toBeTruthy(), { timeout: 3000 });
+    expect(s.sent.find((m) => m.type === "screen-submit")).toMatchObject({ id: "s1", result: { message: "bigger gaps\n\nand warmer colours" } });
+  });
+
   it("keeps the same frame in view, dimmed, with no Send button", async () => {
     const s = fakeSocket();
     render(<App />);

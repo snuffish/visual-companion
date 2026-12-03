@@ -224,12 +224,14 @@ function AppBody({ connect }: { connect: boolean }) {
     if (state.screen) send({ type: "screen-event", id: state.screen.id, event });
   }, [send, state.screen]);
 
-  /** Send to Claude: the frame's picks plus the composer text as the message. */
+  /** Send to Claude: the frame's picks; the message is the footer's note, then any composer text. */
   const sendScreen = async () => {
     const screen = state.screen;
     if (!screen || !pane.current) return;
+    const note = pane.current.note();
     const picks = await pane.current.collect();
-    send({ type: "screen-submit", id: screen.id, result: { ...picks, message: draft.trim() } });
+    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+    send({ type: "screen-submit", id: screen.id, result: { ...picks, message } });
     setDraft("");
   };
 

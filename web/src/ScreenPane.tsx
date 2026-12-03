@@ -1,11 +1,13 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { ScreenCard } from "../../server/protocol";
+import { CAPS, type ScreenCard } from "../../server/protocol";
 import { QUOTE_MAX, screenMessage, screenOrigin, type ParentMsg, type ScreenState } from "./frame-protocol";
 import type { QuoteSelection } from "./quote";
 
 export type ScreenPaneHandle = {
   /** Current picks from the frame (asks it, falls back to the last state it reported). */
   collect: () => Promise<ScreenState>;
+  /** The footer's optional message for the whole screen, trimmed. */
+  note: () => string;
 };
 
 const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
@@ -55,11 +57,13 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const waiters = useRef<((s: ScreenState) => void)[]>([]);
   const [summary, setSummary] = useState("Nothing picked yet");
   const [commentMode, setCommentMode] = useState(false);
+  const [note, setNote] = useState("");
 
   useEffect(() => {
     last.current = EMPTY;
     setSummary("Nothing picked yet");
     setCommentMode(false);
+    setNote("");
   }, [screen.id]);
 
   useEffect(() => {
@@ -101,6 +105,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         waiters.current.push(done);
         post({ vc: "parent", type: "collect" });
       }),
+    note: () => note.trim(),
   }));
 
   const toggleComments = () => {
@@ -147,9 +152,26 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             {sent.busy ? "Sent · Claude is working…" : "Sent to Claude"}
           </span>
         ) : (
-          <button className="send" onClick={onSend} disabled={disabled}>
-            Send to Claude
-          </button>
+          <>
+            <input
+              className="screen-note"
+              aria-label="Message for the whole screen"
+              placeholder="Optional message about the whole screen…"
+              value={note}
+              maxLength={CAPS.message}
+              disabled={disabled}
+              onChange={(e) => setNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && !disabled) {
+                  e.preventDefault();
+                  onSend();
+                }
+              }}
+            />
+            <button className="send" onClick={onSend} disabled={disabled}>
+              Send to Claude
+            </button>
+          </>
         )}
       </div>
     </div>
