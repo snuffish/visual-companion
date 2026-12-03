@@ -14,6 +14,7 @@ export function TopBar(props: {
   stopped: boolean;
   handedOver: boolean;
   connected: boolean;
+  unreachable?: boolean;
   backPressed: boolean;
   onBack: () => void;
   onShortcuts?: () => void;
@@ -37,7 +38,11 @@ export function TopBar(props: {
       <span className="bar-title">Visual Companion</span>
       <span className="bar-context" title={props.context}>{props.context}</span>
       {badge}
-      {!props.connected && !props.stopped && <span className="conn">Reconnecting…</span>}
+      {!props.connected && !props.stopped && (
+        <span className="conn">
+          {props.unreachable ? "Can't reach vc. If it stopped, run vc again and open the link it prints." : "Reconnecting…"}
+        </span>
+      )}
       <span className="spacer" />
       {props.usage && !props.handedOver && <UsageMeter usage={props.usage} />}
       {props.onHistory && !props.handedOver && (

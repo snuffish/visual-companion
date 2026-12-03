@@ -21,7 +21,7 @@ import {
 } from "./components";
 import { ChatConnection } from "./chat-connection";
 import { HistoryPanel } from "./HistoryPanel";
-import { Connection } from "./connection";
+import { Connection, type Dropped } from "./connection";
 import { QuestionPane } from "./QuestionPane";
 import { ScreenPane, type ScreenPaneHandle } from "./ScreenPane";
 import { contextLine, initialState, reduce, type State } from "./state";
@@ -157,6 +157,32 @@ export function App({ connect = true }: { connect?: boolean }) {
 
 const RAIL_HOTKEY_STEP = 48;
 
+const DRAFT_KEY = "vc.draft.";
+
+function loadDraft(threadId: string): string {
+  try {
+    return sessionStorage.getItem(DRAFT_KEY + threadId) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function saveDraft(threadId: string, text: string): void {
+  try {
+    if (text) sessionStorage.setItem(DRAFT_KEY + threadId, text);
+    else sessionStorage.removeItem(DRAFT_KEY + threadId);
+  } catch {
+    // storage full or blocked: the draft just doesn't survive a reload
+  }
+}
+
+function droppedNotice(d: Dropped): string {
+  const n = d.count === 1 ? "A message" : `${d.count} messages`;
+  return d.reason === "session-changed"
+    ? `${n} typed while offline ${d.count === 1 ? "was" : "were"} not sent: the session changed in another tab.`
+    : `${n} could not be queued while offline. Wait for the connection, then send again.`;
+}
+
 function AppBody({ connect }: { connect: boolean }) {
   const [state, dispatch] = useReducer(reduce, initialState);
   const [draft, setDraft] = useState("");
@@ -182,12 +208,26 @@ function AppBody({ connect }: { connect: boolean }) {
         if (m.type === "hello") chatRef.current.conn.push({ type: "MESSAGES_SNAPSHOT", messages: m.messages, timestamp: Date.now() });
         else if (m.type === "agui") chatRef.current.conn.push(m.chunk);
       },
-      (connected) => dispatch({ type: "connected", connected }),
+      (connected, failures) => dispatch({ type: "connected", connected, failures }),
+      (d) => dispatch({ type: "error", message: droppedNotice(d) }),
     );
     conn.current = c;
     c.open();
     return () => c.close();
   }, [connect, newChat]);
+
+  // The composer's text survives a reload: kept per session in this tab's sessionStorage.
+  const draftThread = useRef("");
+  useEffect(() => {
+    if (!state.threadId || state.threadId === draftThread.current) return;
+    const first = draftThread.current === "";
+    draftThread.current = state.threadId;
+    const saved = loadDraft(state.threadId);
+    setDraft((d) => (first && d ? d : saved));
+  }, [state.threadId]);
+  useEffect(() => {
+    if (draftThread.current) saveDraft(draftThread.current, draft);
+  }, [draft]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const openHistory = () => {
@@ -304,6 +344,7 @@ function AppBody({ connect }: { connect: boolean }) {
         stopped={state.stopped}
         handedOver={Boolean(state.handover)}
         connected={state.connected}
+        unreachable={state.unreachable}
         backPressed={confirming}
         onBack={() => setConfirming(true)}
         onShortcuts={() => setShowShortcuts(true)}
