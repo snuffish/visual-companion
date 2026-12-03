@@ -26,7 +26,7 @@ import { ComparePane, previousVersion } from "./ComparePane";
 import { Connection, type Dropped } from "./connection";
 import { QuestionPane } from "./QuestionPane";
 import { ScreenPane, type ScreenPaneHandle } from "./ScreenPane";
-import { contextLine, initialState, reduce, type State } from "./state";
+import { contextLine, diffKey, initialState, reduce, type State } from "./state";
 import { useAttention } from "./attention";
 import { AlertsToggle } from "./AlertsToggle";
 import { ContractChip } from "./ContractChip";
@@ -439,6 +439,11 @@ function AppBody({ connect }: { connect: boolean }) {
                   after={compareAfter!}
                   onChange={(before, after) => setComparing({ before, after })}
                   onExit={() => setComparing(null)}
+                  diff={state.diffs[diffKey(compareBefore!.id, compareAfter!.id)]}
+                  onDiff={(width) => {
+                    dispatch({ type: "diff-requested", before: compareBefore!.id, after: compareAfter!.id });
+                    send({ type: "diff-screens", before: compareBefore!.id, after: compareAfter!.id, width });
+                  }}
                   exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
                 />
               )}

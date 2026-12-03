@@ -22,6 +22,7 @@ import { SessionFiles } from "./session-files.js";
 import { showScreenServer } from "./show-screen.js";
 import { CompareBrowser, resolveChrome } from "./browser.js";
 import { compareScreen } from "./compare.js";
+import { diffScreens } from "./screen-diff.js";
 import { headSha } from "./git.js";
 import { continueTarget, markHandedOver, readLastSession, resumeLine, writeLastSession, type ContinueTarget } from "./last-session.js";
 
@@ -416,6 +417,9 @@ async function main(): Promise<number> {
       preview: async (id) => ({ cwd: sessionCwd(id), messages: await historyMessages(id) }),
     },
     onSwitch: switchTo,
+    // The compare view's Diff: two of this session's own screens, through compare_screen's browser.
+    diffScreens: (before, after, width) =>
+      diffScreens({ shoot: browser.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),
   });
 
   await launch({ cwd, forkOf: startFork, resume: startResume ? { id: startResume, fork: false } : null, trusted, brief });

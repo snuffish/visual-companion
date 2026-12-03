@@ -36,11 +36,13 @@ describe("previousVersion", () => {
   });
 });
 
+const sent: Record<string, unknown>[] = [];
 function fakeSocket() {
+  sent.length = 0;
   let push: (m: unknown) => void = () => {};
   const ws = vi.fn(function (this: Record<string, unknown>) {
     this.readyState = 1;
-    this.send = () => {};
+    this.send = (d: string) => sent.push(JSON.parse(d));
     this.close = () => {};
     push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
     setTimeout(() => (this.onopen as () => void)?.());
@@ -48,11 +50,12 @@ function fakeSocket() {
   vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
   return { push: (m: unknown) => act(() => push(m)) };
 }
+let sock: ReturnType<typeof fakeSocket>;
 
 const tick = (ms = 10) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
 async function mount(screens: ScreenCard[], waiting: ScreenCard | null) {
-  const sock = fakeSocket();
+  sock = fakeSocket();
   const view = render(<App />);
   await tick();
   await sock.push({
@@ -108,4 +111,34 @@ describe("compare view", () => {
     expect(container.querySelector(".compare")).toBeNull();
     expect(frames(container).filter((f) => !f.hidden).map((f) => f.src)).toEqual([v2.url]);
   });
+
+  it("Diff asks the server once per pair and shows the match, the grid and the image", async () => {
+    const v1 = card(1, "layout.html");
+    const v2 = card(2, "layout-v2.html");
+    await mount([v1, v2], v2);
+    fireEvent.click(screen.getByText("⇆ Compare"));
+    fireEvent.click(screen.getByRole("button", { name: "Diff" }));
+    const asks = () => sent.filter((m) => m.type === "diff-screens");
+    expect(asks()).toEqual([{ type: "diff-screens", before: "s1", after: "s2", width: 1280 }]);
+    expect(screen.getByText("Screenshotting both screens…")).toBeTruthy();
+    await sock.push({ type: "screen-diff", before: "s1", after: "s2", diff: { percent: 92.4, grid: [[100, 100, 80], [100, 100, 100], [100, 100, 100]], sizeMismatch: false, width: 1280, height: 900, image: "data:image/png;base64,AA" } });
+    expect(screen.getByText("92.4% match")).toBeTruthy();
+    expect(screen.getByRole("img").getAttribute("src")).toBe("data:image/png;base64,AA");
+    expect(screen.getByText("80%").className).toBe("off");
+    // Back to another mode and to Diff again: the result is kept, not asked for again.
+    fireEvent.click(screen.getByRole("button", { name: "Swipe" }));
+    fireEvent.click(screen.getByRole("button", { name: "Diff" }));
+    expect(asks()).toHaveLength(1);
+  });
+
+  it("Diff shows why it failed", async () => {
+    const v1 = card(1, "layout.html");
+    const v2 = card(2, "layout-v2.html");
+    await mount([v1, v2], v2);
+    fireEvent.click(screen.getByText("⇆ Compare"));
+    fireEvent.click(screen.getByRole("button", { name: "Diff" }));
+    await sock.push({ type: "screen-diff", before: "s1", after: "s2", error: "No Chrome or Chromium found." });
+    expect(screen.getByRole("alert").textContent).toBe("No Chrome or Chromium found.");
+  });
 });
+

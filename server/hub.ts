@@ -6,7 +6,7 @@ import { realClock, type Clock } from "./lifecycle.js";
 import { CardBroker } from "./permissions.js";
 import type { UIMessage } from "@tanstack/ai";
 import { SESSION_ID } from "./history.js";
-import { CAPS, EFFORT_LEVELS, EMPTY_USAGE, PERMISSION_MODES, type EffortLevel, type ModelOption, type SessionSettings, type VcPermissionMode, type SessionSummary, type AuthState, type ClientMsg, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "./protocol.js";
+import { CAPS, EFFORT_LEVELS, EMPTY_USAGE, PERMISSION_MODES, type EffortLevel, type ModelOption, type SessionSettings, type VcPermissionMode, type SessionSummary, type AuthState, type ClientMsg, type ScreenDiffResult, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "./protocol.js";
 
 /** One reading from the agent: fields to overwrite, and/or one rate-limit window. */
 export type UsageUpdate = { fields?: Partial<Omit<UsageInfo, "rateLimits">>; rateLimit?: RateLimit };
@@ -60,6 +60,8 @@ export const TOKEN_REJECTED_NOTICE =
   "Claude rejected the token in ~/.claude/settings.api-key.json. Run `claude setup-token`, save the new token there, then restart vc.";
 
 export type HubOptions = {
+  /** Pixel diff of two shown screens for the compare view; absent when no browser is wired. */
+  diffScreens?: (before: string, after: string, width?: number) => Promise<ScreenDiffResult>;
   files: SessionFiles;
   context: SessionContext;
   screenUrl: (id: string) => string;
@@ -353,7 +355,7 @@ export class Hub {
   }
 
   /** History and switching are wired after construction: they need the agent launcher in main. */
-  configure(extra: Pick<HubOptions, "history" | "onSwitch">): void {
+  configure(extra: Pick<HubOptions, "history" | "onSwitch" | "diffScreens">): void {
     Object.assign(this.opts, extra);
   }
 
@@ -378,6 +380,26 @@ export class Hub {
     this.busy = busy;
     this.opts.onBusyChanged?.(busy);
     this.broadcast({ type: "busy", busy });
+  }
+
+  /** One screen diff at a time: each takes two headless screenshots. */
+  private diffing = false;
+
+  private async diffScreens(client: Client, msg: Extract<ClientMsg, { type: "diff-screens" }>): Promise<void> {
+    const { before, after } = msg;
+    if (typeof before !== "string" || typeof after !== "string") return;
+    const reply = (r: { diff?: ScreenDiffResult; error?: string }) => client.send({ type: "screen-diff", before, after, ...r });
+    if (!this.opts.diffScreens) return reply({ error: "Pixel diff is not available here." });
+    if (this.screens.html(before) === null || this.screens.html(after) === null) return reply({ error: "Both screens must be ones shown in this session." });
+    if (this.diffing) return reply({ error: "A diff is already running; try again in a moment." });
+    this.diffing = true;
+    try {
+      reply({ diff: await this.opts.diffScreens(before, after, typeof msg.width === "number" ? msg.width : undefined) });
+    } catch (e) {
+      reply({ error: (e as Error).message });
+    } finally {
+      this.diffing = false;
+    }
   }
 
   /**
@@ -544,6 +566,9 @@ export class Hub {
       }
       case "screen-event":
         if (typeof msg.id === "string") this.screens.event(msg.id, msg.event);
+        return;
+      case "diff-screens":
+        void this.diffScreens(client, msg);
         return;
       case "bash": {
         const checked = checkMessage(msg.command, false);

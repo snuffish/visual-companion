@@ -1,6 +1,11 @@
-import { EMPTY_USAGE, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SlashCommandInfo, type UsageInfo } from "../../server/protocol";
+import { EMPTY_USAGE, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SlashCommandInfo, type UsageInfo } from "../../server/protocol";
+
+/** A pixel diff of two screens in the compare view, keyed `before|after`. */
+export type DiffEntry = { loading: true } | { diff: ScreenDiffResult } | { error: string };
+export const diffKey = (before: string, after: string) => `${before}|${after}`;
 
 export type State = {
+  diffs: Record<string, DiffEntry>;
   connected: boolean;
   /** Several reconnects in a row failed: the server has likely stopped, not just blinked. */
   unreachable: boolean;
@@ -34,6 +39,7 @@ export type State = {
 };
 
 export const initialState: State = {
+  diffs: {},
   connected: false,
   unreachable: false,
   context: null,
@@ -60,7 +66,7 @@ export const initialState: State = {
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
 export const UNREACHABLE_AFTER = 5;
 
-export type Action = ServerMsg | { type: "connected"; connected: boolean; failures?: number } | { type: "dismiss-error" };
+export type Action = ServerMsg | { type: "connected"; connected: boolean; failures?: number } | { type: "dismiss-error" } | { type: "diff-requested"; before: string; after: string };
 
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
@@ -118,6 +124,10 @@ export function reduce(s: State, a: Action): State {
       return { ...s, stopped: true, cards: [], screen: null, sentScreen: null, busy: false, resumable: a.resumable ?? false };
     case "error":
       return { ...s, error: a.message };
+    case "diff-requested":
+      return { ...s, diffs: { ...s.diffs, [diffKey(a.before, a.after)]: { loading: true } } };
+    case "screen-diff":
+      return { ...s, diffs: { ...s.diffs, [diffKey(a.before, a.after)]: a.diff ? { diff: a.diff } : { error: a.error ?? "The diff failed." } } };
     case "dismiss-error":
       return { ...s, error: null };
     case "sessions":

@@ -161,7 +161,9 @@ export type ServerMsg =
   | { type: "error"; message: string }
   | { type: "server-stopped"; resumable?: boolean }
   | { type: "contract"; contract: ContractStatus | null }
-  | { type: "session-settings"; settings: SessionSettings };
+  | { type: "session-settings"; settings: SessionSettings }
+  /** Pixel diff of two screens, to the tab that asked; `error` when it could not be made. */
+  | { type: "screen-diff"; before: string; after: string; diff?: ScreenDiffResult; error?: string };
 
 export type ScreenStatus = "sent" | "superseded" | "cancelled";
 
@@ -203,7 +205,9 @@ export type ClientMsg =
   | { type: "rewind"; messageId: string }
   /** `! <cmd>`: run a shell command in the session folder and add it and its output to the conversation. */
   | { type: "bash"; command: string }
-  | { type: "back-to-cli" };
+  | { type: "back-to-cli" }
+  /** Screenshot two shown screens at `width` px and diff them (compare view). */
+  | { type: "diff-screens"; before: string; after: string; width?: number };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";
@@ -225,3 +229,6 @@ export const CAPS = {
   /** Base64 characters of all images in one message, so the frame stays under wsPayload. */
   imagesTotalChars: 9_000_000,
 } as const;
+
+/** A pixel diff of two screens: match %, a 3×3 grid of the same, and the diff image as a data: URL. */
+export type ScreenDiffResult = { percent: number; grid: number[][]; sizeMismatch: boolean; width: number; height: number; image: string };
