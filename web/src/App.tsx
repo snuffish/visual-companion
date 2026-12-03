@@ -211,7 +211,9 @@ function AppBody({ connect }: { connect: boolean }) {
           chatRef.current = newChat(m.threadId);
           setChatConn(chatRef.current.conn);
         }
-        dispatch(m);
+        if (m.type === "session-export" && m.html && m.name) downloadFile(m.name, m.html, "text/html");
+        if (m.type === "session-export" && m.error) dispatch({ type: "error", message: `Export failed: ${m.error}` });
+        dispatch(m.type === "session-export" ? { ...m, html: undefined } : m);
         // useChat applies the transcript and the live chunks; a hello is a fresh snapshot of the transcript.
         if (m.type === "hello") chatRef.current.conn.push({ type: "MESSAGES_SNAPSHOT", messages: m.messages, timestamp: Date.now() });
         else if (m.type === "agui") chatRef.current.conn.push(m.chunk);
@@ -378,6 +380,16 @@ function AppBody({ connect }: { connect: boolean }) {
         onBack={() => setConfirming(true)}
         onShortcuts={() => setShowShortcuts(true)}
         onHistory={state.threadId ? openHistory : undefined}
+        onExport={
+          state.threadId && state.connected
+            ? () => {
+                dispatch({ type: "export-requested" });
+                send({ type: "export-session" });
+              }
+            : undefined
+        }
+        exporting={state.exported?.pending}
+        exportNote={state.exported?.error ? `Export failed: ${state.exported.error}` : state.exported?.path ? `Downloaded; also saved at ${state.exported.path}` : undefined}
         usage={state.threadId ? state.usage : undefined}
         alerts={<AlertsToggle />}
         contract={state.contract ? <ContractChip contract={state.contract} onSave={(screen) => send({ type: "save-decision", screen })} /> : undefined}
@@ -511,4 +523,16 @@ function AppBody({ connect }: { connect: boolean }) {
       )}
     </div>
   );
+}
+
+/** Hands `text` to the browser as a file download. */
+function downloadFile(name: string, text: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

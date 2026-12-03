@@ -177,7 +177,8 @@ export type ServerMsg =
   | { type: "contract"; contract: ContractStatus | null }
   | { type: "session-settings"; settings: SessionSettings }
   /** Pixel diff of two screens, to the tab that asked; `error` when it could not be made. */
-  | { type: "screen-diff"; before: string; after: string; diff?: ScreenDiffResult; error?: string };
+  | { type: "screen-diff"; before: string; after: string; diff?: ScreenDiffResult; error?: string }
+  | { type: "session-export"; name?: string; html?: string; path?: string; error?: string };
 
 export type ScreenStatus = "sent" | "superseded" | "cancelled";
 
@@ -223,7 +224,8 @@ export type ClientMsg =
   /** Screenshot two shown screens at `width` px and diff them (compare view). */
   | { type: "diff-screens"; before: string; after: string; width?: number }
   /** Write a decision record for an approved contract into the repository (asks once per repository). */
-  | { type: "save-decision"; screen: string };
+  | { type: "save-decision"; screen: string }
+  | { type: "export-session" };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";

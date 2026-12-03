@@ -44,6 +44,7 @@ export async function openApp(opts: Partial<HubOptions> = {}): Promise<App> {
     () => ({ reservedOrigins: server!.ports.map((p) => `http://127.0.0.1:${p}`), mockupPrefix: server!.capPrefix }),
   );
   hub.configure({
+    frameCss: () => server!.frameCss(),
     diffScreens: (before, after, width) => diffScreens({ shoot: shots.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),
   });
   hub.setAuth("subscription");

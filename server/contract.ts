@@ -68,6 +68,11 @@ export class ContractStore {
     return this.byScreen.get(screen) ?? null;
   }
 
+  /** Every contract of this session, oldest change first. */
+  all(): Contract[] {
+    return [...this.byScreen.values()].sort((a, b) => a.updatedAt - b.updatedAt);
+  }
+
   /** The contract the header chip shows: the one answered last. */
   current(): Contract | null {
     return this.active ? this.get(this.active) : null;

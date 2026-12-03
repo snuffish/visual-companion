@@ -19,6 +19,11 @@ export function TopBar(props: {
   onBack: () => void;
   onShortcuts?: () => void;
   onHistory?: () => void;
+  /** Downloads the session as one HTML file; absent before a session exists. */
+  onExport?: () => void;
+  /** Tooltip after an export: where it was saved, or why it failed. */
+  exportNote?: string;
+  exporting?: boolean;
   usage?: UsageInfo;
   /** The alerts bell, mounted by the app. */
   alerts?: ReactNode;
@@ -54,6 +59,16 @@ export function TopBar(props: {
       {!props.handedOver && props.sessionMenu}
       {props.usage && !props.handedOver && <UsageMeter usage={props.usage} />}
       {!props.handedOver && props.alerts}
+      {props.onExport && (
+        <button
+          className="btn-ghost"
+          onClick={props.onExport}
+          disabled={props.exporting}
+          title={props.exportNote ?? "Save every screen, your picks, comments, scores and contracts as one HTML file to share"}
+        >
+          {props.exporting ? "⇩ Exporting…" : "⇩ Export"}
+        </button>
+      )}
       {props.onHistory && !props.handedOver && (
         <button className="btn-ghost" onClick={props.onHistory} title="Past sessions in every project">
           ☰ History

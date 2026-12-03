@@ -6,6 +6,8 @@ export const diffKey = (before: string, after: string) => `${before}|${after}`;
 
 export type State = {
   diffs: Record<string, DiffEntry>;
+  /** The last session export: where the server saved it, or why it failed; `pending` while it is made. */
+  exported: { pending?: boolean; path?: string; error?: string } | null;
   connected: boolean;
   /** Several reconnects in a row failed: the server has likely stopped, not just blinked. */
   unreachable: boolean;
@@ -59,6 +61,7 @@ export const initialState: State = {
   preview: null,
   hellos: 0,
   contract: null,
+  exported: null,
   resumable: false,
   settings: null,
 };
@@ -66,7 +69,12 @@ export const initialState: State = {
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
 export const UNREACHABLE_AFTER = 5;
 
-export type Action = ServerMsg | { type: "connected"; connected: boolean; failures?: number } | { type: "dismiss-error" } | { type: "diff-requested"; before: string; after: string };
+export type Action =
+  | ServerMsg
+  | { type: "connected"; connected: boolean; failures?: number }
+  | { type: "dismiss-error" }
+  | { type: "diff-requested"; before: string; after: string }
+  | { type: "export-requested" };
 
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
@@ -128,6 +136,10 @@ export function reduce(s: State, a: Action): State {
       return { ...s, diffs: { ...s.diffs, [diffKey(a.before, a.after)]: { loading: true } } };
     case "screen-diff":
       return { ...s, diffs: { ...s.diffs, [diffKey(a.before, a.after)]: a.diff ? { diff: a.diff } : { error: a.error ?? "The diff failed." } } };
+    case "export-requested":
+      return { ...s, exported: { pending: true } };
+    case "session-export":
+      return { ...s, exported: a.error ? { error: a.error } : { path: a.path } };
     case "dismiss-error":
       return { ...s, error: null };
     case "sessions":

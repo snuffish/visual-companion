@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -136,6 +137,33 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await page.getByLabel("Message for the whole screen").fill("after the user study");
     await page.getByRole("button", { name: "Send to Claude" }).click();
     expect(await sent(outcome)).toMatchObject({ choices: [], scores: { a: { Effort: 4 }, b: { Fit: 5 } }, verdict: "defer", message: "after the user study" });
+  });
+
+  it("Export downloads the session as one HTML file that opens offline with the picks marked", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const outcome = hub.screens.show("export.html", `<div class="options"><div class="option" data-choice="a"><h3>Plain</h3></div><div class="option" data-choice="b"><h3>Split</h3></div></div>`);
+    await frame(page).getByText("Split").click();
+    await page.getByLabel("Message for the whole screen").fill("split reads better");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    await sent(outcome);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "⇩ Export" }).click();
+    const got = await download;
+    expect(got.suggestedFilename()).toMatch(/-vc-\d{4}-\d{2}-\d{2}\.html$/);
+    const file = join(tempDir("vc-e2e-export-"), got.suggestedFilename());
+    await got.saveAs(file);
+    const html = readFileSync(file, "utf8");
+    expect(html).toContain("split reads better");
+    expect(html).not.toMatch(/<script/i);
+    // Opened on its own, the static copy shows B picked and nothing runs or loads.
+    const view = await page.context().browser()!.newPage();
+    await view.goto(pathToFileURL(file).href);
+    const shot = view.frameLocator("iframe").first();
+    await expect.poll(() => shot.locator('[data-choice="b"]').getAttribute("class")).toContain("selected");
+    expect(await shot.locator('[data-choice="a"]').getAttribute("class")).not.toContain("selected");
+    await expect.poll(() => page.getByRole("button", { name: "⇩ Export" }).getAttribute("title")).toContain("export.html");
+    await view.close();
   });
 
   it("an approval card answered in the page reaches the tool call", async () => {

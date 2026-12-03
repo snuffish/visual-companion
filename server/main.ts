@@ -454,6 +454,7 @@ async function main(): Promise<number> {
       preview: async (id) => ({ cwd: sessionCwd(id), messages: await historyMessages(id) }),
     },
     onSwitch: switchTo,
+    frameCss: () => server!.frameCss(),
     // The compare view's Diff: two of this session's own screens, through compare_screen's browser.
     diffScreens: (before, after, width) =>
       diffScreens({ shoot: browser.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),

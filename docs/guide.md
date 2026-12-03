@@ -107,6 +107,14 @@ The bell (🔕 / 🔔) in the top bar adds two optional alerts, both off until y
 
 The choice is kept in this browser's local storage (`vc.alerts`).
 
+## Exporting a session
+
+**⇩ Export** in the top bar downloads the whole session as one HTML file (`<folder>-vc-<date>.html`) to share with someone who was not there. It holds every screen shown, in order, each as a static copy with your picks marked, and under each one what you sent: the picks, the recommendation and whether you followed it, mixed-in parts, the answer (deferred or asked someone else), your message, the score table, comments and drawings with their cropped images. Build contracts and approved builds come last. Screens you did not send are marked as such.
+
+The file needs nothing else: images are inlined, and it opens offline in any browser. Nothing in it runs: each screen sits in a sandboxed frame without scripts, and the page loads nothing from the network, so a screen's live parts (sliders, fields filled in, score buttons) show as Claude wrote them. A copy is also saved as `export.html` in the session's artifact folder; the button's tooltip gives the path.
+
+![An exported session: the header screen with option B marked as picked, and the pick, the recommendation and the message under it](images/export.png)
+
 ## Resuming
 
 If Claude Code stops under vc (it crashed or was killed), the pane says the session stopped and offers **Resume session** and **New session**. Resume starts Claude Code again on the same session, in place: the chat and the screens stay, and the conversation goes on under the same session id.
