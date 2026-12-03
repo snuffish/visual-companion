@@ -9,6 +9,8 @@ import {
   type SDKMessage,
   type SDKUserMessage,
   type SettingSource,
+  type StopHookInput,
+  type SyncHookJSONOutput,
 } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { EventType, type StreamChunk } from "@tanstack/ai";
@@ -46,7 +48,36 @@ export type AgentConfig = {
   canUseTool: CanUseTool;
   /** AG-UI thread id of the app session. */
   threadId: string;
+  /** Stop hook: may send the turn back once with a reason (the build contract reminder). */
+  onStop?: (input: StopHookInput) => SyncHookJSONOutput | Promise<SyncHookJSONOutput>;
+  /** A file edit finished (Edit, Write, MultiEdit, NotebookEdit). */
+  onEdit?: () => void;
 };
+
+/** Tools whose success means code was written. */
+export const EDIT_TOOLS = "Edit|Write|MultiEdit|NotebookEdit";
+
+/** The app's SDK hooks: Stop for the contract reminder, PostToolUse on edits to mark a contract built. */
+export function hooksFor(cfg: Pick<AgentConfig, "onStop" | "onEdit">): Options["hooks"] | undefined {
+  const hooks: NonNullable<Options["hooks"]> = {};
+  const onStop = cfg.onStop;
+  const onEdit = cfg.onEdit;
+  if (onStop) hooks.Stop = [{ hooks: [async (input) => (input.hook_event_name === "Stop" ? await onStop(input) : {})] }];
+  if (onEdit) {
+    hooks.PostToolUse = [
+      {
+        matcher: EDIT_TOOLS,
+        hooks: [
+          async () => {
+            onEdit();
+            return {};
+          },
+        ],
+      },
+    ];
+  }
+  return Object.keys(hooks).length ? hooks : undefined;
+}
 
 export type AgentEvents = {
   onReady: (sessionId: string | null) => void;
@@ -106,6 +137,7 @@ export function buildOptions(cfg: AgentConfig): Options {
     systemPrompt: { type: "preset", preset: "claude_code", append: cfg.appendPrompt },
     ...(cfg.forkOf ? { resume: cfg.forkOf, forkSession: true, ...(cfg.resumeAt ? { resumeSessionAt: cfg.resumeAt } : {}) } : {}),
     ...(cfg.permissionMode ? { permissionMode: cfg.permissionMode } : {}),
+    ...(hooksFor(cfg) ? { hooks: hooksFor(cfg) } : {}),
   };
 }
 

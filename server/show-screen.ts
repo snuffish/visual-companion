@@ -4,6 +4,7 @@ import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@
 import { z } from "zod";
 import { checkScreenResult } from "./caps.js";
 import { followedRecommendation, writeDecisions } from "./decisions.js";
+import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "./contract.js";
 import type { ScreenCard, ScreenResult, ScreenStatus } from "./protocol.js";
 import type { SessionFiles } from "./session-files.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
@@ -180,7 +181,15 @@ const DESCRIPTION = [
   "status is superseded when you show another screen first, cancelled when the user leaves; never reuse a file name.",
 ].join(" ");
 
-export function showScreenServer(broker: ScreenBroker): McpSdkServerConfigWithInstance {
+const CONTRACT_DESCRIPTION = [
+  "Turn an agreed mockup into a build contract the user checks row by row, and wait until they press Send.",
+  "screen: the file name of a mockup you showed with show_screen. rows: one per element, region by region in screen order",
+  `(at most ${CONTRACT_MAX_ROWS}): {id, region, label (exact text), look (dark/light, filled/outline, icon/text), content, lines, replaces, selector?}.`,
+  "Returns {status, file, contract:{screen, state, rows[{id, label, agreed, note}]}, message}. state is agreed when every row is agreed;",
+  "otherwise fix the rows with notes and submit again. vc tracks the contract: agreed, built, compared, approved.",
+].join(" ");
+
+export function showScreenServer(broker: ScreenBroker, contracts?: ContractStore, files?: SessionFiles): McpSdkServerConfigWithInstance {
   return createSdkMcpServer({
     name: "vc",
     version: "0.1.0",
@@ -194,6 +203,7 @@ export function showScreenServer(broker: ScreenBroker): McpSdkServerConfigWithIn
         },
         async ({ file, html }) => {
           try {
+            if (GENERATED_SCREEN.test(file)) throw new Error(`file names starting with contract- or compare- are vc's own; use another name than "${file}"`);
             const outcome = await broker.show(file, html);
             return { content: [{ type: "text", text: JSON.stringify(outcome) }] };
           } catch (e) {
@@ -201,6 +211,26 @@ export function showScreenServer(broker: ScreenBroker): McpSdkServerConfigWithIn
           }
         },
       ),
+      ...(contracts && files
+        ? [
+            tool(
+              "submit_contract",
+              CONTRACT_DESCRIPTION,
+              {
+                screen: z.string().describe('The mockup\'s file name, e.g. "layout-v2.html"'),
+                rows: z.array(ContractRowSchema).describe("One row per element of the mockup"),
+              },
+              async (input) => {
+                try {
+                  const result = await submitContract(broker, contracts, files, input);
+                  return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+                } catch (e) {
+                  return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
+                }
+              },
+            ),
+          ]
+        : []),
     ],
   });
 }

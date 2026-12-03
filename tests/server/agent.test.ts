@@ -1,7 +1,11 @@
 import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { StreamChunk } from "@tanstack/ai";
 import { describe, expect, it, vi } from "vitest";
-import { Agent, buildOptions, settingSourcesFor, type AgentConfig, type AgentEvents, type QueryFn } from "../../server/agent.js";
+import { Agent, buildOptions, EDIT_TOOLS, settingSourcesFor, type AgentConfig, type AgentEvents, type QueryFn } from "../../server/agent.js";
+import { readFileSync } from "node:fs";
+import { ContractStore } from "../../server/contract.js";
+import { SessionFiles } from "../../server/session-files.js";
+import { tempDir } from "./helpers.js";
 import { STRIPPED_CREDENTIALS, buildSdkEnv } from "../../server/env.js";
 import { SHOW_SCREEN_TOOL } from "../../server/permissions.js";
 
@@ -246,5 +250,34 @@ describe("server/agent.ts turns (AG-UI runs)", () => {
     const types: string[] = ev.chunks.map((c) => c.type);
     expect(types.indexOf("TOOL_CALL_RESULT")).toBeGreaterThan(-1);
     expect(types.indexOf("TOOL_CALL_RESULT")).toBeLessThan(types.lastIndexOf("RUN_ERROR"));
+  });
+});
+
+describe("server/agent.ts hooks", () => {
+  const fixture = JSON.parse(readFileSync(new URL("../fixtures/p8-stop-hook.json", import.meta.url), "utf8")) as { stops: Record<string, unknown>[] };
+
+  it("no hooks unless the app asks for them", () => {
+    expect(buildOptions(config()).hooks).toBeUndefined();
+  });
+
+  it("Stop hook over the P8 stops: blocks once with a reason, then lets the turn end", async () => {
+    const store = new ContractStore(new SessionFiles(tempDir(), "s1"));
+    store.save({ screen: "layout.html", version: 1, state: "agreed", reminded: false, file: "contract-layout-1.html", rows: [], updatedAt: 0 });
+    const options = buildOptions(config({ onStop: (input) => store.stopCheck(input, true) }));
+    const stop = options.hooks!.Stop![0]!.hooks[0]!;
+    const out = [];
+    for (const input of fixture.stops) out.push(await stop(input as never, undefined, { signal: new AbortController().signal }));
+    expect(out[0]).toMatchObject({ decision: "block", reason: expect.stringContaining("Compare") });
+    expect(out[1]).toEqual({});
+    expect(out[2]).toEqual({});
+  });
+
+  it("an edit tool's PostToolUse hook reports the edit", async () => {
+    let edits = 0;
+    const options = buildOptions(config({ onEdit: () => void edits++ }));
+    const post = options.hooks!.PostToolUse![0]!;
+    expect(post.matcher).toBe(EDIT_TOOLS);
+    expect(await post.hooks[0]!({ hook_event_name: "PostToolUse" } as never, "t", { signal: new AbortController().signal })).toEqual({});
+    expect(edits).toBe(1);
   });
 });

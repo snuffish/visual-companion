@@ -46,7 +46,7 @@ and mark that option's title with `<span class="recommended">Recommended</span>`
 When a pick will become code, the build must look like the mockup, not like a paraphrase of it. Prose descriptions lose details, and a builder's design-system default quietly replaces them.
 
 1. **Draw it buildable.** Before the first option screen, read the sibling component the build will extend and draw with its look: the same controls, colours and density. When an option departs from that look on purpose, label the departure on the screen, so the pick decides it.
-2. **Build contract.** When a screen is agreed, write its element inventory in chat: one row per element, region by region in screen order, with the exact label text; dark or light and filled or outline; icon, text or both; the number of lines; and what it replaces or removes. Add the mockup's path. Nothing the mockup shows is left to the builder. A change found during the build is a question for the user, asked before you build it.
+2. **Build contract.** When a screen is agreed, call `mcp__vc__submit_contract({screen, rows})` with its element inventory: `screen` is the mockup's file name; one row per element, region by region in screen order, as `{id, region, label, look, content, lines, replaces, selector?}`: the exact label text; dark or light and filled or outline, icon, text or both (`look`); the number of lines; and what it replaces or removes. At most 24 rows; group small elements. The user checks each row and sends; the result says which rows they agreed and which need a change (with a note). Fix those and submit again until `state` is `agreed`. Nothing the mockup shows is left to the builder. A change found during the build is a question for the user, asked before you build it. vc tracks the contract in its header (Agreed → Built → Compared → Approved) and reminds you once if you end a turn after agreeing without comparing.
 3. **Compare before done.** A UI phase ends with *Compare*, never with a self-ticked "screenshots match".
 
 ## Compare (after building)
@@ -58,4 +58,4 @@ When a pick will become code, the build must look like the mockup, not like a pa
 
 ## Ending a visual step
 
-State the pick in chat with the screen's file name. If it will be built, write the build contract too.
+State the pick in chat with the screen's file name. If it will be built, submit the build contract too.

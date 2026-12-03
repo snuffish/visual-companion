@@ -16,6 +16,7 @@ import { promptText } from "./history.js";
 import { ScreenBroker, type ScreenOutcome } from "./show-screen.js";
 import { restoredAnswerText, type FoundScreens } from "./screen-log.js";
 import { headSha } from "./git.js";
+import { ContractStore } from "./contract.js";
 import type { SessionFiles } from "./session-files.js";
 
 export type Client = { send: (msg: ServerMsg) => void };
@@ -86,6 +87,7 @@ const HISTORY_TYPES = new Set(["list-sessions", "preview-session", "switch-sessi
 export class Hub {
   readonly cards: CardBroker;
   readonly screens: ScreenBroker;
+  readonly contracts: ContractStore;
   private clients = new Set<Client>();
   /** Changes on a session switch, so every tab starts a fresh chat. */
   threadId: string;
@@ -111,6 +113,12 @@ export class Hub {
       onScreen: (screen) => this.broadcast({ type: "screen", screen }),
       onClosed: (id, status) => this.broadcast({ type: "screen-closed", id, status }),
     }, opts.screenUrl, undefined, () => (this.opts.headSha ?? headSha)(this.opts.context.cwd));
+    this.contracts = new ContractStore(opts.files, (contract) => this.broadcast({ type: "contract", contract }));
+  }
+
+  /** The agent's Stop hook: the contract reminder, only while a tab is open to compare in. */
+  onStop(input: { stop_hook_active?: boolean }): { decision?: "block"; reason?: string } {
+    return this.contracts.stopCheck(input, this.clients.size > 0);
   }
 
   get context(): SessionContext {
@@ -157,6 +165,7 @@ export class Hub {
       usage: this.usage,
       commands: this.commands,
       screens: this.screens.history(),
+      contract: this.contracts.status(),
     };
   }
 
@@ -169,6 +178,7 @@ export class Hub {
     this.cards.cancelAll("The user switched to another session.");
     this.screens.cancel("switch");
     this.screens.setSession(context.sessionId);
+    this.contracts.clear();
     this.agent = null;
     this.opts.context = context;
     this.threadId = randomUUID();

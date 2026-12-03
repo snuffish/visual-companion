@@ -22,6 +22,8 @@ export function TopBar(props: {
   usage?: UsageInfo;
   /** The alerts bell, mounted by the app. */
   alerts?: ReactNode;
+  /** The build contract chip, when there is a contract. */
+  contract?: ReactNode;
 }) {
   const hotkeys = useAppHotkeys();
   const format = useFormatForDisplay();
@@ -40,6 +42,7 @@ export function TopBar(props: {
       <span className="bar-title">Visual Companion</span>
       <span className="bar-context" title={props.context}>{props.context}</span>
       {badge}
+      {!props.handedOver && props.contract}
       {!props.connected && !props.stopped && (
         <span className="conn">
           {props.unreachable ? "Can't reach vc. If it stopped, run vc again and open the link it prints." : "Reconnecting…"}

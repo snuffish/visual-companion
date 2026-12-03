@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { ScreenLogLine } from "./screen-log.js";
 
 const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}\.html$/;
+/** Server-written JSON beside results.jsonl, e.g. `contract-layout.json`. */
+const JSON_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,120}\.json$/;
 
 /** Past this size `events` moves to `events.1` (replacing the older one) and a new file starts. */
 export const EVENTS_MAX_BYTES = 5 * 1024 * 1024;
@@ -42,6 +44,21 @@ export class SessionFiles {
     if (existsSync(path)) throw new Error(`${file} already exists; screens are never overwritten, use a new name such as ${file.replace(/\.html$/, "-v2.html")}`);
     writeFileSync(path, html, { mode: 0o600, flag: "wx" });
     return path;
+  }
+
+  /** Whether a screen file of that name exists in `content/`. */
+  hasScreen(file: string): boolean {
+    return SCREEN_NAME.test(file) && existsSync(join(this.content, file));
+  }
+
+  /** Writes server-held JSON in the session folder (not `content/`, which screens can read): temp file, rename, 0600. */
+  writeJson(name: string, value: unknown): void {
+    if (!JSON_NAME.test(name)) throw new Error(`not a session file name: ${name}`);
+    const path = join(this.dir, name);
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, path);
   }
 
   writeResult(value: unknown): void {

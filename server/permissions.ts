@@ -3,6 +3,9 @@ import type { CanUseTool, PermissionResult, PermissionUpdate } from "@anthropic-
 import { CAPS, type ApprovalCard, type Card, type Question, type QuestionCard, type TrustCard } from "./protocol.js";
 
 export const SHOW_SCREEN_TOOL = "mcp__vc__show_screen";
+export const SUBMIT_CONTRACT_TOOL = "mcp__vc__submit_contract";
+/** The app's own tools: allowed without a card, but only from the in-process server (source "sdk"). */
+export const AUTO_ALLOWED_TOOLS: ReadonlySet<string> = new Set([SHOW_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL]);
 
 type Pending = {
   card: Card;
@@ -86,7 +89,7 @@ export class CardBroker {
   }
 
   canUseTool: CanUseTool = (toolName, input, opts) => {
-    if (toolName === SHOW_SCREEN_TOOL && opts.mcpServer?.source === "sdk") {
+    if (AUTO_ALLOWED_TOOLS.has(toolName) && opts.mcpServer?.source === "sdk") {
       return Promise.resolve({ behavior: "allow", updatedInput: input });
     }
     if (toolName === "AskUserQuestion") return this.askQuestion(input, opts.signal);

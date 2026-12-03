@@ -1,0 +1,8 @@
+{
+  "_note": "SYNTHETIC, not captured from a real run: no subscription token in the environment where this was written. Shapes follow StopHookInput and SyncHookJSONOutput in @anthropic-ai/claude-agent-sdk sdk.d.ts. Replace with a captured stream when the spike is run.",
+  "stops": [
+    { "hook_event_name": "Stop", "session_id": "00000000-0000-0000-0000-000000000008", "transcript_path": "/tmp/p8.jsonl", "cwd": "/work/repo", "stop_hook_active": false, "last_assistant_message": "Built the toolbar. Done." },
+    { "hook_event_name": "Stop", "session_id": "00000000-0000-0000-0000-000000000008", "transcript_path": "/tmp/p8.jsonl", "cwd": "/work/repo", "stop_hook_active": true, "last_assistant_message": "I have not compared yet; the dev server is not running." },
+    { "hook_event_name": "Stop", "session_id": "00000000-0000-0000-0000-000000000008", "transcript_path": "/tmp/p8.jsonl", "cwd": "/work/repo", "stop_hook_active": false, "last_assistant_message": "Next turn ends." }
+  ]
+}

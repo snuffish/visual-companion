@@ -27,6 +27,7 @@ import { ScreenPane, type ScreenPaneHandle } from "./ScreenPane";
 import { contextLine, initialState, reduce, type State } from "./state";
 import { useAttention } from "./attention";
 import { AlertsToggle } from "./AlertsToggle";
+import { ContractChip } from "./ContractChip";
 
 /**
  * The chat column: useChat over the app's WebSocket, the cards and the composer.
@@ -355,6 +356,7 @@ function AppBody({ connect }: { connect: boolean }) {
         onHistory={state.threadId ? openHistory : undefined}
         usage={state.threadId ? state.usage : undefined}
         alerts={<AlertsToggle />}
+        contract={state.contract ? <ContractChip contract={state.contract} /> : undefined}
       />
       {state.handover ? (
         <HandoverPage handover={state.handover} />

@@ -183,9 +183,11 @@ async function main(): Promise<number> {
         appendPrompt,
         permissionMode: args.permissionMode,
         // One MCP server instance per query: an instance stays bound to the transport it first connected to.
-        mcp: showScreenServer(hub.screens),
+        mcp: showScreenServer(hub.screens, hub.contracts, files),
         canUseTool: hub.cards.canUseTool,
         threadId: hub.threadId,
+        onStop: (input) => (live() ? hub.onStop(input) : {}),
+        onEdit: () => live() && hub.contracts.markBuilt(),
       },
       {
         onReady: () => {

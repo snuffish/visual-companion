@@ -1,4 +1,4 @@
-import { EMPTY_USAGE, type AuthState, type Card, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SlashCommandInfo, type UsageInfo } from "../../server/protocol";
+import { EMPTY_USAGE, type AuthState, type Card, type ContractStatus, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SlashCommandInfo, type UsageInfo } from "../../server/protocol";
 
 export type State = {
   connected: boolean;
@@ -25,6 +25,8 @@ export type State = {
   preview: { sessionId: string; cwd: string; messages: unknown[] } | null;
   /** Hellos received so far (first connect, reconnects, session switches): alerts reseed on each. */
   hellos: number;
+  /** The current build contract, for the header chip. */
+  contract: ContractStatus | null;
 };
 
 export const initialState: State = {
@@ -46,6 +48,7 @@ export const initialState: State = {
   sessions: null,
   preview: null,
   hellos: 0,
+  contract: null,
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -74,6 +77,7 @@ export function reduce(s: State, a: Action): State {
         handover: a.handover,
         stopped: a.stopped,
         hellos: s.hellos + 1,
+        contract: a.contract ?? null,
       };
     case "agui":
       return s; // chunks go to useChat through ChatConnection
@@ -110,6 +114,8 @@ export function reduce(s: State, a: Action): State {
       return { ...s, error: null };
     case "sessions":
       return { ...s, sessions: { list: a.sessions, current: a.current } };
+    case "contract":
+      return { ...s, contract: a.contract };
     case "session-preview":
       return { ...s, preview: { sessionId: a.sessionId, cwd: a.cwd, messages: a.messages } };
   }

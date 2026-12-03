@@ -29,6 +29,7 @@ flowchart LR
 | Hub | `server/hub.ts`, `server/transcript.ts` | The app session: chat transcript, cards, current screen, busy state. Every tab sees the same state. |
 | Cards | `server/permissions.ts` | `canUseTool`: approvals, `AskUserQuestion` and the trust prompt, each a promise the browser settles. |
 | Screens | `server/show-screen.ts`, `server/session-files.ts` | The in-process `show_screen` MCP tool. One screen at a time; a new one supersedes the old. |
+| Build contract | `server/contract.ts` | The `submit_contract` tool: rows checked with zod (at most 24, no state keys), shown as a generated `contract-<stem>-<n>.html` screen whose field names the server owns, merged by row index into server-held rows. `ContractStore` keeps the state (agreed, built, compared, approved) and the once-per-contract Stop-hook reminder. |
 | Agent | `server/agent.ts`, `server/agui.ts`, `server/env.ts` | Runs the SDK `query()` with the appended `prompt.md`, the token and the chosen permission mode. Each `send()` is a turn; its messages go through `translateSdkStream` and come out as AG-UI chunks. |
 | Web app | `web/src/App.tsx`, `chat-connection.ts`, `ScreenPane.tsx`, `QuestionPane.tsx`, `components.tsx` | Chat rail (`useChat`), cards and the right-hand pane. |
 | Screen runtime | `web/src/screen-runtime/` | Runs inside each screen frame: choices, fields, ranks, sliders, comments, live CSS variables. |

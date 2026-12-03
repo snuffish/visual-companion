@@ -1,7 +1,7 @@
 import type { PermissionResult, PermissionUpdate } from "@anthropic-ai/claude-agent-sdk";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CardBroker, SHOW_SCREEN_TOOL, sessionRule } from "../../server/permissions.js";
+import { CardBroker, SHOW_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL, sessionRule } from "../../server/permissions.js";
 import type { Card } from "../../server/protocol.js";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8"));
@@ -98,6 +98,15 @@ describe("server/permissions.ts CardBroker approvals", () => {
     const r = (await b.canUseTool(SHOW_SCREEN_TOOL, { file: "a.html" }, { signal: signal(), toolUseID: "t", mcpServer: { name: "vc", source: "sdk" } } as never))!;
     expect(r.behavior).toBe("allow");
     expect(cards).toHaveLength(0);
+  });
+
+  it("allows submit_contract from the in-process server, and asks for it from any other", async () => {
+    const { b, cards } = broker();
+    const ok = (await b.canUseTool(SUBMIT_CONTRACT_TOOL, { screen: "a.html" }, { signal: signal(), toolUseID: "t", mcpServer: { name: "vc", source: "sdk" } } as never))!;
+    expect(ok.behavior).toBe("allow");
+    expect(cards).toHaveLength(0);
+    void b.canUseTool(SUBMIT_CONTRACT_TOOL, { screen: "a.html" }, { signal: signal(), toolUseID: "t", mcpServer: { name: "vc", source: "user" } } as never);
+    expect(cards).toHaveLength(1);
   });
 
   it("a configured server named vc still gets a card", async () => {

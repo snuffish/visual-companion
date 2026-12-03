@@ -33,6 +33,11 @@ export type ScreenCard = { id: string; file: string; index: number; total: numbe
 
 export type AuthState = "starting" | "subscription" | "failed";
 
+/** A build contract's progress: rows proposed, all agreed, code written, compared, approved by the user. */
+export type ContractState = "proposed" | "agreed" | "built" | "compared" | "approved";
+/** What the header chip shows of the current contract. */
+export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number };
+
 export type SessionContext = { cwd: string; forkOf: string | null; sessionId: string | null };
 
 export type Handover = {
@@ -98,6 +103,8 @@ export type ServerMsg =
       commands?: SlashCommandInfo[];
       /** Every screen shown in this app so far, oldest first, for stepping back through them. */
       screens?: ScreenCard[];
+      /** The current build contract, if any. */
+      contract?: ContractStatus | null;
     }
   | { type: "usage"; usage: UsageInfo }
   | { type: "commands"; commands: SlashCommandInfo[] }
@@ -112,7 +119,8 @@ export type ServerMsg =
   | { type: "busy"; busy: boolean }
   | { type: "handover"; handover: Handover }
   | { type: "error"; message: string }
-  | { type: "server-stopped" };
+  | { type: "server-stopped" }
+  | { type: "contract"; contract: ContractStatus | null };
 
 export type ScreenStatus = "sent" | "superseded" | "cancelled";
 

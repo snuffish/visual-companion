@@ -38,6 +38,12 @@ Each screen is saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<a
 
 If vc stops while a screen is waiting (it crashed, you pressed Ctrl-C, or you switched sessions), open that session again from **History** or with `vc --fork <session-id>`. Its screens come back in the pane, and the one that was waiting waits again. Claude's original call ended with the old run, so **Send** delivers your answer to Claude as a chat message. A screen you left on purpose, with **Stop** or **Back to CLI**, is not reopened. Screens are not brought back for **New session** or a rewind. Files a restored screen links to are served only if they are in the current run's `content/` folder.
 
+## Build contract
+
+When you agree on a mockup that will become code, Claude sends its element inventory with `submit_contract`: a screen with one row per element (region, exact label, look, content, lines, what it replaces). Leave a row switched on if it is right; switch it off and write what to change if not, then **Send**. Claude fixes the rows you flagged and sends the contract again until every row is agreed.
+
+The chip in the top bar follows the contract: **Agreed → Built → Compared → Approved**. It moves to Built when Claude edits files after the agreement. If Claude ends a turn while the contract is agreed or built but not compared, vc sends it back once with a reminder to compare (only while a tab is open). The contract is saved as `contract-<mockup>.json` next to `results.jsonl`.
+
 ## Questions
 
 When Claude asks a question with `AskUserQuestion`, the options and their HTML previews appear side by side in the pane. Pick one, or type your own answer under **Other**.
