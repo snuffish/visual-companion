@@ -8,6 +8,7 @@ export type PickLine = {
   labels?: Record<string, string>;
   recommended?: string[];
   followedRecommendation?: boolean | null;
+  mix?: Record<string, string>;
   head?: string | null;
   message?: string;
   timestamp?: number;
@@ -44,6 +45,13 @@ function named(value: string, labels: Record<string, string> | undefined): strin
   return title && title !== value ? `${oneLine(title)} (\`${value}\`)` : `\`${value}\``;
 }
 
+/** "header from Toolbar (`c`), footer from Plain (`a`)", or "" when nothing was mixed in. */
+export function mixText(p: Pick<PickLine, "mix" | "labels">): string {
+  return Object.entries(p.mix ?? {})
+    .map(([part, choice]) => `${oneLine(part)} from ${named(choice, p.labels)}`)
+    .join(", ");
+}
+
 /**
  * `decisions.md`: one entry per screen the user sent, oldest first, with what they picked, what Claude
  * recommended, whether they followed it, the commit the code was at, and their message.
@@ -65,6 +73,8 @@ export function renderDecisions(lines: LogLine[]): string {
     const choices = p.choices ?? [];
     const rec = p.recommended ?? [];
     out.push(`- **Picked:** ${choices.length ? choices.map((c) => named(c, p.labels)).join(", ") : "no option"}`);
+    const mix = mixText(p);
+    if (mix) out.push(`- **Mixed in:** ${mix}`);
     if (rec.length) {
       const verdict = p.followedRecommendation === true ? "followed" : p.followedRecommendation === false ? "**overridden**" : "no option picked";
       out.push(`- **Recommended:** ${rec.map((c) => named(c, p.labels)).join(", ")} (${verdict})`);

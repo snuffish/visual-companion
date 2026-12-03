@@ -123,8 +123,8 @@ export class ScreenBroker {
       card.replaces = earlier;
       const sent = this.results.get(earlier);
       if (sent) {
-        const { choices, fields, ranks, sliders, comments } = sent;
-        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments } };
+        const { choices, fields, ranks, sliders, comments, mix } = sent;
+        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments, ...(mix ? { mix } : {}) } };
       }
     }
     this.shown.push(card);
@@ -195,8 +195,10 @@ const DESCRIPTION = [
   "Pass a fragment (no <html>, no <script>, no onclick); the app wraps it in its frame.",
   "Mark inputs in the markup: data-choice (in .options/.cards, data-multiselect for many), form fields with name,",
   "data-rank lists of data-item rows, input[type=range] with name; any element is commentable.",
-  "Returns {status, file, result:{choices, fields, ranks, sliders, comments[{selector, note}], message, labels, recommended}}:",
-  "labels maps picked and recommended choice values to their titles; recommended lists the values marked .recommended.",
+  "Mark parts of an option with data-part=\"<name>\" (the same names in every option) to let the user mix and match: take one part from another option.",
+  "Returns {status, file, result:{choices, fields, ranks, sliders, comments[{selector, note, choice?, part?}], message, labels, recommended, mix?}}:",
+  "labels maps the choice values the result names to their titles; recommended lists the values marked .recommended;",
+  "mix maps a part name to the choice whose version of that part the user wants instead of their pick's; a comment's choice and part say which option and part it is on.",
   "status is superseded when you show another screen first, cancelled when the user leaves; never reuse a file name.",
   "A new version of a screen (replaces, or a -vN file name) starts from what the user sent on the earlier one:",
   "picks, fields and comments whose selector still matches come back, and kept comments return with carried: true.",

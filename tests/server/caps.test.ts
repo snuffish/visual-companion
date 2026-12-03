@@ -29,3 +29,23 @@ describe("server/caps.ts labels and recommended", () => {
     expect(checkScreenResult({ recommended: Array.from({ length: CAPS.entries + 1 }, (_, i) => `r${i}`) }).ok).toBe(false);
   });
 });
+
+describe("server/caps.ts mix and comment anchors", () => {
+  it("keeps the mix and a comment's choice and part, and allows their titles", () => {
+    const r = checkScreenResult({
+      choices: ["a"],
+      mix: { header: "c" },
+      comments: [{ selector: "#h", note: "n", choice: "b", part: "header" }],
+      labels: { a: "A", b: "B", c: "C" },
+    });
+    expect(r.ok && r.value).toMatchObject({ mix: { header: "c" }, comments: [{ selector: "#h", note: "n", choice: "b", part: "header" }], labels: { a: "A", b: "B", c: "C" } });
+  });
+
+  it("leaves an empty mix out and rejects malformed ones", () => {
+    const r = checkScreenResult({ choices: [], mix: {} });
+    expect(r.ok && "mix" in r.value).toBe(false);
+    expect(checkScreenResult({ mix: { header: 3 } }).ok).toBe(false);
+    expect(checkScreenResult({ mix: ["a"] }).ok).toBe(false);
+    expect(checkScreenResult({ comments: [{ selector: "#h", note: "", choice: 1 }] }).ok).toBe(false);
+  });
+});

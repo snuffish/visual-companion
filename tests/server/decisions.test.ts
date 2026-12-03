@@ -46,4 +46,9 @@ describe("server/decisions.ts", () => {
     expect(followedRecommendation(["a"], ["a"])).toBe(true);
     expect(followedRecommendation(["a", "b"], ["a"])).toBe(false);
   });
+
+  it("lists parts mixed in from other options", () => {
+    const md = renderDecisions([{ screen: "h.html", choices: ["b"], mix: { header: "c", footer: "a" }, labels: { b: "Split", c: "Tabbed" } }]);
+    expect(md).toContain("- **Mixed in:** header from Tabbed (`c`), footer from `a`");
+  });
 });

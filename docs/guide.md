@@ -26,7 +26,8 @@ Claude shows a screen with the `show_screen` tool: an HTML fragment with options
 - **Options:** click one (or several, when the list allows it). Claude puts its recommendation at the top and tags that option.
 - **Sliders:** the value shows as you drag, and the mockup follows it live through CSS variables.
 - **Fields:** text inputs, selects, toggles and text areas come back by name.
-- **Comment (C):** turn on comment mode and click any element to attach a note to it.
+- **Mix and match:** when Claude marks the parts of each option (header, sidebar, footer…), hovering a part shows **Use this header**. Click it to keep your pick but take that part from another option, for example B with C's header. The part gets a dashed outline, the footer says "header from Tabbed", and Claude gets `mix: {header: "c"}`. Click again to undo. A part taken from the option you picked anyway is dropped.
+- **Comment (C):** turn on comment mode and click any element to attach a note to it. Claude is told which option and part the note sits in.
 - The footer sums up what you picked. Your typed note counts as much as a chat message.
 
 Ranked lists get drag handles and numbers. A mockup can follow the order live:
@@ -35,7 +36,7 @@ Ranked lists get drag handles and numbers. A mockup can follow the order live:
 
 Each screen is saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<app-session>/content/`, never overwritten. Every send is written to `result.json` next to it (the latest; `results.jsonl` keeps all), and the click path to `events` (past 5 MB it moves to `events.1` and a new file starts).
 
-`decisions.md` in the same folder is the session's decision log, rewritten after every send: per screen, the options you picked (by title), the one Claude recommended and whether you followed or overrode it, the commit the code was at, and your message. Each `results.jsonl` line carries the same: `labels` (value → title), `recommended`, `followedRecommendation` and `head`. Each line also names the Claude Code `session` it was made in. When you go on with a session in a later vc run (**Resume session**, `vc --continue`, or a fork from **History**), `decisions.md` starts with that session's earlier picks, and those of every session it continued in turn.
+`decisions.md` in the same folder is the session's decision log, rewritten after every send: per screen, the options you picked (by title), any parts mixed in from other options, the one Claude recommended and whether you followed or overrode it, the commit the code was at, and your message. Each `results.jsonl` line carries the same: `labels` (value → title), `recommended`, `followedRecommendation` and `head`. Each line also names the Claude Code `session` it was made in. When you go on with a session in a later vc run (**Resume session**, `vc --continue`, or a fork from **History**), `decisions.md` starts with that session's earlier picks, and those of every session it continued in turn.
 
 If vc stops while a screen is waiting (it crashed, you pressed Ctrl-C, or you switched sessions), open that session again from **History**, with `vc --fork <session-id>` or `vc --continue`, or press **Resume session** when Claude Code stopped. Its screens come back in the pane, and the one that was waiting waits again. Claude's original call ended with the old run, so **Send** delivers your answer to Claude as a chat message. A screen you left on purpose, with **Stop** or **Back to CLI**, is not reopened. Screens are not brought back for **New session** or a rewind. Files a restored screen links to are served only if they are in the current run's `content/` folder.
 

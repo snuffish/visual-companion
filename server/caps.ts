@@ -55,17 +55,23 @@ export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
         if (typeof c.carried !== "boolean") throw new Error(`comment ${i + 1} carried must be true or false`);
         if (c.carried) comment.carried = true;
       }
+      if (c.choice !== undefined) comment.choice = str(c.choice, CAPS.label, `comment ${i + 1} choice`);
+      if (c.part !== undefined) comment.part = str(c.part, CAPS.label, `comment ${i + 1} part`);
       return comment;
     });
     const message = raw.message === undefined ? "" : str(raw.message, CAPS.message, "message");
     const value: ScreenResult = { choices, fields, ranks, sliders, comments, message };
+    if (raw.mix !== undefined) {
+      const mix = entries(raw.mix, "mix").map(([k, v]) => [str(k, CAPS.label, "mix part"), str(v, CAPS.label, `mix ${k}`)] as const);
+      if (mix.length) value.mix = Object.fromEntries(mix);
+    }
     if (raw.recommended !== undefined) value.recommended = list(raw.recommended, "recommended").map((r, i) => str(r, CAPS.label, `recommended ${i + 1}`));
     if (raw.labels !== undefined) {
       // A title only for a choice the result names: picked or recommended.
-      const known = new Set([...choices, ...(value.recommended ?? [])]);
+      const known = new Set([...choices, ...(value.recommended ?? []), ...Object.values(value.mix ?? {}), ...comments.flatMap((c) => (c.choice ? [c.choice] : []))]);
       value.labels = Object.fromEntries(
         entries(raw.labels, "labels").map(([k, v]) => {
-          if (!known.has(k)) throw new Error(`label ${k} is not a picked or recommended choice`);
+          if (!known.has(k)) throw new Error(`label ${k} is not a choice the result names`);
           return [k, str(v, CAPS.label, `label ${k}`)];
         }),
       );

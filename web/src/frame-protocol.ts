@@ -13,7 +13,10 @@ export type ScreenState = {
   ranks: Record<string, string[]>;
   sliders: Record<string, number>;
   /** `carried`: came over from the earlier version of the screen, and the user kept it. */
-  comments: { selector: string; note: string; carried?: boolean }[];
+  /** `choice`/`part`: the option and the `data-part` the commented element sits in, if any. */
+  comments: { selector: string; note: string; carried?: boolean; choice?: string; part?: string }[];
+  /** Mix and match: `data-part` name → the choice value whose version of that part the user wants. */
+  mix?: Record<string, string>;
   /** Picked and recommended choice values → the option's title. */
   labels?: Record<string, string>;
   /** Choice values whose option carries `.recommended`. */

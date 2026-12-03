@@ -18,6 +18,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function summarize(s: ScreenState, rankTouched: boolean, label: (choice: string) => string = (c) => c): string {
   const parts: string[] = [];
   if (s.choices.length) parts.push(`Picked: ${s.choices.map(label).join(", ")}`);
+  const mix = Object.entries(s.mix ?? {});
+  if (mix.length) parts.push(mix.map(([part, choice]) => `${part} from ${label(choice)}`).join(", "));
   if (rankTouched) parts.push("Rank set");
   const sliders = Object.keys(s.sliders).length;
   if (sliders) parts.push(plural(sliders, "slider"));
@@ -98,6 +100,50 @@ export function install(doc: Document, post: Post): Runtime {
 
   const choices = () => Array.from(root.querySelectorAll(".selected[data-choice]")).map((el) => (el as HTMLElement).dataset.choice!);
 
+  // ---- Mix and match: an option's [data-part] can be taken into the pick from another option.
+  /** Part name → the choice value whose version of the part the user took. */
+  const mixed = new Map<string, string>();
+  const partOf = (el: Element) => {
+    const part = el.closest<HTMLElement>("[data-part]");
+    const choice = part?.closest<HTMLElement>("[data-choice]");
+    return part && choice && root.contains(choice) ? { part: part.dataset.part!, choice: choice.dataset.choice! } : null;
+  };
+  /** Parts the user can mix: a name used in at least two options. */
+  const mixable = (() => {
+    const seen = new Map<string, Set<string>>();
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-choice] [data-part]"))) {
+      const at = partOf(el);
+      if (at?.part) (seen.get(at.part) ?? seen.set(at.part, new Set()).get(at.part)!).add(at.choice);
+    }
+    return new Set([...seen].filter(([, c]) => c.size > 1).map(([p]) => p));
+  })();
+  const partButtons: { button: HTMLButtonElement; el: HTMLElement; part: string; choice: string }[] = [];
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-choice] [data-part]"))) {
+    const at = partOf(el);
+    if (!at || !mixable.has(at.part)) continue;
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.className = "vc-part-use";
+    el.classList.add("vc-part");
+    el.appendChild(button);
+    partButtons.push({ button, el, ...at });
+  }
+  const showMix = () => {
+    for (const b of partButtons) {
+      const on = mixed.get(b.part) === b.choice;
+      b.button.textContent = on ? `✓ ${b.part} from here` : `Use this ${b.part}`;
+      b.button.setAttribute("aria-pressed", String(on));
+      b.button.title = on ? `Your pick takes its ${b.part} from this option; click to undo` : `Take this ${b.part} into your pick, whichever option you picked`;
+      b.el.classList.toggle("vc-part-on", on);
+    }
+  };
+  showMix();
+  /** Mixed parts, less any taken from the option that is picked anyway. */
+  const mix = (picked: string[]): Record<string, string> | undefined => {
+    const out = Object.fromEntries([...mixed].filter(([, c]) => !(picked.length === 1 && picked[0] === c)));
+    return Object.keys(out).length ? out : undefined;
+  };
+
   const fields = (): Record<string, string> => {
     const out: Record<string, string> = {};
     for (const el of Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input[name], select[name], textarea[name]"))) {
@@ -140,15 +186,29 @@ export function install(doc: Document, post: Post): Runtime {
   const state = (): ScreenState => {
     const picked = choices();
     const rec = recommended();
+    const m = mix(picked);
+    const notes = comments.map((c) => {
+      const at = c.el.closest<HTMLElement>("[data-choice]");
+      const part = c.el.closest<HTMLElement>("[data-part]");
+      return {
+        selector: selectorFor(c.el, root),
+        note: c.note,
+        ...(c.carried ? { carried: true } : {}),
+        ...(at && root.contains(at) ? { choice: at.dataset.choice! } : {}),
+        ...(part && root.contains(part) && part.dataset.part ? { part: part.dataset.part } : {}),
+      };
+    });
+    const named = [...picked, ...rec, ...Object.values(m ?? {}), ...notes.flatMap((n) => (n.choice ? [n.choice] : []))];
     return {
       choices: picked,
       fields: fields(),
       ranks: ranks(),
       sliders: sliders(),
-      comments: comments.map((c) => ({ selector: selectorFor(c.el, root), note: c.note, ...(c.carried ? { carried: true } : {}) })),
-      // Titles of the picked and recommended options, so the decision log reads as words, not values.
-      labels: Object.fromEntries([...new Set([...picked, ...rec])].map((v) => [v, title(v)])),
+      comments: notes,
+      // Titles of every option the result names, so the decision log reads as words, not values.
+      labels: Object.fromEntries([...new Set(named)].map((v) => [v, title(v)])),
       recommended: rec,
+      ...(m ? { mix: m } : {}),
     };
   };
 
@@ -390,6 +450,17 @@ export function install(doc: Document, post: Post): Runtime {
     (e) => {
       const target = e.target as Element | null;
       if (!target || list.contains(target) || target.closest(".vc-comment")) return;
+      const use = partButtons.find((b) => b.button === target.closest(".vc-part-use"));
+      if (use) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (mixed.get(use.part) === use.choice) mixed.delete(use.part);
+        else mixed.set(use.part, use.choice);
+        showMix();
+        post({ vc: "screen", type: "event", event: { type: "mix", part: use.part, choice: mixed.get(use.part) ?? null } });
+        report();
+        return;
+      }
       if (commenting) {
         if (!root.contains(target)) return;
         e.preventDefault();
@@ -495,6 +566,13 @@ export function install(doc: Document, post: Post): Runtime {
       // Updates the value label and the CSS variables, as dragging does.
       el.dispatchEvent(new win.Event("input"));
     }
+
+    mixed.clear();
+    const mx = isRecord(raw.mix) ? raw.mix : {};
+    for (const [part, choice] of Object.entries(mx)) {
+      if (typeof choice === "string" && partButtons.some((b) => b.part === part && b.choice === choice)) mixed.set(part, choice);
+    }
+    showMix();
 
     const saved = Array.isArray(raw.comments) ? raw.comments.slice(0, RESTORE_MAX_COMMENTS) : [];
     for (const c of saved) {
