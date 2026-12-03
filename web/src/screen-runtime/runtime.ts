@@ -74,7 +74,12 @@ export type Runtime = {
   setCommentMode: (on: boolean) => void;
   commentMode: () => boolean;
   handle: (m: ParentMsg) => void;
+  /** Puts saved picks back: choices, fields, rank order, sliders and comments. */
+  apply: (s: unknown) => void;
 };
+
+/** Most comments a restore re-creates. */
+const RESTORE_MAX_COMMENTS = 100;
 
 export function install(doc: Document, post: Post): Runtime {
   const win = doc.defaultView!;
@@ -283,7 +288,8 @@ export function install(doc: Document, post: Post): Runtime {
     relayout();
   };
 
-  const addComment = (el: Element, x: number, y: number, note = "") => {
+  /** `restoring`: put back from a saved state, so no focus jump and no click event for the log. */
+  const addComment = (el: Element, x: number, y: number, note = "", restoring = false) => {
     const pin = doc.createElement("div");
     pin.className = "vc-pin";
     const outline = doc.createElement("div");
@@ -358,6 +364,7 @@ export function install(doc: Document, post: Post): Runtime {
         jump();
       }
     });
+    if (restoring) return c;
     text.focus();
     post({ vc: "screen", type: "event", event: { type: "comment", selector: selectorFor(el, root) } });
     report();
@@ -417,11 +424,86 @@ export function install(doc: Document, post: Post): Runtime {
   doc.addEventListener("selectionchange", reportSelection);
   win.addEventListener("scroll", reportSelection, true);
 
+  /** The element a saved comment selector names, or null when it no longer exists. */
+  const findSelector = (sel: string): Element | null => {
+    try {
+      if (sel === ":scope" || (root.id && sel === `#${root.id}`)) return root;
+      const el = sel.startsWith(":scope") ? root.querySelector(sel) : doc.querySelector(sel);
+      return el && (el === root || root.contains(el)) ? el : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+  const apply = (raw: unknown) => {
+    if (!isRecord(raw)) return;
+    const picked = new Set(strings(raw.choices));
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-choice]"))) el.classList.toggle("selected", picked.has(el.dataset.choice!));
+
+    const f = isRecord(raw.fields) ? raw.fields : {};
+    for (const el of Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input[name], select[name], textarea[name]"))) {
+      const v = f[el.name];
+      if (typeof v !== "string") continue;
+      if (el instanceof win.HTMLInputElement) {
+        if (el.type === "range") continue;
+        if (el.type === "radio") {
+          el.checked = el.value === v;
+          continue;
+        }
+        if (el.type === "checkbox") {
+          el.checked = v === "true";
+          continue;
+        }
+      }
+      el.value = v;
+    }
+
+    const r = isRecord(raw.ranks) ? raw.ranks : {};
+    for (const l of Array.from(root.querySelectorAll<HTMLElement>("[data-rank]"))) {
+      const order = strings(r[l.dataset.rank!]);
+      if (!order.length) continue;
+      const items = rankItems(l);
+      const before = items.map(rankLabel).join("\n");
+      const at = (item: Element) => {
+        const i = order.indexOf(rankLabel(item));
+        return i < 0 ? order.length : i;
+      };
+      // Items the saved order does not name keep their place after the named ones.
+      const sorted = items.map((item, i) => ({ item, i })).sort((a, b) => at(a.item) - at(b.item) || a.i - b.i);
+      for (const { item } of sorted) l.appendChild(item);
+      renumber(l);
+      if (rankItems(l).map(rankLabel).join("\n") !== before) rankTouched = true;
+    }
+
+    const sl = isRecord(raw.sliders) ? raw.sliders : {};
+    for (const el of Array.from(root.querySelectorAll<HTMLInputElement>('input[type="range"][name]'))) {
+      const v = sl[el.name];
+      if (typeof v !== "number" || !Number.isFinite(v)) continue;
+      el.value = String(v);
+      // Updates the value label and the CSS variables, as dragging does.
+      el.dispatchEvent(new win.Event("input"));
+    }
+
+    const saved = Array.isArray(raw.comments) ? raw.comments.slice(0, RESTORE_MAX_COMMENTS) : [];
+    for (const c of saved) {
+      if (!isRecord(c) || typeof c.selector !== "string" || typeof c.note !== "string") continue;
+      const el = findSelector(c.selector);
+      if (!el) continue;
+      const box = el.getBoundingClientRect();
+      addComment(el, box.left + box.width / 2, box.top + box.height / 2, c.note, true);
+    }
+    report();
+  };
+
   const handle = (m: ParentMsg) => {
     if (m.type === "collect") {
       const s = state();
       post({ vc: "screen", type: "collected", state: s, summary: summarize(s, rankTouched, title) });
     } else if (m.type === "comment-mode") setCommentMode(Boolean(m.on));
+    else if (m.type === "restore") apply(m.state);
   };
 
   win.addEventListener("message", (e: MessageEvent) => {
@@ -431,7 +513,7 @@ export function install(doc: Document, post: Post): Runtime {
   });
 
   report();
-  return { state, setCommentMode, commentMode: () => commenting, handle };
+  return { state, setCommentMode, commentMode: () => commenting, handle, apply };
 }
 
 if (typeof window !== "undefined" && window.parent !== window) {

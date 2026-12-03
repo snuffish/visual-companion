@@ -387,7 +387,8 @@ async function main(): Promise<number> {
       }
       const resumeId = next.resume && !next.resume.fork ? next.resume.id : null;
       hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: resumeId, ...(resumeId ? { resumed: true } : {}) }, next.history);
-      if (target.kind === "fork") restoreScreens(target.sessionId, next.cwd);
+      // A fork or an in-place Resume continues that session: its screens come back, a waiting one waits again.
+      if (target.kind === "fork" || target.kind === "resume") restoreScreens(target.sessionId, next.cwd);
       let trust = next.trusted;
       if (trust === null) {
         trust = await hub.cards.askTrust(next.cwd);

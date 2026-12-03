@@ -21,6 +21,7 @@ import {
 } from "./components";
 import { ChatConnection } from "./chat-connection";
 import { HistoryPanel } from "./HistoryPanel";
+import { clearScreenDraft, screenDraftKey } from "./screen-draft";
 import { Connection, type Dropped } from "./connection";
 import { QuestionPane } from "./QuestionPane";
 import { ScreenPane, type ScreenPaneHandle } from "./ScreenPane";
@@ -235,6 +236,15 @@ function AppBody({ connect }: { connect: boolean }) {
     if (draftThread.current) saveDraft(draftThread.current, draft);
   }, [draft]);
 
+  // A screen that stops waiting (sent, superseded, cancelled) has no picks left to save.
+  const waitingDraft = useRef<{ id: string; key: string } | null>(null);
+  useEffect(() => {
+    const cur = state.screen && state.threadId ? { id: state.screen.id, key: screenDraftKey(state.threadId, state.screen.file) } : null;
+    const prev = waitingDraft.current;
+    if (prev && prev.id !== cur?.id) clearScreenDraft(prev.key);
+    waitingDraft.current = cur;
+  }, [state.screen, state.threadId]);
+
   const [historyOpen, setHistoryOpen] = useState(false);
   const openHistory = () => {
     setHistoryOpen(true);
@@ -406,6 +416,7 @@ function AppBody({ connect }: { connect: boolean }) {
                   onSelection={onScreenSelection}
                   nav={previewed ? undefined : nav}
                   hidden={previewed !== null}
+                  draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
                 />
               )}
               {previewed && (

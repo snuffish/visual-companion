@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { CAPS, type ScreenCard } from "../../server/protocol";
 import { QUOTE_MAX, screenMessage, screenOrigin, type ParentMsg, type ScreenState } from "./frame-protocol";
 import type { QuoteSelection } from "./quote";
+import { loadScreenDraft, saveScreenDraft } from "./screen-draft";
 
 export type ScreenPaneHandle = {
   /** Current picks from the frame (asks it, falls back to the last state it reported). */
@@ -27,6 +28,8 @@ type Props = {
   preview?: { onExit: () => void; exitLabel: string } | null;
   /** Kept mounted but out of view while an earlier screen is previewed, so its picks survive. */
   hidden?: boolean;
+  /** Set while the screen waits for the user: picks and the note are saved under it and put back after a reload. */
+  draftKey?: string;
 };
 
 export type ScreenNav = { index: number; total: number; onBack?: () => void; onForward?: () => void };
@@ -51,20 +54,33 @@ export function ScreenSteps({ nav }: { nav: ScreenNav }) {
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
-export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden }, ref) {
+export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const last = useRef<ScreenState>(EMPTY);
   const waiters = useRef<((s: ScreenState) => void)[]>([]);
   const [summary, setSummary] = useState("Nothing picked yet");
   const [commentMode, setCommentMode] = useState(false);
   const [note, setNote] = useState("");
+  /** No state from this frame yet: its first report is where saved picks go back in. */
+  const fresh = useRef(true);
+  const draft = useRef(draftKey);
+  draft.current = preview || sent ? undefined : draftKey;
+  const noteRef = useRef(note);
+  noteRef.current = note;
 
   useEffect(() => {
+    fresh.current = true;
     last.current = EMPTY;
     setSummary("Nothing picked yet");
     setCommentMode(false);
     setNote("");
   }, [screen.id]);
+
+  const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, screenOrigin(screen.url));
+
+  useEffect(() => {
+    if (draft.current && !fresh.current) saveScreenDraft(draft.current, { state: last.current, note });
+  }, [note]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -73,6 +89,17 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
       if (m.type === "state" || m.type === "collected") {
         last.current = m.state;
         setSummary(m.summary);
+        const key = draft.current;
+        if (key && m.type === "state") {
+          const saved = fresh.current ? loadScreenDraft(key) : null;
+          fresh.current = false;
+          if (saved) {
+            // The frame answers with a state report of its own, which is saved then.
+            post({ vc: "parent", type: "restore", state: saved.state });
+            last.current = saved.state;
+            if (saved.note) setNote(saved.note);
+          } else saveScreenDraft(key, { state: m.state, note: noteRef.current });
+        }
         if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
       } else if (m.type === "comment-mode") setCommentMode(m.on);
       else if (m.type === "event") {
@@ -89,7 +116,6 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     return () => window.removeEventListener("message", onMessage);
   }, [onEvent, onSelection, screen.file, preview]);
 
-  const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, screenOrigin(screen.url));
 
   useImperativeHandle(ref, () => ({
     collect: () =>

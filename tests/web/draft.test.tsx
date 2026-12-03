@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../web/src/App";
+import { screenDraftKey } from "../../web/src/screen-draft";
 
 afterEach(() => {
   cleanup();
@@ -65,3 +66,20 @@ describe("composer draft", () => {
     expect(box().value).toBe("for t1");
   });
 });
+
+describe("screen picks draft", () => {
+  it("is dropped once the screen stops waiting, and kept across a reconnect hello", async () => {
+    const screenCard = { id: "s1", file: "layout.html", index: 1, total: 1, url: "http://127.0.0.1:5001/cap/c/s1" };
+    const key = screenDraftKey("t1", "layout.html");
+    const sock = fakeSocket();
+    render(<App />);
+    await tick();
+    await sock.push({ ...hello("t1"), screen: screenCard, screens: [screenCard] });
+    sessionStorage.setItem(key, JSON.stringify({ state: { choices: ["b"] }, note: "" }));
+    await sock.push({ ...hello("t1"), screen: screenCard, screens: [screenCard] });
+    expect(sessionStorage.getItem(key)).not.toBeNull();
+    await sock.push({ type: "screen-closed", id: "s1", status: "sent" });
+    expect(sessionStorage.getItem(key)).toBeNull();
+  });
+});
+

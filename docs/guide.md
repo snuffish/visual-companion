@@ -37,7 +37,9 @@ Each screen is saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<a
 
 `decisions.md` in the same folder is the session's decision log, rewritten after every send: per screen, the options you picked (by title), the one Claude recommended and whether you followed or overrode it, the commit the code was at, and your message. Each `results.jsonl` line carries the same: `labels` (value → title), `recommended`, `followedRecommendation` and `head`.
 
-If vc stops while a screen is waiting (it crashed, you pressed Ctrl-C, or you switched sessions), open that session again from **History** or with `vc --fork <session-id>`. Its screens come back in the pane, and the one that was waiting waits again. Claude's original call ended with the old run, so **Send** delivers your answer to Claude as a chat message. A screen you left on purpose, with **Stop** or **Back to CLI**, is not reopened. Screens are not brought back for **New session** or a rewind. Files a restored screen links to are served only if they are in the current run's `content/` folder.
+If vc stops while a screen is waiting (it crashed, you pressed Ctrl-C, or you switched sessions), open that session again from **History**, with `vc --fork <session-id>` or `vc --continue`, or press **Resume session** when Claude Code stopped. Its screens come back in the pane, and the one that was waiting waits again. Claude's original call ended with the old run, so **Send** delivers your answer to Claude as a chat message. A screen you left on purpose, with **Stop** or **Back to CLI**, is not reopened. Screens are not brought back for **New session** or a rewind. Files a restored screen links to are served only if they are in the current run's `content/` folder.
+
+Reloading the tab keeps what you did on a waiting screen: picks, form fields, rank order, sliders, comments and the message beside **Send**. They are kept in the tab until the screen is sent or closed. A restored comment's pin sits in the middle of its element. Anything the screen no longer has (a removed option, a comment on a deleted element) is dropped.
 
 ## Build contract
 

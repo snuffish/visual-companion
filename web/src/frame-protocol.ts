@@ -27,7 +27,11 @@ export type FrameMsg =
   /** Text selected in the frame, with its box in frame coordinates; empty text when the selection ends. */
   | { vc: "screen"; type: "selection"; text: string; rect: SelectionRect | null };
 
-export type ParentMsg = { vc: "parent"; type: "collect" } | { vc: "parent"; type: "comment-mode"; on: boolean };
+export type ParentMsg =
+  | { vc: "parent"; type: "collect" }
+  | { vc: "parent"; type: "comment-mode"; on: boolean }
+  /** Picks saved before a reload: the frame puts them back. */
+  | { vc: "parent"; type: "restore"; state: ScreenState };
 
 const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "selection"]);
 
