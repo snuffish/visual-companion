@@ -93,7 +93,7 @@ Each run also appends to `screens.jsonl` in its app-session folder: a `shown` li
 - an approval card answered in the page;
 - Save to repo with its folder card.
 
-`tests/plugin/plugin-load.test.ts` starts a real Claude Code child with the plugin and a prompt that never yields (no model turn, no tokens), in a fresh temp folder, and checks `supportedCommands()`. It runs only with `VC_PLUGIN_SMOKE=1`, since it needs `claude` and the token file. On 2026-12-04 (SDK 0.3.335) it listed the skill as `vc:redesign` with `settingSources: ["user"]` (an untrusted folder) and with all three sources, so the plugin loads whether or not the user trusts the folder. It now expects all three skills, `vc:redesign`, `vc:explain` and `vc:triage`, under both settings (passing on 2026-12-04).
+`tests/plugin/plugin-load.test.ts` starts a real Claude Code child with the plugin and a prompt that never yields (no model turn, no tokens), in a fresh temp folder, and checks `supportedCommands()`. It runs only with `VC_PLUGIN_SMOKE=1`, since it needs `claude` and the token file. On 2026-12-04 (SDK 0.3.335) it listed the skill as `vc:redesign` with `settingSources: ["user"]` (an untrusted folder) and with all three sources, so the plugin loads whether or not the user trusts the folder. It now expects all four skills, `vc:redesign`, `vc:explain`, `vc:triage` and `vc:suggest`, under both settings.
 
 Locally the suite is skipped when no Chrome (`VC_CHROME`, `CHROME` or the usual paths) or no build is found. In CI either one missing is an error.
 
