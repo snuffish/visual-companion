@@ -12,21 +12,22 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:onboard [<role or goal>]`](#vconboard) | Learning a repo you are new to | A route you marked stop by stop, and your first task | No, unless you ask for `ONBOARDING.md` |
 | [`/vc:testgap [<folder>]`](#vctestgap) | Finding where tests are missing, riskiest first | Gaps you marked Write, Later or Skip, each with a test sketch | No |
 | [`/vc:postmortem <incident>`](#vcpostmortem) | Writing up an incident, blameless | A timeline, the causes you weighed, and actions with owners | No |
+| [`/vc:upgrade [<package>]`](#vcupgrade) | Bringing outdated dependencies up to date | Upgraded batches with green checks, and a record of what you pinned | Only the install commands on the plan you send |
 | [`/vc:schema [<area or table>]`](#vcschema) | Seeing the data model and planning a change to it | Changes you marked Do, Change or Drop, each with draft migration SQL and its risk | No, and it runs no migration |
 
 The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
 
 ## How the skills work
 
-All of them follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
+They all follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
 
 - **One screen per step.** Each step is a screen in the pane, and Claude waits for your **Send** before the next one. It never puts two steps on one screen.
 - **A recommendation on top.** Every screen that asks you to choose opens with Claude's pick and its cost, and tags that option **Recommended**. Picking another one is fine; `decisions.md` records whether you followed it.
 - **Defer and Ask someone else.** The menu next to **Send** leaves a question open. Claude lists it in chat as open, builds nothing that depends on it, and goes on with the rest.
 - **Your message counts.** The note beside **Send**, comments and drawings count as much as a chat message.
-- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`, `testgap-src-map.html`, `schema-all-map.html`), so `decisions.md` shows which page, area, PR, decision, bug or tour each pick was for.
-- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem` and `/vc:schema` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
-- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem` and `/vc:schema` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
+- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`, `testgap-src-map.html`, `upgrade-plan-run.html`, `schema-all-map.html`), so `decisions.md` shows which page, area, PR, decision, bug, tour, upgrade or data model each pick was for.
+- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade` and `/vc:schema` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
+- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade` and `/vc:schema` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
 - **Mixed picks are shown first.** When you take a part from another option, press **Show combined** on your pick before you send and Claude goes straight on; otherwise it shows the combination before it builds anything. See [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
 
 ## /vc:redesign
@@ -202,6 +203,25 @@ Claude edits nothing in the project, except `ONBOARDING.md` when you turn the sw
 5. **Record.** `postmortem-<id>.md`: a summary, the timeline, the causal chain from your arrows, the factors with their weights, and the actions with owners and dates. Writing it into the repo is a separate request.
 
 What you paste stays in the session folder: Claude quotes only the lines that matter, with tokens and email addresses redacted, and writes no log into the project. It edits no project file and runs only read-only commands.
+
+## /vc:upgrade
+
+`/vc:upgrade [<package>]` goes through the repo's outdated dependencies with you, then runs the upgrades you approve, batch by batch. With a package name it covers only that package.
+
+![Package cards: u2 express 4.19.2 → 5.1.0, a major bump, with the two breaking changes that touch this repo and the lines that use them (src/app.js:6 and :9), marked Upgrade; u3 typescript, a minor dev bump, below it](images/skill-upgrade.png)
+
+1. **Data.** Claude reads `npm outdated --json` (or `pnpm outdated`, `pip list --outdated`, `cargo outdated`), and for each major bump the package's release notes through `gh api`, and the files and lines in the repo that use what they break. No screen; nothing is installed.
+2. **Overview.** How many bumps are patch, minor and major, and the batches Claude recommends: every patch and minor bump together, each major alone.
+3. **Packages.** One card per package: from → to, the breaking changes that touch this repo with the file and line, the files that import it, and the risk. Mark each **Upgrade** (alone), **Batch** (with the small bumps), **Pin** (keep this version; say why in the note) or **Skip**.
+4. **Plan.** The exact install command for each batch, with exact versions, the checks that run after it (the repo's `typecheck` and `test` scripts) and the command that reverts it. Sending this screen approves exactly these commands; a change to one comes back as a new version of the plan first.
+
+   ![The plan: b1 installs dotenv@16.4.5 and zod@3.23.8, b2 installs express@5.1.0, each followed by npm test and with its revert command](images/skill-upgrade-plan.png)
+
+5. **Run.** A board that does not block: each batch's command and checks turn ✓ or ✗ as they run. At the first red check Claude stops, shows its output, and asks **Fix** (the fix comes on its own screen before any edit), **Revert batch** or **Stop**.
+6. **Record.** `upgrade-plan.md`: each package's verdict, batch and result. Run `/vc:upgrade` again and pinned or skipped packages stay out until a new major is out.
+
+Claude runs no install, update or script that was not on the plan you sent, reads release notes only through `gh`, and commits nothing.
+
 ## /vc:schema
 
 `/vc:schema [<area or table>]` maps the data model as tables in lanes, then plans a change to it as cards with the draft migration SQL and its risk. With a table, it maps that table and the ones one relation away; with no argument, every table. It reads only: it runs no migration, connects to no database and edits nothing. When it finds no schema, it says where it looked and stops.
@@ -235,6 +255,7 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `ONBOARDING.md` | `/vc:onboard`, only when you turn it on | The same, in the project; never committed by vc |
 | `testgap-<folder>.md` | `/vc:testgap` | The coverage source, and each gap's risk, pick, note and test sketch |
 | `postmortem-<id>.md` | `/vc:postmortem` | The summary, timeline, causes with weights, and actions with owners; blameless |
+| `upgrade-plan.md` | `/vc:upgrade` | Per package: the verdict, the batch and its result; why a package is pinned |
 | `schema-<area>.md` | `/vc:schema` | The schema sources, and each change's pick, note, draft migration SQL and risk |
 
 The `.md` records are written by vc's `save_skill_record` tool, one per skill and slug (a later run replaces it), and each save adds a `skill-record` line to `results.jsonl`. To write a skill of your own on the same parts, see [Writing a vc skill](writing-skills.md).

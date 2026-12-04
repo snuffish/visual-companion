@@ -67,6 +67,7 @@ describe("bundled plugin", () => {
     onboard: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
     testgap: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
     postmortem: ["screens.md", "resume.md", "cards.md", "record.md"],
+    upgrade: ["screens.md", "resume.md", "cards.md", "record.md"],
     schema: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
   };
 
