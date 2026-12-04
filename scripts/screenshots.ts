@@ -388,6 +388,21 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "mix-combined",
+    setup: (hub) => {
+      intro(hub, "Lay out the account settings page", "Three layouts on screen. Each header and body can be taken from another option.");
+      void hub.screens.show("account-layout.html", MIX);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="b"] h3').click();
+      const tabs = frame.locator('[data-choice="c"] [data-part="header"]');
+      await tabs.hover();
+      await tabs.locator(".vc-part-use").click();
+      await frame.getByRole("button", { name: "Show combined" }).click();
+    },
+  },
+  {
     name: "draw",
     setup: (hub) => {
       intro(hub, "Show me 3 header styles for the account settings page", "On screen: three header styles. Drag a box over anything that feels off.");

@@ -95,3 +95,90 @@ describe("web/src/screen-runtime/runtime.ts mix and match", () => {
     expect(rt.state()).toMatchObject({ choices: ["b"], scores: { b: { Effort: 2 } }, mix: { rollout: "a" } });
   });
 });
+
+describe("runtime combined view of a mixed pick", () => {
+  const combine = () => $('[data-choice="b"] .vc-combine');
+  const lastSummary = () => (posted.filter((m) => m.type === "state").at(-1) as Extract<FrameMsg, { type: "state" }>).summary;
+
+  it("offers Show combined on the single pick only while something is mixed in", () => {
+    install(document, (m) => posted.push(m));
+    expect(document.querySelector(".vc-combine")).toBeNull();
+    click($('[data-choice="b"]'));
+    expect(document.querySelector(".vc-combine")).toBeNull();
+    click(use("c", "header"));
+    expect(combine().textContent).toBe("Show combined");
+    expect($('[data-choice="b"] .vc-combine-note').textContent).toBe("header from Tabbed");
+  });
+
+  it("swaps the other option's part in place, reports mixSeen, and undoes", () => {
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="b"]'));
+    click(use("a", "header"));
+    click(combine());
+    const own = $('[data-choice="b"] [data-part="header"]:not([data-vc-combined])');
+    const copy = $('[data-choice="b"] [data-vc-combined]') as HTMLElement;
+    expect(own.hasAttribute("data-vc-swapped")).toBe(true);
+    expect(copy.textContent).toBe("A header");
+    // The copy is Claude's markup: no Use button, and no duplicate id.
+    expect(copy.querySelector(".vc-part-use")).toBeNull();
+    expect(copy.id).toBe("");
+    expect(copy.getAttribute("data-vc-combined")).toBe("Plain");
+    expect(rt.state()).toMatchObject({ choices: ["b"], mix: { header: "a" }, mixSeen: true });
+    expect(lastSummary()).toBe("Picked: Split · header from Plain · shown combined");
+    // The pick still reads as the option, not the copy's text.
+    expect(rt.state().labels?.b).toBe("Split");
+    click(combine());
+    expect(document.querySelector("[data-vc-combined]")).toBeNull();
+    expect(document.querySelector("[data-vc-swapped]")).toBeNull();
+    expect(rt.state().mixSeen).toBeUndefined();
+    expect(posted.filter((m) => m.type === "event" && m.event.type === "combined").map((m) => (m as unknown as { event: { on: boolean } }).event.on)).toEqual([true, false]);
+  });
+
+  it("follows a changed mix and turns off when the pick changes", () => {
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="b"]'));
+    click(use("a", "header"));
+    click(combine());
+    click(use("c", "header"));
+    expect($('[data-choice="b"] [data-vc-combined]').textContent).toBe("C header");
+    expect(rt.state().mixSeen).toBe(true);
+    click($('[data-choice="a"]'));
+    expect(document.querySelector("[data-vc-combined]")).toBeNull();
+    expect(rt.state().mixSeen).toBeUndefined();
+  });
+
+  it("does not count as seen when a mixed part has no place in the pick", () => {
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="c"]'));
+    click(use("a", "footer"));
+    click($('[data-choice="c"] .vc-combine'));
+    expect(rt.state().mixSeen).toBeUndefined();
+    expect($('[data-choice="c"] .vc-combine-note').textContent).toMatch(/in part/);
+  });
+
+  it("sends the combined markup with Collect: Claude's markup, the part swapped, the pick marked", () => {
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="b"]'));
+    click(use("c", "header"));
+    click(combine());
+    rt.handle({ vc: "parent", type: "collect" });
+    const collected = posted.find((m) => m.type === "collected") as Extract<FrameMsg, { type: "collected" }>;
+    expect(collected.state.mixSeen).toBe(true);
+    const html = collected.combined!;
+    expect(html).toContain("C header");
+    expect(html).not.toContain("B header");
+    expect(html).not.toContain("vc-");
+    expect(html).toMatch(/class="option selected" data-choice="b"/);
+    // C's own header is still in C.
+    expect(html.match(/C header/g)).toHaveLength(2);
+  });
+
+  it("comes back on with restore", () => {
+    const rt = install(document, (m) => posted.push(m));
+    rt.apply({ choices: ["b"], mix: { header: "c" }, mixSeen: true });
+    expect($('[data-choice="b"] [data-vc-combined]').textContent).toBe("C header");
+    expect(rt.state().mixSeen).toBe(true);
+    rt.apply({ choices: ["b"], mix: { header: "c" } });
+    expect(document.querySelector("[data-vc-combined]")).toBeNull();
+  });
+});

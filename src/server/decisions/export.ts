@@ -12,7 +12,7 @@ export type ExportInput = {
   session: string | null;
   date: Date;
   /** Every screen shown, oldest first, with the HTML Claude wrote; `dir` holds its `files/` (default `contentDir`). */
-  screens: { file: string; html: string; dir?: string }[];
+  screens: { file: string; html: string; dir?: string; combinedOf?: string }[];
   /** results.jsonl lines: this run's and those of the runs this session continues. */
   lines: LogLine[];
   contracts: Contract[];
@@ -114,7 +114,8 @@ export function renderExport(input: ExportInput): string {
   for (const l of input.lines) if (l.type === "compare-approved" && typeof l.screen === "string") approved.set(l.screen, l);
   const project = input.cwd.split(/[\\/]/).filter(Boolean).pop() ?? input.cwd;
   const title = `${project}: Visual Companion session, ${input.date.toISOString().slice(0, 10)}`;
-  const toc = input.screens.map((s, i) => `<li><a href="#s${i + 1}">${esc(s.file)}</a>${lastPick.get(s.file) ? "" : ' <span class="muted">(not sent)</span>'}</li>`).join("");
+  const note = (s: ExportInput["screens"][number]) => (s.combinedOf ? ` <span class="muted">(the mixed pick on ${esc(s.combinedOf)}, as the user saw it)</span>` : lastPick.get(s.file) ? "" : ' <span class="muted">(not sent)</span>');
+  const toc = input.screens.map((s, i) => `<li><a href="#s${i + 1}">${esc(s.file)}</a>${note(s)}</li>`).join("");
   const sections = input.screens
     .map((s, i) => {
       const pick = lastPick.get(s.file) ?? null;
@@ -122,7 +123,7 @@ export function renderExport(input: ExportInput): string {
       return `<section class="screen" id="s${i + 1}">
 <h2>${i + 1}. ${esc(s.file)}</h2>
 <iframe sandbox title="${esc(s.file)}" loading="lazy" srcdoc="${esc(staticScreen(s.html, s.dir ?? input.contentDir, pick, input))}"></iframe>
-${pick ? answer(pick, input.sessionDir) : '<p class="muted">Not sent: Claude moved on, or the user left this screen.</p>'}
+${pick ? answer(pick, input.sessionDir) : s.combinedOf ? `<p class="muted">The pick on ${esc(s.combinedOf)} with the mixed parts swapped in, as the user looked at it before sending.</p>` : '<p class="muted">Not sent: Claude moved on, or the user left this screen.</p>'}
 ${build ? `<p><b>Build approved</b>${typeof build.head === "string" ? ` at <code>${esc(build.head.slice(0, 12))}</code>` : ""}.</p>` : ""}
 </section>`;
     })

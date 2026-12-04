@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import type { ClientMsg, ScreenDiffResult, ServerMsg } from "../../shared/protocol.js";
@@ -7,10 +7,10 @@ import type { CardBroker } from "../agent/permissions.js";
 import { GENERATED_SCREEN, type ContractStore } from "../decisions/contract.js";
 import { saveDecision } from "../decisions/decision-record.js";
 import { readResultsLog } from "../decisions/decisions.js";
-import { renderExport } from "../decisions/export.js";
+import { renderExport, type ExportInput } from "../decisions/export.js";
 import { mixGateReason, pendingMix } from "../decisions/mix-gate.js";
 import { restoredAnswerText, type FoundScreens } from "../screens/screen-log.js";
-import type { ScreenBroker, ScreenOutcome } from "../screens/show-screen.js";
+import { combinedName, type ScreenBroker, type ScreenOutcome } from "../screens/show-screen.js";
 import { checkImages } from "./caps.js";
 import { AGENT_STOPPED, replyError, type HubCore } from "./hub-core.js";
 import type { Client } from "./hub-types.js";
@@ -77,7 +77,7 @@ export class ScreenController {
     }
     const images = checkImages(msg.images);
     if (!images.ok) return client.send({ type: "error", message: images.error });
-    const r = this.screens.submit(msg.id, msg.result, images.value);
+    const r = this.screens.submit(msg.id, msg.result, images.value, msg.combined);
     if (!r.ok && this.screens.current()?.id === msg.id) client.send({ type: "error", message: r.error });
   }
 
@@ -110,10 +110,15 @@ export class ScreenController {
   exportSession(): Extract<ServerMsg, { type: "session-export" }> {
     try {
       const { files, context, frameCss } = this.hub.opts;
-      const screens: { file: string; html: string; dir?: string }[] = [];
+      const screens: ExportInput["screens"] = [];
       for (const card of this.screens.history()) {
         const html = this.screens.html(card.id);
-        if (html !== null && !GENERATED_SCREEN.test(card.file)) screens.push({ file: card.file, html, dir: this.screens.filesDir(card.id) ?? undefined });
+        if (html === null || GENERATED_SCREEN.test(card.file)) continue;
+        const dir = this.screens.filesDir(card.id) ?? undefined;
+        screens.push({ file: card.file, html, dir });
+        // A mixed pick the user looked at combined in the screen: that view follows the screen.
+        const combined = dir ? join(dir, combinedName(card.file)) : null;
+        if (combined && existsSync(combined)) screens.push({ file: combinedName(card.file), html: readFileSync(combined, "utf8"), dir, combinedOf: card.file });
       }
       const date = new Date(this.hub.clock.now());
       const html = renderExport({

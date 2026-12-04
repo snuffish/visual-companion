@@ -7,6 +7,7 @@ import { summaryParts } from "../shared/result-fields";
 import { installComments } from "./comments";
 import { isRecord, selectorFor, type Post, type RuntimeCtx } from "./dom";
 import { arrowHead, elementsIn, installDraw, simplify } from "./draw";
+import { installCombined, type CombinedHandle } from "./combined";
 import { installInputs } from "./inputs";
 import { installQuote } from "./quote";
 
@@ -35,7 +36,7 @@ export function choiceTitle(el: Element | null, value: string): string {
   if (!el) return value;
   const heading = el.querySelector("h1, h2, h3, h4, .card-body > :first-child");
   const text = heading ? (heading.cloneNode(true) as Element) : (el.cloneNode(true) as Element);
-  text.querySelectorAll(".letter, .recommended").forEach((n) => n.remove());
+  text.querySelectorAll(".letter, .recommended, .vc-combine-bar, [data-vc-combined]").forEach((n) => n.remove());
   const t = (text.textContent ?? "").replace(/\s+/g, " ").trim();
   return t ? (t.length > 40 ? t.slice(0, 39) + "…" : t) : value;
 }
@@ -54,6 +55,8 @@ export type Runtime = {
 export function install(doc: Document, post: Post): Runtime {
   const win = doc.defaultView!;
   const root = doc.getElementById("vc-screen") ?? doc.body;
+  // The screen as Claude wrote it, before any runtime code decorates it: the combined view copies parts from it.
+  const pristine = root.cloneNode(true) as HTMLElement;
   let commenting = false;
 
   const title = (value: string) =>
@@ -63,7 +66,11 @@ export function install(doc: Document, post: Post): Runtime {
   list.className = "vc-comments";
   doc.body.appendChild(list);
 
+  // Set once every input is installed; a report before that has no combined view to refresh.
+  let combined: CombinedHandle | undefined;
   const report = () => {
+    const picked = inputs.choices();
+    combined?.refresh(picked, inputs.mix(picked));
     comments.relayout();
     const s = state();
     post({ vc: "screen", type: "state", state: s, summary: summarize(s, inputs.rankTouched(), title) });
@@ -74,6 +81,7 @@ export function install(doc: Document, post: Post): Runtime {
   const comments = installComments(ctx);
   const draw = installDraw(ctx);
   installQuote(ctx);
+  combined = installCombined(ctx, pristine, title);
 
   const state = (): ScreenState => {
     const picked = inputs.choices();
@@ -95,6 +103,7 @@ export function install(doc: Document, post: Post): Runtime {
       ...(m ? { mix: m } : {}),
       ...(shapes.length ? { drawings: shapes } : {}),
       ...(sc ? { scores: sc } : {}),
+      ...(combined?.seen() ? { mixSeen: true } : {}),
     };
   };
 
@@ -120,7 +129,7 @@ export function install(doc: Document, post: Post): Runtime {
     (e) => {
       const target = e.target as Element | null;
       if (!target || list.contains(target) || target.closest(".vc-comment")) return;
-      if (inputs.handlePriorityClick(target, e)) return;
+      if (combined?.handleClick(target, e) || inputs.handlePriorityClick(target, e)) return;
       if (draw.active()) {
         // A drag in draw mode makes a box; its click must not also pick an option.
         if (!target.closest(".vc-box-note")) {
@@ -184,6 +193,7 @@ export function install(doc: Document, post: Post): Runtime {
   const apply = (raw: unknown, opts: { from?: string; carried?: boolean } = {}) => {
     if (!isRecord(raw)) return;
     inputs.apply(raw);
+    combined?.setOn(raw.mixSeen === true);
     draw.apply(raw);
     comments.apply(raw, opts);
     report();
@@ -192,7 +202,8 @@ export function install(doc: Document, post: Post): Runtime {
   const handle = (m: ParentMsg) => {
     if (m.type === "collect") {
       const s = state();
-      post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title) });
+      const html = s.mixSeen ? (combined?.html() ?? null) : null;
+      post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title), ...(html !== null ? { combined: html } : {}) });
     } else if (m.type === "comment-mode") setCommentMode(Boolean(m.on));
     else if (m.type === "draw-mode") setDrawMode(Boolean(m.on), (DRAW_TOOLS as readonly unknown[]).includes(m.tool) ? m.tool : undefined);
     else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });

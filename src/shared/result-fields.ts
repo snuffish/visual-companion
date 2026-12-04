@@ -38,6 +38,8 @@ export type ResultFieldValues = {
   drawings?: ResultDrawing[];
   /** Scoring matrix: choice value → criterion → score, for the options the user rated. */
   scores?: Record<string, Record<string, number>>;
+  /** The user looked at the mixed pick combined in the screen (Show combined) and sent it so. */
+  mixSeen?: true;
 };
 
 export type ResultFieldName = keyof ResultFieldValues;
@@ -275,8 +277,21 @@ const scores = {
   },
 } satisfies ResultField<"scores">;
 
+const mixSeen = {
+  name: "mixSeen",
+  carries: false,
+  check: (raw) => {
+    if (raw === false) return undefined;
+    if (raw !== true) throw new Error("mixSeen must be true or false");
+    return true;
+  },
+  summary: { slot: "pick", text: () => "shown combined" },
+  log: () => ({ item: "- **Combined:** seen in the screen before sending" }),
+  html: () => ({ item: "<li><b>Combined:</b> seen in the screen before sending</li>" }),
+} satisfies ResultField<"mixSeen">;
+
 /** Every optional field, in the order renderers list them. */
-export const RESULT_FIELDS = [mix, verdict, drawings, scores] as const;
+export const RESULT_FIELDS = [mix, mixSeen, verdict, drawings, scores] as const;
 
 type AnyField = { [K in ResultFieldName]: ResultField<K> }[ResultFieldName];
 const fields = RESULT_FIELDS as readonly AnyField[];

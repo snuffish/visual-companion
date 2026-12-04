@@ -10,7 +10,7 @@ describe("shared/result-fields.ts", () => {
   it("lists each optional field once", () => {
     const names = RESULT_FIELDS.map((f) => f.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toEqual(["mix", "verdict", "drawings", "scores"]);
+    expect(names).toEqual(["mix", "mixSeen", "verdict", "drawings", "scores"]);
   });
 
   it("checks only the fields present and drops empty ones", () => {

@@ -5,6 +5,8 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { PNG } from "pngjs";
 import type { Contract } from "../../src/server/decisions/contract.js";
 import { runShow } from "../../src/server/cli/show.js";
+import { readResultsLog } from "../../src/server/decisions/decisions.js";
+import { pendingMix } from "../../src/server/decisions/mix-gate.js";
 import { cropDrawings } from "../../src/server/screens/drawings.js";
 import { screenToolContent } from "../../src/server/screens/show-screen.js";
 import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
@@ -73,6 +75,30 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("header from Plain");
     await page.getByRole("button", { name: "Send to Claude" }).click();
     expect(await sent(outcome)).toMatchObject({ choices: ["b"], mix: { header: "a" }, labels: { a: "Plain", b: "Split" } });
+  });
+
+  it("Show combined swaps the part in place; Send saves the combined markup and the edit gate stays open", async () => {
+    app = await openApp();
+    const { hub, page, files } = app;
+    const outcome = hub.screens.show("mix.html", OPTIONS());
+    const f = frame(page);
+    await f.locator('[data-choice="b"] h3').click();
+    await f.locator("#ha").hover();
+    await f.locator("#ha .vc-part-use").click();
+    await f.getByRole("button", { name: "Show combined" }).click();
+    // B now shows A's header in place of its own.
+    await expect.poll(() => f.locator('[data-choice="b"] [data-vc-combined]').innerText()).toContain("Plain header");
+    expect(await f.locator("#hb").isVisible()).toBe(false);
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("shown combined");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    const o = await outcome;
+    if (o.status !== "sent") throw new Error(o.status);
+    expect(o.result).toMatchObject({ choices: ["b"], mix: { header: "a" }, mixSeen: true });
+    const html = readFileSync(o.combined!, "utf8");
+    expect(html).toContain("Plain header");
+    expect(html).not.toContain("Split header");
+    expect(o.combined).toBe(join(files.content, "mix-combined.html"));
+    expect(pendingMix(readResultsLog(files.dir))).toBeNull();
   });
 
   it("a new version starts from the earlier answer; compare and pixel diff work", async () => {

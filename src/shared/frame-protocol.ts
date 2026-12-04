@@ -31,6 +31,8 @@ export type ScreenState = {
   labels?: Record<string, string>;
   /** Choice values whose option carries `.recommended`. */
   recommended?: string[];
+  /** The user looked at the mixed pick combined (Show combined) and sent it that way. */
+  mixSeen?: boolean;
 };
 
 /** The tools of Draw mode. */
@@ -61,7 +63,8 @@ export type Drawing = {
 
 export type FrameMsg =
   | { vc: "screen"; type: "state"; state: ScreenState; summary: string }
-  | { vc: "screen"; type: "collected"; state: ScreenState; summary: string }
+  /** `combined`: the screen's markup with the mixed parts swapped into the pick, when the state says `mixSeen`. */
+  | { vc: "screen"; type: "collected"; state: ScreenState; summary: string; combined?: string }
   | { vc: "screen"; type: "event"; event: { type: string; [k: string]: unknown } }
   | { vc: "screen"; type: "comment-mode"; on: boolean }
   | { vc: "screen"; type: "draw-mode"; on: boolean; tool?: DrawTool }

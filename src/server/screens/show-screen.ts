@@ -7,7 +7,7 @@ import { z } from "zod";
 import { checkScreenResult } from "../session/caps.js";
 import { followedRecommendation, VIA_VC_SHOW, writeDecisions } from "../decisions/decisions.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
-import type { ImageInput, ScreenCard, ScreenResult, ScreenStatus } from "../../shared/protocol.js";
+import { CAPS, type ImageInput, type ScreenCard, type ScreenResult, type ScreenStatus } from "../../shared/protocol.js";
 import { carriedFields } from "../../shared/result-fields.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { earlierVersion } from "../../shared/screen-versions.js";
@@ -15,7 +15,13 @@ import { MIX_WAIVED } from "../decisions/mix-gate.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
 
 /** `images`: what the user pasted in the composer with Send; kept out of results.jsonl. */
-export type ScreenOutcome = { status: "sent"; file: string; result: ScreenResult; images?: ImageInput[] } | { status: "superseded" | "cancelled"; file: string };
+/** `combined`: where the combined markup of a mixed pick the user looked at combined was saved. */
+export type ScreenOutcome =
+  | { status: "sent"; file: string; result: ScreenResult; images?: ImageInput[]; combined?: string }
+  | { status: "superseded" | "cancelled"; file: string };
+
+/** `layout-v2.html` → `layout-v2-combined.html`: the combined view of a mixed pick on that screen. */
+export const combinedName = (file: string) => file.replace(/\.html$/, "") + "-combined.html";
 
 export type ScreenEvents = { onScreen: (card: ScreenCard) => void; onClosed: (id: string, status: ScreenStatus) => void };
 
@@ -155,13 +161,18 @@ export class ScreenBroker {
     });
   }
 
-  /** `images` must be checked already (checkImages). */
-  submit(id: string, raw: unknown, images: ImageInput[] = []): { ok: true } | { ok: false; error: string } {
+  /**
+   * `images` must be checked already (checkImages). `combined`: the screen's markup with the mixed
+   * parts swapped in, saved beside the screen when the result says the user looked at it (`mixSeen`).
+   */
+  submit(id: string, raw: unknown, images: ImageInput[] = [], combined?: unknown): { ok: true } | { ok: false; error: string } {
     if (!this.waiting || this.waiting.card.id !== id) return { ok: false, error: "that screen is no longer waiting" };
     const checked = checkScreenResult(raw);
     if (!checked.ok) return checked;
     const { file, replaces } = this.waiting.card;
     const v = checked.value;
+    if (combined !== undefined && (typeof combined !== "string" || combined.length > CAPS.combinedHtml)) return { ok: false, error: "the combined screen is too large" };
+    const combinedPath = v.mixSeen && typeof combined === "string" ? this.saveCombined(file, combined) : null;
     // The log line is written before the tool call resolves, so Claude never acts on a pick that is not on disk.
     this.files.writeResult({
       screen: file,
@@ -179,8 +190,18 @@ export class ScreenBroker {
       process.stderr.write(`vc: could not write decisions.md: ${(e as Error).message}\n`);
     }
     this.results.set(file, v);
-    this.finish("sent", v, undefined, images);
+    this.finish("sent", v, undefined, images, combinedPath);
     return { ok: true };
+  }
+
+  /** Writes `<screen>-combined.html` beside the screens; null when it cannot (the user still saw it). */
+  private saveCombined(file: string, html: string): string | null {
+    try {
+      return this.files.writeScreen(combinedName(file), html);
+    } catch (e) {
+      process.stderr.write(`vc: could not save the combined screen for ${file}: ${(e as Error).message}\n`);
+      return null;
+    }
   }
 
   /** Click path for the current screen, appended to `events`. */
@@ -206,13 +227,13 @@ export class ScreenBroker {
     this.files.appendScreenLog({ t: "shown", id: card.id, file: card.file, path: this.paths.get(card.id)!, session: this.session!, at: Date.now(), ...(via ? { via } : {}) });
   }
 
-  private finish(status: ScreenStatus, result?: ScreenResult, reason?: CancelReason, images: ImageInput[] = []): boolean {
+  private finish(status: ScreenStatus, result?: ScreenResult, reason?: CancelReason, images: ImageInput[] = [], combined: string | null = null): boolean {
     const w = this.waiting;
     if (!w) return false;
     this.waiting = null;
     if (this.restoredId === w.card.id) this.restoredId = null;
     this.files.appendScreenLog({ t: "closed", id: w.card.id, status, ...(reason ? { reason } : {}), at: Date.now() });
-    w.resolve(status === "sent" ? { status, file: w.card.file, result: result!, ...(images.length ? { images } : {}) } : { status, file: w.card.file });
+    w.resolve(status === "sent" ? { status, file: w.card.file, result: result!, ...(images.length ? { images } : {}), ...(combined ? { combined } : {}) } : { status, file: w.card.file });
     this.events.onClosed(w.card.id, status);
     return true;
   }

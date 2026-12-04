@@ -309,17 +309,23 @@ function AppBody({ connect }: { connect: boolean }) {
     if (!screen || !pane.current) return;
     const note = pane.current.note();
     const verdict = pane.current.verdict();
-    const picks = await pane.current.collect();
+    const { combined, ...picks } = await pane.current.collect();
     const message = [note, draft.trim()].filter(Boolean).join("\n\n");
     const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
-    send({ type: "screen-submit", id: screen.id, result: { ...picks, message, ...(verdict !== "decide" ? { verdict } : {}) }, ...(images.length ? { images } : {}) });
+    send({
+      type: "screen-submit",
+      id: screen.id,
+      result: { ...picks, message, ...(verdict !== "decide" ? { verdict } : {}) },
+      ...(images.length ? { images } : {}),
+      ...(combined ? { combined } : {}),
+    });
     setDraft("");
   };
 
   const goBack = async () => {
     setConfirming(false);
     if (state.screen && pane.current) {
-      const picks = await pane.current.collect();
+      const { combined: _combined, ...picks } = await pane.current.collect();
       send({ type: "screen-event", id: state.screen.id, event: { type: "left-for-cli", ...picks } });
     }
     send({ type: "back-to-cli" });

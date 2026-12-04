@@ -6,11 +6,14 @@ import { DRAW_TOOLS, QUOTE_MAX, frameKeyEvent, screenMessage, screenOrigin, type
 import type { QuoteSelection } from "../chat/Quote";
 import { loadScreenDraft, saveScreenDraft } from "../state/screen-draft";
 
+/** What Send collects: the picks, and the combined markup when the user looked at a mixed pick combined. */
+export type Collected = ScreenState & { combined?: string };
+
 export type ScreenPaneHandle = {
   /** Decide, defer or delegate: what the user chose next to Send. */
   verdict: () => Verdict;
-  /** Current picks from the frame (asks it, falls back to the last state it reported). */
-  collect: () => Promise<ScreenState>;
+  /** Current picks from the frame (asks it, falls back to the last state it reported); `combined` as above. */
+  collect: () => Promise<Collected>;
   /** The footer's optional message for the whole screen, trimmed. */
   note: () => string;
 };
@@ -74,7 +77,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const frameKey = useRef(onFrameKey);
   frameKey.current = onFrameKey;
   const last = useRef<ScreenState>(EMPTY);
-  const waiters = useRef<((s: ScreenState) => void)[]>([]);
+  const waiters = useRef<((s: Collected) => void)[]>([]);
   const [summary, setSummary] = useState("Nothing picked yet");
   const [commentMode, setCommentMode] = useState(false);
   const [drawMode, setDrawMode] = useState(false);
@@ -139,7 +142,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             setCarriedFrom(carry.current.from);
           } else saveScreenDraft(key, { state: m.state, note: noteRef.current });
         }
-        if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
+        if (m.type === "collected") for (const w of waiters.current.splice(0)) w(typeof m.combined === "string" ? { ...m.state, combined: m.combined } : m.state);
       } else if (m.type === "comment-mode") setCommentMode(m.on);
       else if (m.type === "draw-mode") {
         setDrawMode(m.on === true);
@@ -165,12 +168,12 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
 
   useImperativeHandle(ref, () => ({
     collect: () =>
-      new Promise<ScreenState>((resolve) => {
+      new Promise<Collected>((resolve) => {
         const timer = setTimeout(() => {
           waiters.current = waiters.current.filter((w) => w !== done);
           resolve(last.current);
         }, 1500);
-        const done = (s: ScreenState) => {
+        const done = (s: Collected) => {
           clearTimeout(timer);
           resolve(s);
         };

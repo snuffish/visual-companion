@@ -246,7 +246,8 @@ export type ClientMsg =
   /** `runId` is the id useChat made for this turn; the server puts it on the turn's chunks. */
   | { type: "send"; text: string; runId?: string; images?: ImageInput[] }
   | { type: "answer"; id: string; answer: ApprovalAnswer | QuestionAnswer | TrustAnswer }
-  | { type: "screen-submit"; id: string; result: unknown; images?: ImageInput[] }
+  /** `combined`: the screen's markup with a mixed pick's parts swapped in, when the result says `mixSeen`. */
+  | { type: "screen-submit"; id: string; result: unknown; images?: ImageInput[]; combined?: string }
   | { type: "screen-event"; id: string; event: unknown }
   /** Stop the current turn: deny open cards, cancel a waiting screen, interrupt Claude. */
   | { type: "interrupt" }
@@ -299,6 +300,8 @@ export const CAPS = {
   imageChars: 5_000_000,
   /** Base64 characters of all images in one message, so the frame stays under wsPayload. */
   imagesTotalChars: 9_000_000,
+  /** Characters of the combined markup a screen-submit may carry (a screen's HTML with parts swapped). */
+  combinedHtml: 2_000_000,
   /** Images a `vc show` screen may link to (each under imageChars, all under imagesTotalChars). */
   showImages: 16,
 } as const;
