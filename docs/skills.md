@@ -69,8 +69,8 @@ Run `/vc:redesign` on the same page again and Claude reads `decisions.md` and th
 
 **Telling Claude what to move.** Use the screen's own tools:
 
-- **Comment (C)** on a box to ask or note something ("why does this import the session?").
-- **Draw (D)**, then **↗ Arrow (A)**, from a box to a lane: move the file into that folder.
+- **Comment** <kbd>C</kbd> on a box to ask or note something ("why does this import the session?").
+- **Draw** <kbd>D</kbd>, then **↗ Arrow** <kbd>A</kbd>, from a box to a lane: move the file into that folder.
 - An arrow from a box to another box: Claude reads it as a move beside that file, a merge or a dependency, and names its reading on the move card, so you can correct it.
 
 A comment that asks to zoom into a box, or a box with more than 15 symbols, gets its own screen with the file's symbols as boxes; arrows and comments on both screens count.

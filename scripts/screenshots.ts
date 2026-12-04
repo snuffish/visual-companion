@@ -394,7 +394,7 @@ const STAGES: Stage[] = [
       void hub.screens.show("headers.html", HEADERS);
     },
     after: async (page) => {
-      await page.getByRole("button", { name: "▭ Draw (D)" }).click();
+      await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
       const frame = page.frameLocator("iframe").first();
       const tabs = (await frame.locator('[data-choice="c"] .wf-head').boundingBox())!;
       await page.mouse.move(tabs.x - 8, tabs.y - 8);
@@ -403,7 +403,7 @@ const STAGES: Stage[] = [
       await page.mouse.up();
       await frame.locator(".vc-box-note textarea").fill("Tabs feel cramped next to the title");
       // A pen mark: a loop around option A's header and an arrow from it to option B's.
-      await page.getByRole("radio", { name: "〰 Pen (W)" }).click();
+      await page.getByRole("radio", { name: "〰 Pen", exact: true }).click();
       const headA = (await frame.locator('[data-choice="a"] .wf-head').boundingBox())!;
       const headB = (await frame.locator('[data-choice="b"] .wf-head').boundingBox())!;
       const [cx, cy, rx, ry] = [headA.x + headA.width / 2, headA.y + headA.height / 2, headA.width / 2 + 10, headA.height / 2 + 10];
@@ -411,7 +411,7 @@ const STAGES: Stage[] = [
       await page.mouse.down();
       for (let i = 1; i <= 36; i++) await page.mouse.move(cx + rx * Math.cos((i * Math.PI) / 18), cy + ry * Math.sin((i * Math.PI) / 18));
       await page.mouse.up();
-      await page.getByRole("radio", { name: "↗ Arrow (A)" }).click();
+      await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
       await page.mouse.move(cx + rx * 0.6, cy + ry + 6);
       await page.mouse.down();
       await page.mouse.move(headB.x + headB.width * 0.3, headB.y + headB.height + 10, { steps: 6 });
