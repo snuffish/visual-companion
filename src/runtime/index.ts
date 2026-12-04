@@ -9,6 +9,7 @@ import { isRecord, selectorFor, type Post, type RuntimeCtx } from "./dom";
 import { arrowHead, elementsIn, installDraw, simplify } from "./draw";
 import { installCombined, type CombinedHandle } from "./combined";
 import { installEdits } from "./edits";
+import { installView } from "./view";
 import { installInputs } from "./inputs";
 import { installQuote } from "./quote";
 
@@ -85,6 +86,7 @@ export function install(doc: Document, post: Post): Runtime {
   const draw = installDraw(ctx);
   installQuote(ctx);
   const edits = installEdits(ctx);
+  const view = installView(ctx);
   combined = installCombined(ctx, pristine, title);
 
   const state = (): ScreenState => {
@@ -95,12 +97,18 @@ export function install(doc: Document, post: Post): Runtime {
     const sc = inputs.scores();
     const shapes = draw.state();
     const changed = edits.state();
+    const tokens = view.changed();
+    const viewport = view.viewport();
+    const theme = view.theme();
     const extra = {
       ...(m ? { mix: m } : {}),
       ...(shapes.length ? { drawings: shapes } : {}),
       ...(sc ? { scores: sc } : {}),
       ...(combined?.seen() ? { mixSeen: true as const } : {}),
       ...(changed.length ? { edits: changed } : {}),
+      ...(tokens ? { tokens } : {}),
+      ...(viewport ? { viewport } : {}),
+      ...(theme ? { theme } : {}),
     };
     const named = [...picked, ...rec, ...notes.flatMap((n) => (n.choice ? [n.choice] : [])), ...namedChoices(extra)];
     return {
@@ -238,6 +246,7 @@ export function install(doc: Document, post: Post): Runtime {
     if (!isRecord(raw)) return;
     inputs.apply(raw);
     edits.apply(raw);
+    view.apply(raw);
     combined?.setOn(raw.mixSeen === true);
     draw.apply(raw);
     comments.apply(raw, opts);
@@ -254,7 +263,10 @@ export function install(doc: Document, post: Post): Runtime {
     else if (m.type === "edit-mode") {
       setEditMode(Boolean(m.on));
       postEditMode();
-    } else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });
+    } else if (m.type === "set-token") {
+      if (typeof m.name === "string" && (m.value === null || typeof m.value === "string")) view.setToken(m.name, m.value);
+    } else if (m.type === "view") view.setView(typeof m.width === "number" ? m.width : null, m.dark === true);
+    else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });
   };
 
   win.addEventListener("message", (e: MessageEvent) => {

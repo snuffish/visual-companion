@@ -42,6 +42,12 @@ export type ResultFieldValues = {
   mixSeen?: true;
   /** Text the user changed in Edit mode (`data-editable`): exact copy, and the text it replaced. */
   edits?: TextEdit[];
+  /** Design tokens the user set in the Tokens panel: custom property → value. */
+  tokens?: Record<string, string>;
+  /** The pane's viewport preset in CSS px, when it was not "fit the pane". */
+  viewport?: number;
+  /** The theme the user looked at, when it was not light. */
+  theme?: "dark";
 };
 
 export type TextEdit = { selector: string; choice?: string; before: string; after: string };
@@ -326,8 +332,58 @@ const edits = {
   },
 } satisfies ResultField<"edits">;
 
+const TOKEN_NAME = /^--[A-Za-z0-9_-]{1,80}$/;
+const TOKEN_VALUE = /^[^;{}<>\n\r]{1,200}$/;
+
+const tokens = {
+  name: "tokens",
+  carries: true,
+  check: (raw) => {
+    const list = checkEntries(raw, "tokens").map(([name, value]) => {
+      if (!TOKEN_NAME.test(name)) throw new Error(`token ${name.slice(0, 40)} must be a custom property name like --accent`);
+      if (typeof value !== "string" || !TOKEN_VALUE.test(value)) throw new Error(`token ${name} must be one CSS value of at most 200 characters`);
+      return [name, value] as const;
+    });
+    return list.length ? Object.fromEntries(list) : undefined;
+  },
+  summary: { slot: "end", text: (v) => (Object.keys(v).length ? plural(Object.keys(v).length, "token") : "") },
+  log: (v) => {
+    const list = Object.entries(v).map(([k, val]) => `\`${k}: ${val}\``);
+    return list.length ? { item: `- **Tokens:** ${list.join(", ")}` } : {};
+  },
+  html: (v, _p, kit) => {
+    const list = Object.entries(v).map(([k, val]) => `<code>${kit.esc(`${k}: ${val}`)}</code>`);
+    return list.length ? { item: `<li><b>Tokens:</b> ${list.join(", ")}</li>` } : {};
+  },
+} satisfies ResultField<"tokens">;
+
+const viewport = {
+  name: "viewport",
+  carries: false,
+  check: (raw) => {
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 200 || raw > 4000) throw new Error("viewport must be a width in px from 200 to 4000");
+    return raw;
+  },
+  summary: { slot: "end", text: (v) => `${v} px` },
+  log: (v) => ({ item: `- **Viewport:** ${v} px wide` }),
+  html: (v) => ({ item: `<li><b>Viewport:</b> ${v} px wide</li>` }),
+} satisfies ResultField<"viewport">;
+
+const theme = {
+  name: "theme",
+  carries: false,
+  check: (raw) => {
+    if (raw === "light") return undefined;
+    if (raw !== "dark") throw new Error("theme must be light or dark");
+    return raw;
+  },
+  summary: { slot: "end", text: () => "dark" },
+  log: () => ({ item: "- **Theme:** dark" }),
+  html: () => ({ item: "<li><b>Theme:</b> dark</li>" }),
+} satisfies ResultField<"theme">;
+
 /** Every optional field, in the order renderers list them. */
-export const RESULT_FIELDS = [mix, mixSeen, verdict, drawings, scores, edits] as const;
+export const RESULT_FIELDS = [mix, mixSeen, verdict, drawings, scores, edits, tokens, viewport, theme] as const;
 
 type AnyField = { [K in ResultFieldName]: ResultField<K> }[ResultFieldName];
 const fields = RESULT_FIELDS as readonly AnyField[];

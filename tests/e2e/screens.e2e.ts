@@ -23,6 +23,9 @@ const OPTIONS = (v = "") => `
 <div class="section"><input type="range" name="height" min="40" max="100" value="60" data-unit="px"></div>
 <div class="section"><textarea name="notes"></textarea></div>`;
 
+/** The browser window inside evaluate(); this config has no DOM types. */
+type Win = { getComputedStyle(el: unknown): Record<string, string> };
+
 let app: App | null = null;
 afterEach(async () => {
   await app?.close();
@@ -132,6 +135,35 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await expect.poll(() => frame(page).locator('[data-choice="a"]').count()).toBe(1);
     await page.waitForTimeout(300);
     expect(await page.getByRole("button", { name: "✏ Edit", exact: true }).count()).toBe(0);
+  });
+
+  it("Tokens, viewport and Dark: the frame restyles live and the result says what the user looked at", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const TOKENS = (v = "") => `<style data-tokens>:root{ --accent: #2b6cb0; /* color */ --radius: 6px; /* length */ }</style>
+<style>.vc-theme-dark body{ background:#111 } .wf-b{ background:var(--accent); border-radius:var(--radius); color:#fff; padding:8px } @media (max-width: 400px) { .wf-b { display:block } }</style>
+<div class="options"><div class="option" data-choice="a"><h3>A${v}</h3><span class="wf-b" id="btn">Save</span></div></div>`;
+    const v1 = hub.screens.show("look.html", TOKENS());
+    const f = frame(page);
+    await f.locator("#btn").waitFor();
+    await page.getByRole("button", { name: /Tokens/ }).click();
+    await page.getByLabel("--radius value").fill("12");
+    await expect.poll(() => f.locator("#btn").evaluate((el) => (globalThis as unknown as Win).getComputedStyle(el).borderTopLeftRadius)).toBe("12px");
+    await page.getByRole("radio", { name: "360" }).click();
+    await expect.poll(() => page.locator("iframe.screen-frame").evaluate((el) => (el as unknown as { getBoundingClientRect(): { width: number } }).getBoundingClientRect().width)).toBe(360);
+    await expect.poll(() => f.locator("#btn").evaluate((el) => (globalThis as unknown as Win).getComputedStyle(el).display)).toBe("block");
+    await page.getByRole("button", { name: "☾ Dark" }).click();
+    await expect.poll(() => f.locator("html").getAttribute("class")).toContain("vc-theme-dark");
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("1 token · 360 px · dark");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(v1)).toMatchObject({ tokens: { "--radius": "12px" }, viewport: 360, theme: "dark" });
+
+    // The next version keeps the tokens (carried) and the pane's view.
+    const v2 = hub.screens.show("look-v2.html", TOKENS(" v2"));
+    await expect.poll(() => frame(page).locator("#btn").evaluate((el) => (globalThis as unknown as Win).getComputedStyle(el).borderTopLeftRadius)).toBe("12px");
+    await expect.poll(() => frame(page).locator("html").getAttribute("class")).toContain("vc-theme-dark");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(v2)).toMatchObject({ tokens: { "--radius": "12px" }, viewport: 360, theme: "dark" });
   });
 
   it("a new version starts from the earlier answer; compare and pixel diff work", async () => {

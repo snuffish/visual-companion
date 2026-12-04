@@ -10,7 +10,7 @@ describe("shared/result-fields.ts", () => {
   it("lists each optional field once", () => {
     const names = RESULT_FIELDS.map((f) => f.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toEqual(["mix", "mixSeen", "verdict", "drawings", "scores", "edits"]);
+    expect(names).toEqual(["mix", "mixSeen", "verdict", "drawings", "scores", "edits", "tokens", "viewport", "theme"]);
   });
 
   it("checks only the fields present and drops empty ones", () => {
@@ -20,10 +20,10 @@ describe("shared/result-fields.ts", () => {
     expect(() => checkResultFields({ verdict: "maybe" })).toThrow(/verdict/);
   });
 
-  it("carries mix, scores and edits, not verdict or drawings", () => {
+  it("carries mix, scores, edits and tokens, not verdict, drawings, viewport or theme", () => {
     const v = { mix: { header: "b" }, scores: { a: { speed: 3 } }, verdict: "defer" as const, drawings: [] };
     expect(carriedFields(v)).toEqual({ mix: { header: "b" }, scores: { a: { speed: 3 } } });
-    expect(RESULT_FIELDS.filter((f) => f.carries).map((f) => f.name)).toEqual(["mix", "scores", "edits"]);
+    expect(RESULT_FIELDS.filter((f) => f.carries).map((f) => f.name)).toEqual(["mix", "scores", "edits", "tokens"]);
   });
 
   it("names the options a mix or a score mentions, so labels may title them", () => {
@@ -73,5 +73,20 @@ describe("shared/result-fields.ts", () => {
     expect(md).toContain("- “Save” → “Save changes” (`#save`, option `b`)");
     expect(htmlParts({ edits: [{ ...edit, after: "<b>" }] }, kit).blocks[0]).toContain("<s>Save</s> → <b>&lt;b></b>");
     expect(carriedFields({ edits: [edit] })).toEqual({ edits: [edit] });
+  });
+
+  it("checks tokens, viewport and theme, and lists them in the logs", () => {
+    expect(checkResultFields({ tokens: { "--accent": "#2a6", "--radius": "10px" }, viewport: 360, theme: "dark" })).toEqual({ tokens: { "--accent": "#2a6", "--radius": "10px" }, viewport: 360, theme: "dark" });
+    expect(checkResultFields({ theme: "light", tokens: {} })).toEqual({});
+    expect(() => checkResultFields({ tokens: { accent: "red" } })).toThrow(/custom property/);
+    expect(() => checkResultFields({ tokens: { "--x": "red; background: url(x)" } })).toThrow(/one CSS value/);
+    expect(() => checkResultFields({ tokens: { "--x": "}" } })).toThrow(/one CSS value/);
+    expect(() => checkResultFields({ viewport: 12.5 })).toThrow(/viewport/);
+    expect(() => checkResultFields({ theme: "sepia" })).toThrow(/theme/);
+    expect(summaryParts({ tokens: { "--a": "1" }, viewport: 360, theme: "dark" }, "end", (c) => c)).toEqual(["1 token", "360 px", "dark"]);
+    const md = renderDecisions([{ screen: "s.html", choices: ["b"], tokens: { "--accent": "#2a6" }, viewport: 768, theme: "dark" }]);
+    expect(md).toContain("- **Tokens:** `--accent: #2a6`");
+    expect(md).toContain("- **Viewport:** 768 px wide");
+    expect(md).toContain("- **Theme:** dark");
   });
 });

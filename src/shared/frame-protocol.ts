@@ -10,6 +10,14 @@ export const QUOTE_MAX = 4000;
 
 export type SelectionRect = { x: number; y: number; w: number; h: number };
 
+/** How the pane edits a design token: a colour picker, a number with a unit, a font list, or text. */
+export type TokenKind = "color" | "length" | "font" | "text";
+/** A design token the screen declares in <style data-tokens>: its value now and as Claude wrote it. */
+export type TokenInfo = { name: string; kind: TokenKind; value: string; initial: string };
+
+/** Viewport presets of the pane, in CSS px; null fits the pane. */
+export const VIEWPORTS = [null, 360, 768, 1280] as const;
+
 export type ScreenState = {
   choices: string[];
   fields: Record<string, string>;
@@ -35,6 +43,12 @@ export type ScreenState = {
   mixSeen?: boolean;
   /** Text the user changed in Edit mode: exact copy, with the text Claude wrote before it. */
   edits?: { selector: string; choice?: string; before: string; after: string }[];
+  /** Design tokens the user changed in the Tokens panel: custom property → value. */
+  tokens?: Record<string, string>;
+  /** The pane's viewport preset in CSS px, when it was not "fit". */
+  viewport?: number;
+  /** "dark" when the user looked at the screen with the dark theme on. */
+  theme?: "dark";
 };
 
 /** The tools of Draw mode. */
@@ -70,6 +84,8 @@ export type FrameMsg =
   | { vc: "screen"; type: "event"; event: { type: string; [k: string]: unknown } }
   | { vc: "screen"; type: "comment-mode"; on: boolean }
   | { vc: "screen"; type: "draw-mode"; on: boolean; tool?: DrawTool }
+  /** The screen's design tokens, sent when it loads and after every change. */
+  | { vc: "screen"; type: "tokens"; tokens: TokenInfo[] }
   /** Edit mode on or off; `available`: the screen marks text `data-editable`, so Edit is offered. */
   | { vc: "screen"; type: "edit-mode"; on: boolean; available?: boolean }
   /**
@@ -85,13 +101,17 @@ export type ParentMsg =
   | { vc: "parent"; type: "comment-mode"; on: boolean }
   | { vc: "parent"; type: "draw-mode"; on: boolean; tool?: DrawTool }
   | { vc: "parent"; type: "edit-mode"; on: boolean }
+  /** Set a design token; null puts back the screen's own value. */
+  | { vc: "parent"; type: "set-token"; name: string; value: string | null }
+  /** The pane's viewport preset (null: fit) and theme, for the result and the `vc-theme-dark` class. */
+  | { vc: "parent"; type: "view"; width: number | null; dark: boolean }
   /**
    * Picks to put back: saved before a reload, or (`carried`) sent on the earlier version `from`,
    * whose comments come back marked as carried over.
    */
   | { vc: "parent"; type: "restore"; state: ScreenState; from?: string; carried?: boolean };
 
-const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "key", "selection"]);
+const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "tokens", "key", "selection"]);
 
 /** The keydown a frame `key` message stands for, or null when a field is malformed. It carries no Ctrl or Cmd. */
 export function frameKeyEvent(m: { key?: unknown; code?: unknown; shift?: unknown; alt?: unknown }): KeyboardEvent | null {

@@ -1,8 +1,9 @@
 import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Kbd } from "../chrome/Hotkeys";
+import { TokensPanel } from "./TokensPanel";
 import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
-import { DRAW_TOOLS, QUOTE_MAX, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
+import { DRAW_TOOLS, QUOTE_MAX, VIEWPORTS, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
 import type { QuoteSelection } from "../chat/Quote";
 import { loadScreenDraft, saveScreenDraft } from "../state/screen-draft";
 
@@ -82,6 +83,12 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const [commentMode, setCommentMode] = useState(false);
   const [drawMode, setDrawMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
+  /** The screen's design tokens, as the frame last reported them. */
+  const [tokens, setTokens] = useState<TokenInfo[]>([]);
+  const [tokensOpen, setTokensOpen] = useState(false);
+  /** Viewport preset (null: fit the pane) and theme; they stay as set from one screen to the next. */
+  const [viewWidth, setViewWidth] = useState<number | null>(null);
+  const [dark, setDark] = useState(false);
   /** The screen marks text `data-editable`: the frame says so once it is loaded. */
   const [editable, setEditable] = useState(false);
   /** The Draw mode tool; kept when Draw mode ends, as the frame keeps it. */
@@ -109,6 +116,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     setDrawMode(false);
     setEditMode(false);
     setEditable(false);
+    setTokens([]);
+    setTokensOpen(false);
     setDrawTool("box");
     setVerdict("decide");
     setNote("");
@@ -153,7 +162,9 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         setDrawMode(m.on === true);
         if ((DRAW_TOOLS as readonly unknown[]).includes(m.tool)) setDrawTool(m.tool!);
       }
-      else if (m.type === "edit-mode") {
+      else if (m.type === "tokens") {
+        if (Array.isArray(m.tokens)) setTokens(m.tokens.filter((t) => t && typeof t.name === "string" && typeof t.value === "string" && typeof t.initial === "string").slice(0, 50));
+      } else if (m.type === "edit-mode") {
         setEditMode(m.on === true);
         if (typeof m.available === "boolean") setEditable(m.available);
         if (m.on) {
@@ -214,6 +225,11 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     }
     post({ vc: "parent", type: "draw-mode", on, tool: drawTool });
   };
+  const postView = (width = viewWidth, isDark = dark) => post({ vc: "parent", type: "view", width, dark: isDark });
+  // The frame hears the view when it loads (onLoad) and on every change here.
+  useEffect(() => postView(), [viewWidth, dark]);
+  const setToken = (name: string, value: string | null) => post({ vc: "parent", type: "set-token", name, value });
+
   const toggleEdit = () => {
     const on = !editMode;
     setEditMode(on);
@@ -306,7 +322,37 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           )}
         </span>
       </div>
-      <iframe ref={frame} key={screen.id} className="screen-frame" title={screen.file} src={screen.url} />
+      {!preview && (
+        <div className="pane-view" role="toolbar" aria-label="View">
+          <span className="row view-widths" role="radiogroup" aria-label="Viewport width">
+            {VIEWPORTS.map((w) => (
+              <button key={String(w)} role="radio" aria-checked={viewWidth === w} className={viewWidth === w ? "mode-on" : "mode-off"} title={w ? `Show the screen ${w} px wide` : "Fit the screen to the pane"} onClick={() => setViewWidth(w)}>
+                {w ? `${w}` : "Fit"}
+              </button>
+            ))}
+          </span>
+          <button className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
+            ☾ Dark
+          </button>
+          {tokens.length > 0 && !sent && (
+            <button className={tokensOpen ? "mode-on" : "mode-off"} aria-expanded={tokensOpen} title="Change the screen's colours, sizes and fonts live" onClick={() => setTokensOpen(!tokensOpen)}>
+              ◆ Tokens{tokens.some((t) => t.value !== t.initial) ? ` · ${tokens.filter((t) => t.value !== t.initial).length}` : ""}
+            </button>
+          )}
+          {tokensOpen && tokens.length > 0 && !sent && <TokensPanel tokens={tokens} onSet={setToken} onClose={() => setTokensOpen(false)} />}
+        </div>
+      )}
+      <div className={viewWidth ? "frame-stage fixed" : "frame-stage"}>
+        <iframe
+          ref={frame}
+          key={screen.id}
+          className="screen-frame"
+          title={screen.file}
+          src={screen.url}
+          style={viewWidth ? { width: viewWidth, flex: "none" } : undefined}
+          onLoad={() => postView()}
+        />
+      </div>
       <div className="sfoot">
         <span>{preview ? "Earlier screen · read-only, nothing here reaches Claude" : summary}</span>
         {preview ? (

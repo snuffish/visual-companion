@@ -39,6 +39,37 @@ const HEADERS_EDITABLE = HEADERS.replace(
   '<span id="b-save" data-editable style="background:#2b6cb0;color:#fff;padding:4px 10px;border-radius:4px">Save</span>',
 ).replace(/<div style="font-size:18px;font-weight:600">Account<\/div>/g, '<div data-editable style="font-size:18px;font-weight:600">Account</div>');
 
+/** A settings header drawn with design tokens, so the Tokens panel has something to change. */
+const TOKENS = `
+<style data-tokens>
+:root {
+  --accent: #2b6cb0; /* color */
+  --surface: #ffffff; /* color */
+  --radius: 6px; /* length */
+  --pad: 12px; /* length */
+  --font: system-ui, sans-serif; /* font */
+}
+</style>
+<style>
+.wf-card { background: var(--surface); color: #222; border: 1px solid #d0d4da; border-radius: var(--radius); padding: var(--pad); font-family: var(--font); }
+.wf-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wf-title { font-size: 18px; font-weight: 600; }
+.wf-save { background: var(--accent); color: #fff; border-radius: var(--radius); padding: 6px 14px; }
+.wf-ghost { border: 1px solid #999; border-radius: var(--radius); padding: 6px 14px; }
+.wf-tabs { margin-top: 10px; display: flex; gap: 16px; font-size: 13px; }
+.wf-tabs b { border-bottom: 2px solid var(--accent); }
+.vc-theme-dark body { background: #1c1c1e; }
+.vc-theme-dark h2 { color: #f5f5f7; }
+.vc-theme-dark .wf-card { --surface: #2c2c2e; color: #f5f5f7; border-color: #48484a; }
+@media (max-width: 500px) { .wf-row { flex-direction: column; align-items: stretch; } }
+</style>
+<h2>Account header: tune the look</h2>
+<p class="subtitle">Change the accent, corners and padding in Tokens; try it at phone width and in dark.</p>
+<div class="wf-card">
+  <div class="wf-row"><div class="wf-title">Account</div><div class="wf-row"><span class="wf-ghost">Cancel</span><span class="wf-save">Save changes</span></div></div>
+  <div class="wf-tabs"><b>Profile</b><span>Security</span><span>Billing</span></div>
+</div>`;
+
 const RANK = `
 <h2>Which widgets matter most on the dashboard?</h2>
 <p class="subtitle">Drag to reorder. The mockup on the right follows the order.</p>
@@ -424,6 +455,20 @@ const STAGES: Stage[] = [
       await frame.locator('[data-choice="b"] [data-editable]').first().click();
       await page.keyboard.press("End");
       await page.keyboard.type(" & security");
+    },
+  },
+  {
+    name: "tokens",
+    setup: (hub) => {
+      intro(hub, "Make the account header feel friendlier", "The header is on screen with its colours and sizes as tokens. Tune them in Tokens; I'll build with what you send.");
+      void hub.screens.show("header-look.html", TOKENS);
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: /Tokens/ }).click();
+      await page.getByLabel("--accent value").fill("#2f855a");
+      await page.getByLabel("--radius value").fill("14");
+      await page.getByLabel("--pad value").fill("20");
+      await page.getByRole("radio", { name: "768" }).click();
     },
   },
   {
