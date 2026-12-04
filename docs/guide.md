@@ -83,16 +83,16 @@ Once a build is approved, the chip offers **Save to repo**. It writes a short de
 
 ## Skills
 
-vc loads its own plugin, `vc`, into every session it starts, so these commands exist only in vc. Type `/vc:` in the composer to see them.
+vc loads its own plugin, `vc`, into every session it starts, so these commands exist only in vc. Type `/vc:` in the composer to see them. Each one is explained step by step, with screenshots, in [Skills](skills.md).
 
-- **`/vc:redesign <page>`** takes one page, route or component through a redesign, one screen per step: what hurts today, two to four directions to score and mix, the combined pick, the open details, the empty, loading, error and first-visit states, the build contract, the build and the compare. Each step waits for your **Send**. A **Defer** or **Ask someone else** answer leaves that question open: Claude lists it, builds nothing that depends on it and goes on with the rest. Run it again and it picks up from `decisions.md` and the page's records in `docs/decisions/`.
-- **`/vc:explain <area>`** maps a folder, file or symbol as lanes (one per folder) and boxes (one per file, with its imports). Comment on a box, or draw an arrow from a box to a lane or another box to move it. Claude then shows one card per move, with the files whose imports change, to **Do**, **Change** or **Drop**, then the map with your moves applied, and ends with a refactor plan in chat and in `refactor-<area>.md` beside `decisions.md`. It edits no project file. It uses the codegraph index when the folder has one, and the relative imports otherwise.
-- **`/vc:triage [<PR>]`** goes through a GitHub pull request's open review threads and comments, the current branch's PR when you name none. After an overview, it shows up to 15 cards per page: the thread, the code at the PR head with the commented line marked, a recommendation, **Fix**, **Reply only** or **Skip**, and a draft reply you can edit. Comment on a code line to have the reply rewritten. A final screen shows the exact text of every reply; only the ones you pick **Post** on are sent when you press **Send**; a reply you **Hold** comes back on the post screen the next run. A **Fix** reply waits until the fix is at the PR head, and only fixed threads are resolved. It needs `gh`, signed in, and records what it posted in `triage-<pr>.md` beside `decisions.md`, so a second run skips those threads.
-- **`/vc:suggest <question>`** answers an open "how should I do X?", or a design or plan choice, with two to four option cards instead of text. Each card names what the option is, the code it builds on and its trade-offs, and Claude's pick sits at the top. Pick one, rate the options on the rating rows, take a part from another option with its **Use this …** button, or comment, then **Send**. Claude goes on from your pick: inside a task it continues the task, otherwise it lists the next steps and stops. A mixed pick is shown combined before anything is built. **Defer** or **Ask someone else** leaves the decision open. Give it a plan file and it takes the plan's open questions one screen at a time. Claude also starts it on its own when a decision has real trade-offs.
+- **[`/vc:redesign <page>`](skills.md#vcredesign)** takes one page, route or component from what hurts today to an approved build, one screen per step.
+- **[`/vc:explain <area>`](skills.md#vcexplain)** maps a folder, file or symbol as lanes and boxes you comment and draw arrows on, and ends with a refactor plan. It edits no project file.
+- **[`/vc:triage [<PR>]`](skills.md#vctriage)** goes through a GitHub pull request's review threads as cards with the code, a recommendation and a draft reply, and posts only the replies you approve.
+- **[`/vc:suggest <question>`](skills.md#vcsuggest)** answers an open "how should I do X?" with two to four option cards to pick, score and mix.
 
 If the plugin does not load, vc prints a warning in the terminal it was started from, and the `/vc:` commands are missing.
 
-### Mixed picks are shown before they are built
+## Mixed picks are shown before they are built
 
 When you take a part from another option (**Use this header**), you have not seen that combination yet. Until you have, vc refuses Claude's edits to files in the project folder, in every session and every permission mode, and tells Claude to show the combined screen first. Send that new version of the screen as a plain pick (no new mix, not **Defer** or **Ask someone else**) and edits go through again. A screen with a new mix moves the check to that screen.
 

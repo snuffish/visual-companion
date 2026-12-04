@@ -71,6 +71,159 @@ ${layout("B", "Two columns", "Profile left, security right, sticky save bar.", p
 ${layout("C", "Tabbed", "Tabs for Profile, Security and Billing.", part("header", "padding:10px 12px;border-bottom:1px solid #ddd", "<b>Account</b><div style=\"display:flex;gap:14px;font-size:12px;margin-top:6px\"><b style=\"border-bottom:2px solid #2b6cb0\">Profile</b><span>Security</span><span>Billing</span></div>"), part("body", "padding:12px;font-size:13px", "Name · Email"))}
 </div>`;
 
+/** /vc:redesign step 2: today's page with numbered regions, pains per region, the audience and a note. */
+const pain = (region: string, value: string, title: string) =>
+  `<div class="option" data-choice="${region}-${value}"><div class="letter">${region.slice(1)}</div><div class="content"><h3>${title}</h3></div></div>`;
+const REDESIGN_PAINS = `
+<style>
+  .wf-page{background:#fff;color:#222;font-size:13px}
+  .wf-region{position:relative;border:2px dashed #b7c3d4;margin:8px;padding:10px 10px 10px 36px;border-radius:6px}
+  .wf-num{position:absolute;left:8px;top:8px;width:20px;height:20px;border-radius:50%;background:#2b6cb0;color:#fff;font-weight:700;text-align:center;line-height:20px;font-size:12px}
+  .wf-pains .options{gap:6px}
+</style>
+<div class="recommend"><b>My recommendation: start with 2 and 3.</b> On a long form the Save button scrolls out of view, and Delete account sits right next to it. Both come up in support tickets.</div>
+<h2>What hurts on the account settings page today?</h2>
+<p class="subtitle">Tick the pains per numbered region, say who uses the page, then Send.</p>
+<div class="split">
+  <div class="mockup"><div class="mockup-header">Account settings, today</div><div class="mockup-body wf-page">
+    <div class="wf-region" id="r1"><span class="wf-num">1</span><small style="color:#888">Settings / Account</small><div style="font-size:17px;font-weight:600">Account</div></div>
+    <div class="wf-region" id="r2"><span class="wf-num">2</span>Name · Email · Password · Two-factor · Notifications · Language · Time zone · Connected apps</div>
+    <div class="wf-region" id="r3"><span class="wf-num">3</span><span style="background:#2b6cb0;color:#fff;padding:3px 10px;border-radius:4px">Save</span> <span style="border:1px solid #999;padding:3px 10px;border-radius:4px">Cancel</span> <span style="color:#c53030;margin-left:8px">Delete account</span></div>
+  </div></div>
+  <div class="wf-pains">
+    <div class="label">1 · Header</div>
+    <div class="options" data-multiselect>${pain("r1", "lost", "Hard to tell which settings page this is")}${pain("r1", "crumb", "Breadcrumb is noise")}</div>
+    <div class="label">2 · Form</div>
+    <div class="options" data-multiselect>${pain("r2", "long", "Too long to scan")}${pain("r2", "group", "Security mixed in with preferences")}</div>
+    <div class="label">3 · Actions</div>
+    <div class="options" data-multiselect>${pain("r3", "scroll", "Save scrolls out of view")}${pain("r3", "danger", "Delete account sits next to Save")}</div>
+    <div class="section"><div class="label">Who uses this page?</div><select name="audience"><option>Every user, now and then</option><option>Admins, daily</option></select></div>
+    <div class="section"><div class="label">Anything else?</div><textarea name="notes" placeholder="Optional note for Claude"></textarea></div>
+  </div>
+</div>`;
+
+/** /vc:explain step 1: one lane per folder, one box per file, edges as lines (8 boxes, so under the 12-box limit). */
+const EXPLAIN_LANES: { id: string; name: string; boxes: { id: string; path: string; exports: string; io: string; to: string[] }[] }[] = [
+  { id: "orders", name: "orders/", boxes: [
+    { id: "cart", path: "orders/cart.ts", exports: "addItem, total", io: "in 1 · out 1", to: ["price"] },
+    { id: "checkout", path: "orders/checkout.ts", exports: "placeOrder", io: "in 0 · out 3", to: ["cart", "stripe", "session"] },
+    { id: "price", path: "orders/price.ts", exports: "formatPrice, applyDiscount", io: "in 2 · out 1", to: ["money"] },
+  ] },
+  { id: "payments", name: "payments/", boxes: [
+    { id: "stripe", path: "payments/stripe.ts", exports: "charge", io: "in 2 · out 0", to: [] },
+    { id: "refund", path: "payments/refund.ts", exports: "refund", io: "in 0 · out 2", to: ["stripe", "price"] },
+  ] },
+  { id: "users", name: "users/", boxes: [
+    { id: "session", path: "users/session.ts", exports: "currentUser", io: "in 2 · out 0", to: [] },
+    { id: "profile", path: "users/profile.ts", exports: "updateProfile", io: "in 0 · out 1", to: ["session"] },
+  ] },
+  { id: "shared", name: "shared/", boxes: [{ id: "money", path: "shared/money.ts", exports: "Money, round", io: "in 1 · out 0", to: [] }] },
+];
+const LANE_W = 240;
+const BOX = { x: 12, y: 40, w: 216, h: 86, gap: 16 };
+const boxAt = (lane: number, row: number) => ({ x: lane * LANE_W + BOX.x, y: BOX.y + row * (BOX.h + BOX.gap) });
+const EXPLAIN_MAP = (() => {
+  const where = new Map<string, { x: number; y: number }>();
+  EXPLAIN_LANES.forEach((l, i) => l.boxes.forEach((b, j) => where.set(b.id, boxAt(i, j))));
+  const lanes = EXPLAIN_LANES.map(
+    (l, i) => `<section id="l-${l.id}" class="wf-lane" style="left:${i * LANE_W}px"><div class="wf-lane-name">${l.name}</div></section>`,
+  ).join("");
+  const boxes = EXPLAIN_LANES.flatMap((l) =>
+    l.boxes.map((b) => {
+      const p = where.get(b.id)!;
+      const chips = b.to.map((t) => `<span class="wf-chip">→ ${t}</span>`).join("");
+      return `<div id="n-${b.id}" class="wf-box" style="left:${p.x}px;top:${p.y}px"><b>${b.path}</b><div class="wf-ex">${b.exports}</div><div class="wf-io">${b.io} ${chips}</div></div>`;
+    }),
+  ).join("");
+  const edges = EXPLAIN_LANES.flatMap((l) =>
+    l.boxes.flatMap((b) =>
+      b.to.map((t) => {
+        const [a, z] = [where.get(b.id)!, where.get(t)!];
+        const right = z.x > a.x;
+        const sameLane = z.x === a.x;
+        const x1 = sameLane ? a.x + BOX.w - 20 : right ? a.x + BOX.w : a.x;
+        const x2 = sameLane ? z.x + BOX.w - 20 : right ? z.x : z.x + BOX.w;
+        const y1 = sameLane ? (z.y > a.y ? a.y + BOX.h : a.y) : a.y + BOX.h / 2;
+        const y2 = sameLane ? (z.y > a.y ? z.y : z.y + BOX.h) : z.y + BOX.h / 2;
+        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#wf-head)"/>`;
+      }),
+    ),
+  ).join("");
+  return `
+<style>
+  .wf-map{position:relative;width:${EXPLAIN_LANES.length * LANE_W}px;height:350px;background:#fff;color:#222;font-size:12px}
+  .wf-lane{position:absolute;top:0;width:${LANE_W}px;height:100%;box-sizing:border-box;border-right:1px solid #dde3ea;background:#f7f9fb}
+  .wf-lane-name{padding:10px 12px;font-weight:700;color:#4a5568}
+  .wf-box{position:absolute;width:${BOX.w}px;height:${BOX.h}px;box-sizing:border-box;background:#fff;border:1px solid #9fb1c7;border-radius:6px;padding:6px 8px}
+  .wf-ex{color:#555;margin:2px 0}
+  .wf-io{color:#777}
+  .wf-chip{background:#edf2f7;border-radius:8px;padding:0 5px;margin-left:2px;color:#2d3748}
+  .wf-edges{position:absolute;inset:0;pointer-events:none}
+  .wf-edges line{stroke:#718096;stroke-width:1.4}
+</style>
+<div class="recommend"><b>What I would change:</b> move <code>orders/price.ts</code> to <code>shared/</code>, since <code>payments/refund.ts</code> imports it across the folder line; and let <code>checkout.ts</code> take the user as an argument instead of reading the session.</div>
+<h2>shop-web: src/server</h2>
+<p class="subtitle">Comment on a box to ask or note something; draw an arrow from a box to a lane or to another box to move it.</p>
+<div class="wf-map">${lanes}${boxes}<svg class="wf-edges" width="100%" height="100%"><defs><marker id="wf-head" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L8,4L0,8z" fill="#718096"/></marker></defs>${edges}</svg></div>
+<div class="section" style="margin-top:48px"><div class="label">What do you want from the refactor?</div><textarea name="goal" style="width:100%;box-sizing:border-box" placeholder="For example: payments should not reach into orders"></textarea></div>`;
+})();
+
+/** /vc:triage step 5: a page of cards in the markup of src/plugin/skills/triage/card.md. */
+const TRIAGE_PAGE = `
+<style>
+  .wf-card{background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin:0 0 14px}
+  .wf-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .wf-who{color:var(--text-secondary)}
+  .wf-tag{background:var(--bg-tertiary);border-radius:10px;padding:1px 8px;font-size:12px}
+  .wf-block{background:#fed7d7;color:#9b2c2c}
+  .wf-quote{margin:6px 0;padding:4px 10px;border-left:3px solid var(--border)}
+  .wf-code{font-family:ui-monospace,monospace;font-size:12px;white-space:pre;overflow-x:auto;background:#fff;border:1px solid var(--border);border-radius:6px;padding:6px 0}
+  .wf-code span{display:block;padding:0 10px}
+  .wf-hit{background:#fefcbf}
+  .wf-reply{display:block;margin-top:8px}
+  .wf-reply textarea{width:100%;box-sizing:border-box}
+  .wf-card .options{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  #c2 .options{grid-template-columns:repeat(2,1fr)}
+</style>
+<div class="recommend"><b>My recommendation: fix t3, answer c2.</b> The null check in t3 is still missing at head and the reviewer marked it blocking; c2 is a question the PR description already answers.</div>
+<p class="subtitle">Pick per card, edit the reply, comment on a code line to change the reply.</p>
+<section class="wf-card" id="t3">
+  <div class="wf-head"><a href="#">src/orders/cart.ts:42</a><span class="wf-who">reviewer-one</span><span class="wf-tag">Bug</span><span class="wf-tag">Still true at head</span><span class="wf-tag wf-block">Blocking</span></div>
+  <blockquote class="wf-quote"><b>reviewer-one:</b> <code>item.price</code> can be null for a gift card; this throws on checkout.</blockquote>
+  <pre class="wf-code"><span id="t3-L40">40  export function total(items: Item[]): number {</span><span id="t3-L41">41    return items</span><span id="t3-L42" class="wf-hit">42      .map((item) =&gt; item.price.amount * item.qty)</span><span id="t3-L43">43      .reduce((a, b) =&gt; a + b, 0);</span><span id="t3-L44">44  }</span></pre>
+  <p class="wf-rec"><b>Recommendation:</b> Fix: skip items without a price, and add a test with a gift card.</p>
+  <div class="options">
+    <div class="option" data-choice="t3-fix"><div class="letter">F</div><div class="content"><h3>Fix <span class="recommended">Recommended</span></h3><p>Change the code; the reply waits until the fix is at the PR head.</p></div></div>
+    <div class="option" data-choice="t3-reply"><div class="letter">R</div><div class="content"><h3>Reply only</h3><p>Answer without a code change.</p></div></div>
+    <div class="option" data-choice="t3-skip"><div class="letter">S</div><div class="content"><h3>Skip</h3><p>No reply; the thread stays open.</p></div></div>
+  </div>
+  <label class="wf-reply">Reply (max 2000 characters)<textarea name="t3-text" rows="2">Good catch. total() now skips items without a price, with a gift-card test, in &lt;sha&gt;.</textarea></label>
+</section>
+<section class="wf-card" id="c2">
+  <div class="wf-head"><a href="#">PR comment</a><span class="wf-who">reviewer-two</span><span class="wf-tag">Question</span></div>
+  <blockquote class="wf-quote"><b>reviewer-two:</b> Does this change the totals shown in old orders?</blockquote>
+  <p class="wf-rec"><b>Recommendation:</b> Reply: old orders store their total, so nothing changes for them.</p>
+  <div class="options">
+    <div class="option" data-choice="c2-reply"><div class="letter">R</div><div class="content"><h3>Reply <span class="recommended">Recommended</span></h3><p>Post an answer on the PR.</p></div></div>
+    <div class="option" data-choice="c2-skip"><div class="letter">S</div><div class="content"><h3>Skip</h3><p>No reply.</p></div></div>
+  </div>
+  <label class="wf-reply">Reply (max 2000 characters)<textarea name="c2-text" rows="2">No: placed orders keep the total stored at checkout; only open carts are recomputed.</textarea></label>
+</section>`;
+
+/** /vc:suggest step 3: approaches as scored option cards, each with its precedent and trade-offs. */
+const approach = (letter: string, title: string, what: string, precedent: string, trade: string[], wins: string, rec = false) => `
+  <div class="option" data-choice="${letter.toLowerCase()}"><div class="letter">${letter}</div><div class="content"><h3>${title}${rec ? ' <span class="recommended">Recommended</span>' : ""}</h3><p>${what}</p>
+    <p style="font-size:12px"><b>Precedent:</b> ${precedent}</p><ul style="margin:4px 0 4px 18px;padding:0;font-size:12px">${trade.map((t) => `<li>${t}</li>`).join("")}</ul><p style="font-size:12px"><b>Wins when</b> ${wins}</p></div></div>`;
+const SUGGEST = `
+<h2>Choose how to keep cart totals right, given offline edits, optimising for no wrong total at checkout</h2>
+<p class="subtitle">Pick one option. Rate them on the rating rows. Then Send. (These are whole alternatives, so there are no parts to mix.)</p>
+<div class="recommend"><b>My recommendation: A.</b> The server already recomputes the total for discounts (<code>src/orders/price.ts:31</code>), so this reuses it and the client can never show a total the server would reject. It costs a round trip per cart change.</div>
+<div class="options" data-criteria="Effort, Risk, Reversibility">
+${approach("A", "Recompute on the server", "Each cart change returns the new total from the server.", "<code>src/orders/price.ts:31</code>", ["One source of truth", "A round trip per change"], "you trust the network more than the client.", true)}
+${approach("B", "Optimistic total, reconciled", "The client computes the total and the server corrects it.", "no precedent in the code", ["Instant feedback offline", "Two price rules to keep in step"], "offline use matters more than exact totals.")}
+${approach("C", "Store totals on the cart row", "Write the total to the cart table on every change.", "<code>src/orders/order.ts:12</code> (placed orders)", ["Fast reads", "A migration, and stale rows on price changes"], "carts are read far more often than changed.")}
+</div>`;
+
 /** Shows the first header screen and sends it with a pick, a slider value and a comment, as the user would. */
 async function sendFirstRound(hub: Hub): Promise<void> {
   const shown = hub.screens.show("headers.html", HEADERS);
@@ -273,6 +426,74 @@ const STAGES: Stage[] = [
       await page.locator('button[title*="export.html"]').waitFor({ state: "attached" });
       await page.goto(pathToFileURL(join(files.dir, "export.html")).href);
       await page.waitForTimeout(600);
+    },
+  },
+  {
+    name: "skill-redesign",
+    setup: (hub) => {
+      intro(hub, "/vc:redesign the account settings page", "Step 2 of the redesign is on screen: today's page with numbered regions. Tick what hurts in each one.", [
+        "Read web/src/settings/AccountPage.tsx",
+        "Read web/src/settings/ProfilePage.tsx",
+      ]);
+      void hub.screens.show("settings-pains.html", REDESIGN_PAINS);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      for (const c of ["r2-group", "r3-scroll", "r3-danger"]) await frame.locator(`[data-choice="${c}"]`).click();
+      await frame.locator('select[name="audience"]').selectOption({ index: 1 });
+    },
+  },
+  {
+    name: "skill-explain",
+    setup: (hub) => {
+      intro(hub, "/vc:explain src/server", "The map of src/server is on screen: one lane per folder, one box per file. Draw an arrow from a box to a lane to move it.");
+      void hub.screens.show("explain-server-map.html", EXPLAIN_MAP);
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: /^▭ Draw/ }).click();
+      await page.getByRole("radio", { name: /^↗ Arrow/ }).click();
+      const frame = page.frameLocator("iframe").first();
+      const from = (await frame.locator("#n-price").boundingBox())!;
+      const lane = (await frame.locator("#l-shared").boundingBox())!;
+      await page.mouse.move(from.x + from.width * 0.8, from.y + from.height * 0.7);
+      await page.mouse.down();
+      await page.mouse.move(lane.x + lane.width * 0.4, lane.y + lane.height - 40, { steps: 8 });
+      await page.mouse.up();
+      await frame.locator(".vc-box-note textarea").fill("Move price.ts here: payments imports it too");
+    },
+  },
+  {
+    name: "skill-triage",
+    setup: (hub) => {
+      intro(hub, "/vc:triage 42", "Page 1 of 1 is on screen: one blocking thread and one question. Pick per card and edit the replies.");
+      void hub.screens.show("triage-42-p1.html", TRIAGE_PAGE);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="t3-fix"]').click();
+      await frame.locator('[data-choice="c2-reply"]').click();
+      await frame.locator(".recommend").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "skill-suggest",
+    setup: (hub) => {
+      intro(hub, "/vc:suggest how should cart totals stay right when the cart is edited offline?", "Three approaches are on screen, with my pick at the top. Rate them if one pick doesn't say enough.", [
+        "Read src/orders/price.ts",
+        "Read src/orders/order.ts",
+      ]);
+      void hub.screens.show("suggest-cart-totals.html", SUGGEST);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      const rate = async (choice: string, criterion: string, n: number) =>
+        frame.getByRole("radiogroup", { name: `${criterion} for ${choice}` }).getByRole("radio", { name: String(n) }).click();
+      for (const [c, e, r, rev] of [["a", 4, 5, 4], ["b", 2, 2, 3], ["c", 3, 3, 2]] as const) {
+        await rate(c, "Effort", e);
+        await rate(c, "Risk", r);
+        await rate(c, "Reversibility", rev);
+      }
+      await frame.locator('[data-choice="a"] h3').click();
     },
   },
   {
