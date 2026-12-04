@@ -166,6 +166,28 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     expect(await sent(v2)).toMatchObject({ tokens: { "--radius": "12px" }, viewport: 360, theme: "dark" });
   });
 
+  it("wait: false and update_screen: the board updates in place with picks kept, and Send becomes a chat message", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const sentText: string[] = [];
+    hub.attachAgent({ sessionId: null, isClosed: false, send: (t: string) => void sentText.push(t), interrupt: async () => {}, close: () => {} } as never);
+    const BOARD = (done: number) => `<h2>Build progress</h2><ol id="steps">${["Schema", "API", "UI"].map((s, i) => `<li id="s${i}">${i < done ? "✓" : "…"} ${s}</li>`).join("")}</ol>
+<div class="options"><div class="option" data-choice="go"><h3>Looks right</h3></div><div class="option" data-choice="stop"><h3>Stop and ask me</h3></div></div>`;
+    expect(await hub.screens.show("board.html", BOARD(1), undefined, { wait: false })).toEqual({ status: "shown", file: "board.html" });
+    const f = frame(page);
+    await f.locator('[data-choice="go"] h3').click();
+    await page.waitForTimeout(300);
+    expect(hub.screens.update("board.html", BOARD(2)).ok).toBe(true);
+    await expect.poll(() => frame(page).locator("#s1").innerText()).toContain("✓");
+    // The pick made before the update is still there.
+    await expect.poll(() => frame(page).locator(".selected[data-choice]").getAttribute("data-choice")).toBe("go");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    await expect.poll(() => sentText.length).toBe(1);
+    expect(sentText[0]).toContain("The user answered screen `board.html`, which you showed with `wait: false`");
+    expect(sentText[0]).toContain('"go"');
+    await expect.poll(() => page.locator(".rail").innerText()).toContain("The user answered screen");
+  });
+
   it("a new version starts from the earlier answer; compare and pixel diff work", async () => {
     app = await openApp();
     const { hub, page } = app;

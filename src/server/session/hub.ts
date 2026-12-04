@@ -290,7 +290,8 @@ export class Hub {
         if (this.chat.abortBash()) return;
         if (!this.agent || !this.busy) return;
         this.cards.cancelAll("The user stopped the turn.");
-        this.screens.cancel("interrupt");
+        // A screen no tool call waits for (wait: false, or brought back) is not part of the turn.
+        this.screens.cancel("interrupt", { keepDetached: true });
         void this.agent.interrupt();
         return;
       case "back-to-cli":

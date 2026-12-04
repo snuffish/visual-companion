@@ -9,8 +9,8 @@ import { saveDecision } from "../decisions/decision-record.js";
 import { readResultsLog } from "../decisions/decisions.js";
 import { renderExport, type ExportInput } from "../decisions/export.js";
 import { mixGateReason, pendingMix } from "../decisions/mix-gate.js";
-import { restoredAnswerText, type FoundScreens } from "../screens/screen-log.js";
-import { combinedName, type ScreenBroker, type ScreenOutcome } from "../screens/show-screen.js";
+import { detachedAnswerText, restoredAnswerText, type FoundScreens } from "../screens/screen-log.js";
+import { combinedName, type BlockingOutcome, type ScreenBroker } from "../screens/show-screen.js";
 import { checkImages } from "./caps.js";
 import { AGENT_STOPPED, replyError, type HubCore } from "./hub-core.js";
 import type { Client } from "./hub-types.js";
@@ -32,7 +32,11 @@ export class ScreenController {
     private screens: ScreenBroker,
     private contracts: ContractStore,
     private cards: CardBroker,
-  ) {}
+  ) {
+    screens.onDetachedAnswer = (o) => {
+      if (o.status === "sent") this.hub.submit(detachedAnswerText(o.file, o.result, o.combined), undefined, o.images);
+    };
+  }
 
   setLineage(ids: Iterable<string>): void {
     this.lineageIds = new Set(ids);
@@ -173,7 +177,7 @@ export class ScreenController {
     this.hub.rehello();
   }
 
-  private answerRestored(o: ScreenOutcome): void {
+  private answerRestored(o: BlockingOutcome): void {
     if (o.status !== "sent") return;
     this.hub.submit(restoredAnswerText(o.file, o.result), undefined, o.images);
   }

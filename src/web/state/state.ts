@@ -128,7 +128,8 @@ export function reduce(s: State, a: Action): State {
         ...s,
         screen: a.screen,
         sentScreen: null,
-        screens: s.screens.some((x) => x.id === a.screen.id) ? s.screens : [...s.screens, a.screen],
+        // The same id again is the open screen updated in place (a new rev): replace its card.
+        screens: s.screens.some((x) => x.id === a.screen.id) ? s.screens.map((x) => (x.id === a.screen.id ? a.screen : x)) : [...s.screens, a.screen],
       };
     case "screen-closed":
       return s.screen?.id === a.id ? { ...s, screen: null, sentScreen: a.status === "sent" ? s.screen : null } : s;

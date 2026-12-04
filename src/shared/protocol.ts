@@ -44,6 +44,8 @@ export type ScreenCard = {
   replaces?: string;
   /** What the user sent on that earlier version, put back on this one as a starting point. */
   carry?: { from: string; state: CarriedState };
+  /** Bumped each time Claude updates the open screen in place (update_screen); the pane reloads it, picks kept. */
+  rev?: number;
 };
 
 /** The parts of a sent result that carry over to a new version of the screen. */

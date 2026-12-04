@@ -123,6 +123,13 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     setNote("");
   }, [screen.id]);
 
+  // Claude updated the open screen in place (update_screen): the frame reloads, and its first report
+  // puts the saved picks back, as after a page reload.
+  const rev = screen.rev ?? 0;
+  useEffect(() => {
+    if (rev) fresh.current = true;
+  }, [rev]);
+
   const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, screenOrigin(screen.url));
 
   useEffect(() => {
@@ -345,7 +352,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
       <div className={viewWidth ? "frame-stage fixed" : "frame-stage"}>
         <iframe
           ref={frame}
-          key={screen.id}
+          key={`${screen.id}:${rev}`}
           className="screen-frame"
           title={screen.file}
           src={screen.url}
