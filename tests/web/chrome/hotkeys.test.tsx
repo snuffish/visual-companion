@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { detectPlatform } from "@tanstack/react-hotkeys";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../../../src/web/App";
 
@@ -25,6 +25,14 @@ describe("keyboard shortcuts", () => {
     for (const name of ["Focus the message box", "Scroll the chat to the top", "Narrow the chat", "Back to CLI"]) {
       expect(dialog.textContent).toContain(name);
     }
+    // The pane's own keys are listed too, fixed (not rebindable).
+    const pane = within(dialog).getByRole("heading", { name: "Pane" }).closest("section")!;
+    expect(Array.from(pane.querySelectorAll("tr")).map((tr) => tr.querySelector(".shortcut-name")!.textContent)).toEqual([
+      "Show or hide the Live pane",
+      "Open the inbox list (two or more screens waiting)",
+      "Accept the recommendation and send (when the screen offers it)",
+    ]);
+    expect(pane.querySelectorAll("button")).toHaveLength(0);
     press("Escape", "Escape");
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
   });

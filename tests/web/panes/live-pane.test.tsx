@@ -146,4 +146,23 @@ describe("Live pane: the notes queue and Send", () => {
     expect(screen.getByRole("radio", { name: /Pen/ }).getAttribute("aria-checked")).toBe("true");
     expect((screen.getByText("Send to Claude").closest("button") as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("D7: a pick matched by selector shows its records; one whose page is gone says so instead of looking forever", async () => {
+    const { container, sock } = await mount({ live: LIVE });
+    fireEvent.click(screen.getByText("● Open your app live"));
+    const item = (id: string) => ({ kind: "pick", id, url: "http://127.0.0.1:7000/", note: "", element: { ...EL, source: undefined } });
+    const pick = (ids: string[], load: string) => fromFrame(container, { vc: "live", type: "annotations", load, items: ids.map(item) });
+    const rec = { id: "0001", topic: "toolbar", picked: ["Icons (b)"], recommended: [], followed: null, mockup: true, rows: [{ id: "save", label: "Save", selector: "#save" }] };
+    await pick(["pick-1"], "a");
+    expect(sent.filter((m) => m.type === "live-why")).toEqual([{ type: "live-why", pick: "pick-1", load: "a" }]);
+    await sock.push({ type: "live-why-result", pick: "pick-1", via: "selector", records: [rec], note: null });
+    await fromFrame(container, { vc: "live", type: "match", pick: "pick-1", hits: ["0001:save"] });
+    const cards = () => Array.from(container.querySelectorAll(".live-why")).map((c) => c.textContent);
+    expect(cards()[0]).toContain("Decision 0001 · toolbar");
+    // A second pick, then the page navigates before the answer comes: nothing in view to match against.
+    await pick(["pick-1", "pick-2"], "a");
+    await fromFrame(container, { vc: "live", type: "annotations", load: "b", items: [] });
+    await sock.push({ type: "live-why-result", pick: "pick-2", via: "selector", records: [rec], note: null });
+    expect(cards()).toEqual([expect.stringContaining("Decision 0001"), "Its page is no longer open, so it cannot be matched. Pick it again on that page to see its decision."]);
+  });
 });

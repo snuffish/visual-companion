@@ -82,6 +82,8 @@ export class ScreenBroker {
   private results = new Map<string, ScreenResult>();
   /** Screens `vc show` sent, by id: kept until the session id is known, so their log line says so. */
   private via = new Map<string, "cli">();
+  /** Screens brought back after a restart that no longer wait: logged as done, so a later restart leaves them closed. */
+  private done = new Set<string>();
 
   constructor(
     private files: SessionFiles,
@@ -163,22 +165,21 @@ export class ScreenBroker {
     this.shown = [];
     this.unlogged = [];
     this.total = 0;
-    for (const { file, path } of found.screens) {
+    for (const { file, path, waiting, at } of found.screens) {
       const id = this.newId();
       this.paths.set(id, path);
       this.total += 1;
-      const card: ScreenCard = { id, file, index: this.total, total: found.screens.length, url: this.urlFor(id) };
+      let card: ScreenCard = { id, file, index: this.total, total: found.screens.length, url: this.urlFor(id) };
+      // Every screen that still waited waits again, as main's: its answer goes to Claude as a message.
+      if (waiting) {
+        const confidence = screenConfidence(this.html(id) ?? "");
+        card = { ...card, asker: MAIN_ASKER, openedAt: at ?? this.now(), ...(confidence ? { confidence } : {}) };
+        this.open.set(id, { card, resolve: onAnswer, detached: true });
+        this.readHead(id);
+      } else this.done.add(id);
       this.shown.push(card);
       if (this.session) this.log(card);
       else this.unlogged.push(card);
-    }
-    const last = this.shown[this.shown.length - 1];
-    if (found.pending && last) {
-      const confidence = screenConfidence(this.html(last.id) ?? "");
-      const card: ScreenCard = { ...last, asker: MAIN_ASKER, openedAt: this.now(), ...(confidence ? { confidence } : {}) };
-      this.shown[this.shown.length - 1] = card;
-      this.open.set(card.id, { card, resolve: onAnswer, detached: true });
-      this.readHead(card.id);
     }
   }
 
@@ -328,7 +329,8 @@ export class ScreenBroker {
 
   private log(card: ScreenCard): void {
     const via = this.via.get(card.id);
-    this.files.appendScreenLog({ t: "shown", id: card.id, file: card.file, path: this.paths.get(card.id)!, session: this.session!, at: Date.now(), ...(via ? { via } : {}) });
+    const subagent = card.asker?.kind === "subagent";
+    this.files.appendScreenLog({ t: "shown", id: card.id, file: card.file, path: this.paths.get(card.id)!, session: this.session!, at: Date.now(), ...(via ? { via } : {}), ...(subagent ? { asker: "subagent" as const } : {}), ...(this.done.has(card.id) ? { done: true as const } : {}) });
   }
 
   private finish(id: string, status: ScreenStatus, result?: ScreenResult, reason?: CancelReason, images: ImageInput[] = [], combined: string | null = null): boolean {
