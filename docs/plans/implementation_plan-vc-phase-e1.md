@@ -1,6 +1,6 @@
 # vc phase E1: a shared skill framework, then /vc:debug
 
-**Status:** plan only, nothing built. User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
+**Status:** being built (E1.0 done). User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
 **Inputs:** roadmap theme 6 and the skills ranking; the four skills in `src/plugin/skills/` read at `ce6599a`.
 
 ## Goal
@@ -30,6 +30,18 @@
 - Can a skill's text point at `../_shared/screens.md`, and does Claude read it there? `triage` already points at `card.md` beside it, and `<this skill's folder>` is how it names its own folder.
 - Fallback if `_shared/` shows up as a skill or cannot be read: put the parts in the app prompt as new sections, cited in italics like today. They then cost prompt tokens in every session.
 - Record the answers here.
+
+### Answers (E1.0, run 2026-12-04)
+
+Claude Code 2.1.337, the Agent SDK's `query()` with the bundled plugin (`skipMcpDiscovery`), a copy of `src/plugin` with `skills/_shared/screens.md` added, `supportedCommands()` read as in `tests/plugin/plugin-load.test.ts`, and `--debug-file` on.
+
+- **`_shared/` is not a skill.** The command list holds `vc:explain`, `vc:redesign`, `vc:suggest`, `vc:triage` and nothing for `_shared`. The debug log shows the plugin's `skills/` folder scanned and no warning or error about the folder without a `SKILL.md`.
+- **The path resolves.** When a skill runs, the CLI puts "Base directory for this skill: <folder>" above its text (the string is in the 2.1.337 binary), so `../_shared/screens.md` names one absolute file, as `card.md` beside triage's `SKILL.md` does today.
+- **Decision: `_shared/` files.** The fallback (app prompt sections) is not needed.
+- **Still open (no model session here: no token in this container):**
+  - that Claude reads `../_shared/<part>.md` when a skill tells it to, in a real session;
+  - whether that Read shows an approval card in vc. The plugin folder is outside the project, as `triage/card.md` is today, so it is no new card if it does.
+  - `tests/plugin/plugin-load.test.ts` (`VC_PLUGIN_SMOKE=1`) now also checks that no `_shared` command is listed; run it where `claude` and the token file are.
 
 ## E1.1 Shared parts (`src/plugin/skills/_shared/`)
 
