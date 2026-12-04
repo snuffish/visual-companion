@@ -78,6 +78,7 @@ Once a build is approved, the chip offers **Save to repo**. It writes a short de
 vc loads its own plugin, `vc`, into every session it starts, so these commands exist only in vc. Type `/vc:` in the composer to see them.
 
 - **`/vc:redesign <page>`** takes one page, route or component through a redesign, one screen per step: what hurts today, two to four directions to score and mix, the combined pick, the open details, the empty, loading, error and first-visit states, the build contract, the build and the compare. Each step waits for your **Send**. A **Defer** or **Ask someone else** answer leaves that question open: Claude lists it, builds nothing that depends on it and goes on with the rest. Run it again and it picks up from `decisions.md` and the page's records in `docs/decisions/`.
+- **`/vc:explain <area>`** maps a folder, file or symbol as lanes (one per folder) and boxes (one per file, with its imports). Comment on a box, or draw an arrow from a box to a lane or another box to move it. Claude then shows one card per move, with the files whose imports change, to **Do**, **Change** or **Drop**, then the map with your moves applied, and ends with a refactor plan in chat and in `refactor-<area>.md` beside `decisions.md`. It edits no project file. It uses the codegraph index when the folder has one, and the relative imports otherwise.
 
 If the plugin does not load, vc prints a warning in the terminal it was started from, and the `/vc:` commands are missing.
 

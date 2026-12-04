@@ -105,15 +105,23 @@ describe("web/src/screen-runtime/runtime.ts drawings", () => {
   });
 });
 
-/** A runtime in a document of its own, so keys and pointer events reach no earlier test's runtime. */
-function fresh() {
+type Rect = [number, number, number, number];
+const byId = (rects: Record<string, Rect>) => Object.fromEntries(Object.entries(rects).map(([id, r]) => [`#${id}`, r]));
+
+/**
+ * A runtime in a document of its own, so keys and pointer events reach no earlier test's runtime.
+ * `rects` gives boxes by selector; every other element has none.
+ */
+function fresh(html = SCREEN, rects: Record<string, Rect> = byId(boxes)) {
   const iframe = document.createElement("iframe");
   document.body.appendChild(iframe);
   const win = iframe.contentWindow! as Window & typeof globalThis;
   const doc = iframe.contentDocument!;
-  doc.body.innerHTML = SCREEN;
+  doc.body.innerHTML = html;
+  const rectOf = new Map<Element, Rect>();
+  for (const [sel, r] of Object.entries(rects)) for (const el of Array.from(doc.querySelectorAll(sel))) rectOf.set(el, r);
   for (const el of Array.from(doc.querySelectorAll("*"))) {
-    const b = boxes[el.id];
+    const b = rectOf.get(el);
     el.getBoundingClientRect = () => {
       const [x, y, w, h] = b ?? [0, 0, 0, 0];
       return { left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, x, y, toJSON: () => ({}) } as DOMRect;
@@ -220,6 +228,61 @@ describe("web/src/screen-runtime/runtime.ts pen and arrow", () => {
     const [mark] = rt.state().drawings!;
     expect(mark!.arrows).toEqual([{ from: [20, 215], to: [20, 405], fromElement: "#p1", toElement: "#p3" }]);
     expect(mark!.elements).toEqual(["#p1", "#p3"]);
+  });
+
+  describe("arrow ends on a diagram (the /vc:explain markup rule)", () => {
+    const LANES = `
+<main id="vc-screen">
+  <section id="l-x"><div id="n-a"><span>a.ts</span></div><div id="n-b"><span>b.ts</span></div></section>
+  <section id="l-y"><div id="n-c"><span>c.ts</span></div></section>
+</main>`;
+    const laneRects: Record<string, Rect> = {
+      "#vc-screen": [0, 0, 1000, 800],
+      "#l-x": [0, 0, 500, 800],
+      "#l-y": [500, 0, 500, 800],
+      "#n-a": [20, 20, 200, 100],
+      "#n-a > span": [30, 30, 80, 20],
+      "#n-b": [20, 200, 200, 100],
+      "#n-b > span": [30, 210, 80, 20],
+      "#n-c": [520, 20, 200, 100],
+      "#n-c > span": [530, 30, 80, 20],
+    };
+    /** Two boxes and a full-size SVG edge layer, `first` or last among the siblings. */
+    const withEdges = (first: boolean) => {
+      const nodes = `<div id="n-a"><span>a.ts</span></div><div id="n-b"><span>b.ts</span></div>`;
+      const svg = `<svg><line x1="120" y1="120" x2="120" y2="200"></line></svg>`;
+      return `<main id="vc-screen">${first ? svg + nodes : nodes + svg}</main>`;
+    };
+    const edgeRects: Record<string, Rect> = {
+      "#vc-screen": [0, 0, 1000, 800],
+      svg: [0, 0, 1000, 800],
+      "#n-a": [20, 20, 200, 100],
+      "#n-a > span": [30, 30, 80, 20],
+      "#n-b": [20, 200, 200, 100],
+      "#n-b > span": [30, 210, 80, 20],
+    };
+    const arrow = (html: string, rects: Record<string, Rect>, from: [number, number], to: [number, number]) => {
+      const { rt, stroke } = fresh(html, rects);
+      rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "arrow" });
+      stroke(from, to);
+      return rt.state().drawings![0]!.arrows![0];
+    };
+
+    it("an end on a box's label names the box by its id", () => {
+      expect(arrow(LANES, laneRects, [40, 40], [540, 40])).toMatchObject({ fromElement: "#n-a > span", toElement: "#n-c > span" });
+    });
+
+    it("an end in a lane's gap names the lane", () => {
+      expect(arrow(LANES, laneRects, [40, 40], [700, 500])).toMatchObject({ fromElement: "#n-a > span", toElement: "#l-y" });
+    });
+
+    it("an SVG edge layer after the boxes leaves both ends on the boxes", () => {
+      expect(arrow(withEdges(false), edgeRects, [40, 40], [40, 220])).toMatchObject({ fromElement: "#n-a > span", toElement: "#n-b > span" });
+    });
+
+    it("an SVG edge layer before the boxes takes both ends, so no box is named", () => {
+      expect(arrow(withEdges(true), edgeRects, [40, 40], [40, 220])).toMatchObject({ fromElement: "#vc-screen > svg", toElement: "#vc-screen > svg" });
+    });
   });
 
   it("a flat line comes back after a reload, as it was sent", () => {
