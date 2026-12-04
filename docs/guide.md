@@ -177,6 +177,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 - **[`/vc:debug <symptom>`](skills.md#vcdebug)** finds a bug's cause from an evidence board, hypotheses and probes you approve, then offers fixes with a regression test.
 - **[`/vc:onboard [<role or goal>]`](skills.md#vconboard)** gives someone new to the repo a route through it in reading order, one card per stop to mark "got it" or "confused", and explains the confused ones again.
 - **[`/vc:testgap [<folder>]`](skills.md#vctestgap)** colours a folder's files by risk (churn and bug fixes against coverage) and gives a card per gap with a test sketch to mark Write, Later or Skip. It edits no project file.
+- **[`/vc:postmortem <incident>`](skills.md#vcpostmortem)** writes up an incident without blame: a timeline from git, deploys and the logs you paste, corrected in place; causes you draw arrows between and weigh; and actions with owners.
 
 If the plugin does not load, vc prints a warning in the terminal it was started from, and the `/vc:` commands are missing.
 
