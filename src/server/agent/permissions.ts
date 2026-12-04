@@ -84,6 +84,16 @@ export class CardBroker {
     return this.close(id, (p) => p.settle(answer));
   }
 
+  /**
+   * A tab's answer: the error to send back when the card is still open because the answer did not
+   * settle it (incomplete), or null. An id that is not a string, unknown or already closed is ignored.
+   */
+  answerFromTab(id: unknown, answer: unknown): string | null {
+    if (typeof id !== "string") return null;
+    const known = this.has(id);
+    return !this.answer(id, answer) && known && this.has(id) ? "That answer is incomplete." : null;
+  }
+
   /** Denies every approval and question, declines trust. Returns how many cards were open. */
   cancelAll(reason: string): number {
     const ids = [...this.pending.keys()];

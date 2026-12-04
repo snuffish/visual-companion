@@ -115,3 +115,8 @@ Now: mix → Send → Claude turn → `-v2` → Send again (`mix-gate.ts`).
 3. B4: allow `wait: false` in skills, or only free use? Rec: free use first; skills keep blocking steps.
 4. A2: also split `src/web/App.tsx` (593 lines) now? Rec: no; only if B3's panel lands there.
 5. Shell writes bypass the mix gate (`sed`, heredocs). Fix in A? Rec: no; keep documented, revisit with `vc check` (phase C).
+
+## Changes made while building
+
+- **A1.** `labels` and `recommended` stay explicit, not registry fields: every renderer uses them to name options, and `followedRecommendation` is computed from `recommended` by the server. The registry holds mix, verdict, drawings, scores. Renderers take `esc`/image helpers as an `HtmlKit` argument, so no second server-side map is needed: a new field is one entry in `src/shared/result-fields.ts` plus a test. Renderer order differs per output (decisions.md vs export), so descriptors return slotted parts (`item`/`table`, `item`/`block`/`tail`, summary `pick`/`end`). The decision record keeps leaving the verdict out (`inRecord: false`). The runtime bundle grows ~6 kB (the checks come along with the summaries).
+- **A2.** `reset` stays in `Hub`: it resets the Hub's own state. To get under 350 lines, three more pieces left `hub.ts`: `ChatController` (send, `!` commands, agent chunks), `Tabs` (connections and the grace timer) and `AgentStatus` (auth, usage, commands, subagents). Types moved to `hub-types.ts` and are re-exported from `hub.ts`; controllers see the Hub through `HubCore` (`hub-core.ts`). `Hub.exportSession`, `Hub.runBash` and `Hub.clientCount` had no callers outside the Hub and were dropped.
