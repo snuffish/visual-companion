@@ -1,6 +1,8 @@
 import type { SDKSessionInfo, SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it, vi } from "vitest";
-import { historyMessages, listHistory, toUIMessages } from "../../../src/server/session/history.js";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { findInTranscript, historyMessages, listHistory, searchHistory, toUIMessages } from "../../../src/server/session/history.js";
 import { Hub, type Client } from "../../../src/server/session/hub.js";
 import type { ServerMsg } from "../../../src/shared/protocol.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
@@ -46,6 +48,35 @@ describe("server/history.ts", () => {
     expect(out[1]!.gitBranch).toBeNull();
   });
 
+  it("findInTranscript matches conversation text in any case, never tool output, harness text or subagent turns", () => {
+    const line = (o: unknown) => JSON.stringify(o);
+    const raw = [
+      line({ type: "user", message: { content: "<system-reminder>needle in a reminder</system-reminder>" } }),
+      line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: "needle in tool output" }] } }),
+      line({ type: "assistant", isSidechain: true, message: { content: [{ type: "text", text: "needle from a subagent" }] } }),
+      line({ type: "assistant", message: { content: [{ type: "text", text: `${"x".repeat(100)} the "Needle"\nhere ${"y".repeat(100)}` }] } }),
+    ].join("\n");
+    const hit = findInTranscript(raw, 'the "needle"');
+    expect(hit).toMatch(/^….*the "Needle" here.*…$/);
+    expect(hit).not.toContain("\n");
+    expect(findInTranscript(raw.split("\n").slice(0, 3).join("\n"), "needle")).toBeNull();
+    expect(findInTranscript(raw, "absent")).toBeNull();
+  });
+
+  it("searchHistory searches the listed sessions' transcripts, in list order", async () => {
+    const root = tempDir();
+    mkdirSync(join(root, "-p-a"));
+    mkdirSync(join(root, "-p-b"));
+    const say = (text: string) => JSON.stringify({ type: "user", message: { content: text } });
+    writeFileSync(join(root, "-p-a", `${ID}.jsonl`), say("fix the rewind bug"));
+    writeFileSync(join(root, "-p-b", `${ID2}.jsonl`), say("REWIND again"));
+    const out = await searchHistory(" rewind ", [ID2, ID, "33333333-2222-3333-4444-555555555555"], { root });
+    expect(out.map((m) => m.sessionId)).toEqual([ID2, ID]);
+    expect(out[1]!.snippet).toBe("fix the rewind bug");
+    expect(await searchHistory("r", [ID], { root })).toEqual([]);
+    expect(await searchHistory("rewind", [ID, ID2], { root, stale: () => true })).toEqual([]);
+  });
+
   it("historyMessages refuses anything but a session id", async () => {
     const read = vi.fn(async () => []);
     await expect(historyMessages("../../etc/passwd", read)).rejects.toThrow("not a session id");
@@ -79,6 +110,16 @@ describe("server/hub.ts history", () => {
     expect(got).toContainEqual({ type: "sessions", sessions: [expect.objectContaining({ sessionId: ID2 })], current: ID });
     expect(got).toContainEqual({ type: "session-preview", sessionId: ID2, cwd: "/b", messages: [] });
     expect(got).toContainEqual({ type: "error", message: "That is not a session id." });
+  });
+
+  it("answers a conversation search with the words it was for", async () => {
+    const { hub, client, got } = setup();
+    const search = vi.fn(async () => [{ sessionId: ID2, snippet: "s" }]);
+    hub.configure({ history: { list: async () => [], preview: async () => ({ cwd: "/", messages: [] }), search } });
+    hub.handle(client, { type: "search-sessions", query: "rewind" });
+    await flush();
+    expect(search).toHaveBeenCalledWith("rewind");
+    expect(got).toContainEqual({ type: "session-matches", query: "rewind", matches: [{ sessionId: ID2, snippet: "s" }] });
   });
 
   it("passes switches to onSwitch, and still lists sessions after the agent stopped", async () => {

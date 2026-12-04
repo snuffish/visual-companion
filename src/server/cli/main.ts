@@ -14,7 +14,7 @@ import { sessionCwd } from "../session/cwd.js";
 import { AuthError, buildSdkEnv, loadToken } from "./env.js";
 import { AppServer } from "../http/http.js";
 import type { UIMessage } from "@tanstack/ai";
-import { historyMessages, listHistory, rewindPoint, storedMessages } from "../session/history.js";
+import { historyMessages, listHistory, rewindPoint, searchHistory, storedMessages } from "../session/history.js";
 import { Hub, type SwitchTarget } from "../session/hub.js";
 import { IdleWatch, installStopHandlers } from "./lifecycle.js";
 import { lockFork } from "./lock.js";
@@ -461,10 +461,21 @@ async function main(): Promise<number> {
       switching = false;
     }
   };
+  // The search covers the sessions the panel lists; a newer search stops the one before it.
+  let listed: string[] = [];
+  let searches = 0;
   hub.configure({
     history: {
-      list: () => listHistory(),
+      list: async () => {
+        const sessions = await listHistory();
+        listed = sessions.map((s) => s.sessionId);
+        return sessions;
+      },
       preview: async (id) => ({ cwd: sessionCwd(id), messages: await historyMessages(id) }),
+      search: (query) => {
+        const mine = ++searches;
+        return searchHistory(query, listed, { stale: () => mine !== searches });
+      },
     },
     onSwitch: switchTo,
     frameCss: () => server!.frameCss(),

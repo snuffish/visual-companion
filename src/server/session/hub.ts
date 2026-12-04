@@ -8,7 +8,7 @@ import { realClock, type Clock } from "../cli/lifecycle.js";
 import { CardBroker } from "../agent/permissions.js";
 import type { UIMessage } from "@tanstack/ai";
 import { SESSION_ID } from "./history.js";
-import { CAPS, EFFORT_LEVELS, EMPTY_USAGE, PERMISSION_MODES, type EffortLevel, type ModelOption, type SessionSettings, type VcPermissionMode, type SessionSummary, type AuthState, type ClientMsg, type ScreenDiffResult, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "../../shared/protocol.js";
+import { CAPS, EFFORT_LEVELS, EMPTY_USAGE, PERMISSION_MODES, type EffortLevel, type ModelOption, type SessionSettings, type VcPermissionMode, type SessionSummary, type SessionMatch, type AuthState, type ClientMsg, type ScreenDiffResult, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "../../shared/protocol.js";
 
 /** One reading from the agent: fields to overwrite, and/or one rate-limit window. */
 export type UsageUpdate = { fields?: Partial<Omit<UsageInfo, "rateLimits">>; rateLimit?: RateLimit };
@@ -77,6 +77,8 @@ export type HubOptions = {
   history?: {
     list: () => Promise<SessionSummary[]>;
     preview: (sessionId: string) => Promise<{ cwd: string; messages: UIMessage[] }>;
+    /** Listed sessions whose conversation mentions the words. */
+    search?: (query: string) => Promise<SessionMatch[]>;
   };
   /** Stop this session and start another: a fork of a past session, or a fresh one in the current folder. */
   onSwitch?: (target: SwitchTarget) => Promise<void>;
@@ -101,7 +103,7 @@ export type SwitchTarget =
   | { kind: "resume"; sessionId: string; before: UIMessage[] };
 
 /** Messages that still work after the agent stopped: they are how the user moves on. */
-const HISTORY_TYPES = new Set(["list-sessions", "preview-session", "switch-session", "new-session", "resume-session"]);
+const HISTORY_TYPES = new Set(["list-sessions", "preview-session", "search-sessions", "switch-session", "new-session", "resume-session"]);
 
 /**
  * The app session: browser tabs, chat log, cards, the current screen and the agent.
@@ -335,6 +337,11 @@ export class Hub {
         if (typeof msg.sessionId !== "string" || !SESSION_ID.test(msg.sessionId)) throw new Error("That is not a session id.");
         const { cwd, messages } = await this.opts.history.preview(msg.sessionId);
         client.send({ type: "session-preview", sessionId: msg.sessionId, cwd, messages: JSON.parse(JSON.stringify(messages)) as unknown[] });
+      } else if (msg.type === "search-sessions") {
+        if (!this.opts.history?.search) throw new Error("Searching sessions is not available.");
+        if (typeof msg.query !== "string") throw new Error("That is not a search.");
+        const matches = await this.opts.history.search(msg.query);
+        client.send({ type: "session-matches", query: msg.query, matches });
       } else if (msg.type === "resume-session") {
         await this.resume(client);
       } else if (msg.type === "switch-session" || msg.type === "new-session") {

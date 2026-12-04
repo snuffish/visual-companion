@@ -544,7 +544,9 @@ function AppBody({ connect }: { connect: boolean }) {
           current={state.sessions?.current ?? state.context?.sessionId ?? null}
           currentCwd={state.context?.cwd ?? null}
           preview={state.preview}
+          matches={state.sessionMatches}
           onPreview={(sessionId) => send({ type: "preview-session", sessionId })}
+          onSearch={(query) => send({ type: "search-sessions", query })}
           onContinue={(sessionId) => send({ type: "switch-session", sessionId })}
           onNew={() => send({ type: "new-session" })}
           onClose={() => setHistoryOpen(false)}
