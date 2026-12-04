@@ -162,6 +162,21 @@ describe("stepping back through screens", () => {
     expect(screen.getByTitle("screen-3.html").closest(".pane")!.hasAttribute("hidden")).toBe(false);
   });
 
+  it("Alt+Left and Alt+Right step through the screens, like Alt+[ and Alt+]", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    await s.push(hello({ screens: [card(1), card(2), card(3)], screen: card(3), busy: true }));
+    await tick();
+    const alt = (key: string, code: string) => fireEvent.keyDown(document.body, { key, code, altKey: true });
+    alt("ArrowLeft", "ArrowLeft");
+    expect(screen.getByText("screen 2 of 3")).toBeTruthy();
+    alt("[", "BracketLeft");
+    expect(screen.getByText("screen 1 of 3")).toBeTruthy();
+    alt("ArrowRight", "ArrowRight");
+    expect(screen.getByText("screen 2 of 3")).toBeTruthy();
+  });
+
   it("with no screen open, steps back to the last one and closes again", async () => {
     const s = fakeSocket();
     render(<App />);

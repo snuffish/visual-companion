@@ -5,6 +5,7 @@ import type { QuestionCard, ScreenCard } from "../../../src/shared/protocol";
 import { App } from "../../../src/web/App";
 import { ApprovalCardView } from "../../../src/web/chat/ApprovalCard";
 import { BackToCliDialog } from "../../../src/web/chrome/BackToCliDialog";
+import { AppHotkeysRoot } from "../../../src/web/chrome/Hotkeys";
 import { HandoverPage } from "../../../src/web/chrome/HandoverPage";
 import { previewDoc, screenMessage, screenOrigin } from "../../../src/shared/frame-protocol";
 import { QuestionPane, QuestionPrompt } from "../../../src/web/panes/QuestionPane";
@@ -18,7 +19,7 @@ describe("web sandbox", () => {
   it("screen iframe has no sandbox attribute: the screen port's origin isolates it", () => {
     // The Claude desktop app's browser never loads a sandboxed iframe (2026-12-03).
     const remote: ScreenCard = { ...card, url: "http://127.0.0.1:5001/cap/c/s1" };
-    const { container } = render(<ScreenPane screen={remote} disabled={false} onSend={() => {}} onEvent={() => {}} />);
+    const { container } = render(<ScreenPane screen={remote} disabled={false} onSend={() => {}} onEvent={() => {}} />, { wrapper: AppHotkeysRoot });
     const frame = container.querySelector("iframe")!;
     expect(frame.hasAttribute("sandbox")).toBe(false);
     expect(frame.getAttribute("src")).toBe("http://127.0.0.1:5001/cap/c/s1");
@@ -27,10 +28,10 @@ describe("web sandbox", () => {
   it("parent messages go only to the screen's origin", () => {
     const remote: ScreenCard = { ...card, url: "http://127.0.0.1:5001/cap/c/s1" };
     expect(screenOrigin(remote.url)).toBe("http://127.0.0.1:5001");
-    const { container } = render(<ScreenPane screen={remote} disabled={false} onSend={() => {}} onEvent={() => {}} />);
+    const { container } = render(<ScreenPane screen={remote} disabled={false} onSend={() => {}} onEvent={() => {}} />, { wrapper: AppHotkeysRoot });
     const win = container.querySelector("iframe")!.contentWindow!;
     const spy = vi.spyOn(win, "postMessage").mockImplementation(() => {});
-    fireEvent.click(screen.getByText("✎ Comment (C)"));
+    fireEvent.click(screen.getByRole("button", { name: "✎ Comment" }));
     expect(spy).toHaveBeenCalledWith({ vc: "parent", type: "comment-mode", on: true }, "http://127.0.0.1:5001");
   });
 
@@ -280,7 +281,27 @@ describe("web components per Build contract", () => {
     expect(screen.getByText("Stop here and continue in the terminal?")).toBeTruthy();
     expect(screen.getByText(/1 approval waiting/).textContent).toBe("1 approval waiting → denied");
     expect(screen.getByText(/waiting → /, { selector: "li:nth-child(2)" }).textContent).toBe("Screen header-styles.html waiting → cancelled (your picks so far are saved)");
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Stay", "Stop and hand over"]);
+    // Names stay the words; each button shows its key.
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((b) => b.textContent?.replace(b.querySelector(".kbd")?.textContent ?? "", ""))).toEqual(["Stay", "Stop and hand over"]);
+    expect(screen.getByRole("button", { name: "Stay" }).querySelector(".kbd")?.textContent).toBe("Esc");
+    expect(screen.getByRole("button", { name: "Stop and hand over" }).querySelector(".kbd")).not.toBeNull();
+  });
+
+  it("every button with a shortcut shows its key", () => {
+    const remote: ScreenCard = { ...card, url: "http://127.0.0.1:5001/cap/c/s1" };
+    render(<ScreenPane screen={remote} disabled={false} onSend={() => {}} onEvent={() => {}} onMaximize={() => {}} nav={{ index: 2, total: 2, onBack: () => {} }} />, { wrapper: AppHotkeysRoot });
+    const key = (name: string) => (screen.queryByRole("button", { name }) ?? screen.getByRole("radio", { name })).querySelector(".kbd")?.textContent;
+    expect(key("✎ Comment")).toBe("C");
+    expect(key("▭ Draw")).toBe("D");
+    expect(key("⤢ Maximize")).toBe("F");
+    expect(key("Previous screen")).toMatch(/←/);
+    expect(key("Next screen")).toMatch(/→/);
+    expect(key("Send to Claude")).toMatch(/↵|Enter/);
+    fireEvent.click(screen.getByRole("button", { name: "▭ Draw" }));
+    expect(key("▭ Box")).toBe("B");
+    expect(key("〰 Pen")).toBe("W");
+    expect(key("↗ Arrow")).toBe("A");
   });
 
   it("hand-over page has the command, Copy, result path, the warning and no composer", () => {

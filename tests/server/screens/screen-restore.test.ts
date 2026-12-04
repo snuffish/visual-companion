@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Hub, type AgentLike, type Client } from "../../../src/server/session/hub.js";
 import type { ServerMsg } from "../../../src/shared/protocol.js";
-import { findScreens } from "../../../src/server/screens/screen-log.js";
+import { findScreens, screenCounts } from "../../../src/server/screens/screen-log.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { FakeClock, tempDir } from "../helpers.js";
 
@@ -127,5 +127,8 @@ describe("restoring screens after vc stops", () => {
     appendFileSync(log, shown("1", own) + shown("2", own.replace("ok", "gone")) + shown("3", outside) + shown("4", own, Y) + '{"t":"sho');
     expect(findScreens([root], X)).toEqual({ screens: [{ file: "f.html", path: own }], pending: true });
     expect(findScreens([tempDir()], X)).toEqual({ screens: [], pending: false });
+    // The History panel's count goes by the same rules: one own, existing file per session, shown once.
+    expect(screenCounts([root, root])).toEqual(new Map([[X, 1], [Y, 1]]));
+    expect(screenCounts([tempDir()])).toEqual(new Map());
   });
 });

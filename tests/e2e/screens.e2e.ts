@@ -102,7 +102,7 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     const { hub, page, files, server } = app;
     const html = `<div style="padding:40px"><div id="target" style="width:200px;height:120px;background:rgb(255,0,0)"></div><p id="other" style="margin-top:300px">far below</p></div>`;
     const outcome = hub.screens.show("draw.html", html);
-    await page.getByRole("button", { name: "▭ Draw (D)" }).click();
+    await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
     const box = (await frame(page).locator("#target").boundingBox())!;
     await page.mouse.move(box.x - 10, box.y - 10);
     await page.mouse.down();
@@ -129,8 +129,8 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     const { hub, page, files, server } = app;
     const html = `<div style="padding:60px;display:flex;gap:160px"><div id="a" style="width:120px;height:80px;background:rgb(0,128,255)"></div><div id="b" style="width:120px;height:80px;background:rgb(0,200,0)"></div></div>`;
     const outcome = hub.screens.show("mark.html", html);
-    await page.getByRole("button", { name: "▭ Draw (D)" }).click();
-    await page.getByRole("radio", { name: "〰 Pen (W)" }).click();
+    await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
+    await page.getByRole("radio", { name: "〰 Pen", exact: true }).click();
     const a = (await frame(page).locator("#a").boundingBox())!;
     const b = (await frame(page).locator("#b").boundingBox())!;
     const [cx, cy] = [a.x + a.width / 2, a.y + a.height / 2];
@@ -139,7 +139,7 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await page.mouse.down();
     for (let i = 1; i <= 36; i++) await page.mouse.move(cx + 90 * Math.cos((i * Math.PI) / 18), cy + 60 * Math.sin((i * Math.PI) / 18));
     await page.mouse.up();
-    await page.getByRole("radio", { name: "↗ Arrow (A)" }).click();
+    await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });

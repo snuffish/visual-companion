@@ -371,6 +371,8 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["screen.send"], () => void sendScreen(), { enabled: inApp && live && Boolean(state.screen) });
   useHotkey(hotkeys["screen.back"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
+  useHotkey(hotkeys["screen.back.arrow"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
+  useHotkey(hotkeys["screen.forward.arrow"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp });
@@ -393,6 +395,8 @@ function AppBody({ connect }: { connect: boolean }) {
       [hotkeys["layout.maximize"], () => setMaximized((m) => !m), true],
       [hotkeys["screen.back"], () => stepScreen(-1), state.screens.length > 0],
       [hotkeys["screen.forward"], () => stepScreen(1), state.screens.length > 0],
+      [hotkeys["screen.back.arrow"], () => stepScreen(-1), state.screens.length > 0],
+      [hotkeys["screen.forward.arrow"], () => stepScreen(1), state.screens.length > 0],
       [hotkeys["app.shortcuts"], () => setShowShortcuts(true), true],
     ];
     for (const [h, run, on] of views) {
@@ -544,7 +548,9 @@ function AppBody({ connect }: { connect: boolean }) {
           current={state.sessions?.current ?? state.context?.sessionId ?? null}
           currentCwd={state.context?.cwd ?? null}
           preview={state.preview}
+          matches={state.sessionMatches}
           onPreview={(sessionId) => send({ type: "preview-session", sessionId })}
+          onSearch={(query) => send({ type: "search-sessions", query })}
           onContinue={(sessionId) => send({ type: "switch-session", sessionId })}
           onNew={() => send({ type: "new-session" })}
           onClose={() => setHistoryOpen(false)}

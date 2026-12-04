@@ -1,4 +1,6 @@
+import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { Kbd } from "../chrome/Hotkeys";
 import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
 import { DRAW_TOOLS, QUOTE_MAX, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
 import type { QuoteSelection } from "../chat/Quote";
@@ -45,16 +47,18 @@ export type ScreenNav = { index: number; total: number; onBack?: () => void; onF
 
 /** ‹ screen 2 of 5 › */
 export function ScreenSteps({ nav }: { nav: ScreenNav }) {
+  const hotkeys = useAppHotkeys();
   return (
     <span className="steps">
       <button aria-label="Previous screen" title="Step back to the previous screen" disabled={!nav.onBack} onClick={nav.onBack}>
         ‹
+        <Kbd hotkey={hotkeys["screen.back.arrow"]} />
       </button>
       <span>
         screen {nav.index} of {nav.total}
       </span>
       <button aria-label="Next screen" title="Step forward to the next screen" disabled={!nav.onForward} onClick={nav.onForward}>
-        ›
+        <Kbd hotkey={hotkeys["screen.forward.arrow"]} />›
       </button>
     </span>
   );
@@ -65,6 +69,7 @@ const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
 export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onMaximize, maximized, onFrameKey }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const hotkeys = useAppHotkeys();
   // Read through a ref: the handler changes every render, the message listener should not.
   const frameKey = useRef(onFrameKey);
   frameKey.current = onFrameKey;
@@ -192,10 +197,11 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     setDrawTool(tool);
     post({ vc: "parent", type: "draw-mode", on: true, tool });
   };
-  const TOOL_BUTTONS: { tool: DrawTool; label: string; title: string }[] = [
-    { tool: "box", label: "▭ Box (B)", title: "Drag a box over an area" },
-    { tool: "pen", label: "〰 Pen (W)", title: "Draw freehand: circle or underline something; strokes share one note until you type it" },
-    { tool: "arrow", label: "↗ Arrow (A)", title: "Drag from one thing to another; Claude reads it as from → to" },
+  // The frame handles these keys itself (src/runtime/index.ts), so they are labels here, not app hotkeys.
+  const TOOL_BUTTONS: { tool: DrawTool; label: string; key: Hotkey; title: string }[] = [
+    { tool: "box", label: "▭ Box", key: "B", title: "Drag a box over an area" },
+    { tool: "pen", label: "〰 Pen", key: "W", title: "Draw freehand: circle or underline something; strokes share one note until you type it" },
+    { tool: "arrow", label: "↗ Arrow", key: "A", title: "Drag from one thing to another; Claude reads it as from → to" },
   ];
 
   return (
@@ -205,7 +211,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         <span className="row" style={{ alignItems: "center", gap: 10 }}>
           {!sent && !preview && (
             <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
-              {commentMode ? "✎ Comment mode on (C)" : "✎ Comment (C)"}
+              {commentMode ? "✎ Comment mode on" : "✎ Comment"}
+              <Kbd hotkey="C" />
             </button>
           )}
           {!sent && !preview && (
@@ -214,7 +221,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               title="Drag a box over any area and say what is wrong with it; Claude gets the note and a cropped image of the area"
               onClick={toggleDraw}
             >
-              {drawMode ? "▭ Drawing (D, Esc to stop)" : "▭ Draw (D)"}
+              {drawMode ? "▭ Drawing (Esc to stop)" : "▭ Draw"}
+              <Kbd hotkey="D" />
             </button>
           )}
           {!sent && !preview && drawMode && (
@@ -222,6 +230,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               {TOOL_BUTTONS.map((b) => (
                 <button key={b.tool} role="radio" aria-checked={drawTool === b.tool} className={drawTool === b.tool ? "mode-on" : "mode-off"} title={b.title} onClick={() => pickTool(b.tool)}>
                   {b.label}
+                  <Kbd hotkey={b.key} />
                 </button>
               ))}
               <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
@@ -241,10 +250,11 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             <button
               className={maximized ? "mode-on" : "mode-off"}
               aria-pressed={Boolean(maximized)}
-              title={maximized ? "Bring the chat back (F or Esc)" : "Hide the chat so the screen fills the window (F)"}
+              title={maximized ? "Bring the chat back (F or Esc)" : "Hide the chat so the screen fills the window"}
               onClick={onMaximize}
             >
-              {maximized ? "⤡ Restore (F)" : "⤢ Maximize (F)"}
+              {maximized ? "⤡ Restore" : "⤢ Maximize"}
+              <Kbd hotkey={hotkeys["layout.maximize"]} />
             </button>
           )}
           {nav ? (
@@ -305,6 +315,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             </select>
             <button className="send" onClick={onSend} disabled={disabled}>
               Send to Claude
+              <Kbd hotkey={hotkeys["screen.send"]} />
             </button>
           </>
         )}

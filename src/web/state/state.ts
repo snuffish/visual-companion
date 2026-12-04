@@ -1,4 +1,4 @@
-import { EMPTY_USAGE, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SlashCommandInfo, type UsageInfo } from "../../shared/protocol";
+import { EMPTY_USAGE, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type UsageInfo } from "../../shared/protocol";
 
 /** A pixel diff of two screens in the compare view, keyed `before|after`. */
 export type DiffEntry = { loading: true } | { diff: ScreenDiffResult } | { error: string };
@@ -30,6 +30,8 @@ export type State = {
   /** History panel data: the session list (null until asked) and the last preview loaded. */
   sessions: { list: SessionSummary[]; current: string | null } | null;
   preview: { sessionId: string; cwd: string; messages: unknown[] } | null;
+  /** The last content search answered, with the words it was for. */
+  sessionMatches: { query: string; matches: SessionMatch[] } | null;
   /** Hellos received so far (first connect, reconnects, session switches): alerts reseed on each. */
   hellos: number;
   /** The current build contract, for the header chip. */
@@ -59,6 +61,7 @@ export const initialState: State = {
   error: null,
   sessions: null,
   preview: null,
+  sessionMatches: null,
   hellos: 0,
   contract: null,
   exported: null,
@@ -153,6 +156,8 @@ export function reduce(s: State, a: Action): State {
       return { ...s, settings: a.settings };
     case "session-preview":
       return { ...s, preview: { sessionId: a.sessionId, cwd: a.cwd, messages: a.messages } };
+    case "session-matches":
+      return { ...s, sessionMatches: { query: a.query, matches: a.matches } };
   }
 }
 

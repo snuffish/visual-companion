@@ -1,6 +1,9 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { getSessionMessages, listSessions, type SDKSessionInfo, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
-import { CAPS, type SessionSummary } from "../../shared/protocol.js";
+import { CAPS, SEARCH_MIN, type SessionMatch, type SessionSummary } from "../../shared/protocol.js";
+import { PROJECTS_ROOT } from "./cwd.js";
 
 /** Sessions the History panel lists, and the messages a preview or a switch loads. */
 const LIST_LIMIT = 300;
@@ -11,8 +14,11 @@ export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export type ListFn = (opts: { limit: number }) => Promise<SDKSessionInfo[]>;
 export type MessagesFn = (id: string) => Promise<SessionMessage[]>;
 
-/** Every project's sessions, newest first; sessions with no folder are left out (nothing to continue in). */
-export async function listHistory(list: ListFn = (o) => listSessions(o)): Promise<SessionSummary[]> {
+/**
+ * Every project's sessions, newest first; sessions with no folder are left out (nothing to continue in).
+ * `screens` counts the screens vc showed per session.
+ */
+export async function listHistory(list: ListFn = (o) => listSessions(o), screens: ReadonlyMap<string, number> = new Map()): Promise<SessionSummary[]> {
   const all = await list({ limit: LIST_LIMIT });
   return all
     .filter((s) => typeof s.cwd === "string" && s.cwd)
@@ -22,6 +28,7 @@ export async function listHistory(list: ListFn = (o) => listSessions(o)): Promis
       cwd: s.cwd!,
       lastModified: s.lastModified,
       gitBranch: s.gitBranch ?? null,
+      screens: screens.get(s.sessionId) ?? 0,
     }))
     .sort((a, b) => b.lastModified - a.lastModified);
 }
@@ -120,6 +127,90 @@ export function rewindPoint(raw: SessionMessage[], target: { messageId: string; 
 export async function storedMessages(id: string, read: MessagesFn = (i) => getSessionMessages(i)): Promise<SessionMessage[]> {
   if (!SESSION_ID.test(id)) throw new Error(`"${id}" is not a session id`);
   return read(id);
+}
+
+const SEARCH_WORKERS = 8;
+const SNIPPET_SIDE = 60;
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Session id → transcript path, from one walk of the projects folder. */
+async function transcriptIndex(root: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const dirs = await readdir(root, { withFileTypes: true }).catch(() => []);
+  await Promise.all(
+    dirs
+      .filter((d) => d.isDirectory())
+      .map(async (d) => {
+        const files = await readdir(join(root, d.name)).catch(() => [] as string[]);
+        for (const f of files) if (f.endsWith(".jsonl")) out.set(f.slice(0, -".jsonl".length), join(root, d.name, f));
+      }),
+  );
+  return out;
+}
+
+/** The conversation text of one transcript line: user and Claude text, no harness wrappers, tool output or subagent turns. */
+function lineText(line: string): string {
+  let rec: { type?: unknown; isSidechain?: unknown; message?: { content?: unknown } };
+  try {
+    rec = JSON.parse(line) as typeof rec;
+  } catch {
+    return "";
+  }
+  if (rec.isSidechain === true || (rec.type !== "user" && rec.type !== "assistant")) return "";
+  const content = rec.message?.content;
+  const blocks: Block[] = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? (content as Block[]) : [];
+  return blocks
+    .filter((b): b is Block & { text: string } => b.type === "text" && typeof b.text === "string" && !(rec.type === "user" && HARNESS.test(b.text)))
+    .map((b) => b.text)
+    .join("\n");
+}
+
+/**
+ * The first place a transcript's conversation mentions `query` (any case), as a one-line snippet,
+ * or null. The raw file is checked first, so a transcript without the words is never parsed.
+ */
+export function findInTranscript(raw: string, query: string): string | null {
+  // Transcripts are JSON lines: quotes, backslashes and newlines in the words are escaped there.
+  const inJson = new RegExp(escapeRegExp(JSON.stringify(query).slice(1, -1)), "i");
+  if (!inJson.test(raw)) return null;
+  const inText = new RegExp(escapeRegExp(query), "i");
+  for (const line of raw.split("\n")) {
+    if (!inJson.test(line)) continue;
+    const text = lineText(line);
+    const at = text.search(inText);
+    if (at < 0) continue;
+    const start = Math.max(0, at - SNIPPET_SIDE);
+    const end = Math.min(text.length, at + query.length + SNIPPET_SIDE);
+    return `${start > 0 ? "…" : ""}${text.slice(start, end).replace(/\s+/g, " ").trim()}${end < text.length ? "…" : ""}`;
+  }
+  return null;
+}
+
+export type SearchOptions = {
+  root?: string;
+  read?: (file: string) => Promise<string>;
+  /** True once a newer search started: the workers stop and the partial answer is dropped by the tab. */
+  stale?: () => boolean;
+};
+
+/** The sessions among `ids` whose conversation mentions `query`, in the order of `ids`, each with a snippet. */
+export async function searchHistory(query: string, ids: string[], opts: SearchOptions = {}): Promise<SessionMatch[]> {
+  const q = query.trim().slice(0, CAPS.label);
+  if (q.length < SEARCH_MIN) return [];
+  const index = await transcriptIndex(opts.root ?? PROJECTS_ROOT);
+  const read = opts.read ?? ((f: string) => readFile(f, "utf8"));
+  const queue = ids.filter((id) => index.has(id));
+  const hits = new Map<string, string>();
+  const worker = async () => {
+    for (let id = queue.shift(); id !== undefined && !opts.stale?.(); id = queue.shift()) {
+      const raw = await read(index.get(id)!).catch(() => null);
+      const snippet = raw === null ? null : findInTranscript(raw, q);
+      if (snippet !== null) hits.set(id, snippet);
+    }
+  };
+  await Promise.all(Array.from({ length: SEARCH_WORKERS }, worker));
+  return ids.filter((id) => hits.has(id)).map((id) => ({ sessionId: id, snippet: hits.get(id)! }));
 }
 
 export async function historyMessages(id: string, read: MessagesFn = (i) => getSessionMessages(i)): Promise<UIMessage[]> {
