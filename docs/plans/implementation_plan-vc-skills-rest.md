@@ -146,6 +146,18 @@ The roadmap says it needs flame graphs as screens. A helper in the skill folder 
 
 Fixture: a small Node script with a slow function; the e2e runs the helper on a checked-in `.cpuprofile`.
 
+/vc:perf: Built (2026-12-04), with these changes:
+
+- **Helper.** `skills/perf/flame.mjs`, plain Node with only `node:` imports. Several profiles of one command add up, and the subtitle gives the median wall time. `(idle)` samples are left out. `f-0` is the whole profile and counts toward the 400 boxes; the cap keeps the widest frames, a caller before its callee on a tie, so every kept box has its caller. Boxes under 3 % keep their colour and tooltip but show no text. Its unit test is `tests/plugin/flame.test.ts`.
+- **Recommendation.** The helper names the three frames of the repo's own code (`--own`, not `node_modules`) with the most time in the function itself, not the widest: the widest own frame is always the entry point. Claude adds a sentence on why.
+- **Plan screen.** A `runs` slider (1–10, default 3) is "how often it runs"; **Run** and **Change** with a note, as `/vc:debug`'s probe cards. Profiles go to `${TMPDIR:-/tmp}/vc-perf-<slug>/`, outside the repo. A URL is profiled only on `localhost`, `127.0.0.1` or `[::1]`; no profiler is installed by the skill.
+- **Ideas.** Each card carries the exact diff; the send approves those diffs, the step 1 command and the check under the cards (the repo's test script, or none). A red check reverts its diff at once.
+- **Try board.** Ends with **Keep** / **Revert** cards; after the send, reverted diffs go and the kept state is profiled again as `perf-<slug>-flame-v2.html`. Nothing is committed.
+- **Shipping.** The plugin is loaded from `src/plugin` as it is, so no build step lists the helper. `tests/plugin/plugin.test.ts` now checks that every `<this skill's folder>/<file>` a SKILL.md runs is in its folder (perf's `flame.mjs`, triage's `.graphql`). The smoke test also expects `vc:perf`.
+- **E2e.** Runs the loop shown on the sent plan screen (with the runs sent) on the fixture, the helper on the checked-in `report.cpuprofile` (file URLs rewritten to `/work/sales-report`), applies the **Try** card's diff with `git apply`, profiles again and checks `slowKey`'s share fell. CI needs no new tool.
+- **Docs.** `docs/skills.md` section and row (the shared "All seven", named-screens and record lines are left for the merge, since sibling skills change them too), README and guide mentions, `skill-perf.png` and `skill-perf-ideas.png` (`ONLY=skill-perf,skill-perf-ideas npm run docs:screenshots`).
+- **Real-session checks** are in `real-session-checks-perf.md`, not run.
+
 ## Security notes
 
 - No skill runs a write command (install, migration, profile, `curl` to a non-local host) that was not on a sent screen.

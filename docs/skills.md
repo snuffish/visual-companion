@@ -14,6 +14,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:postmortem <incident>`](#vcpostmortem) | Writing up an incident, blameless | A timeline, the causes you weighed, and actions with owners | No |
 | [`/vc:upgrade [<package>]`](#vcupgrade) | Bringing outdated dependencies up to date | Upgraded batches with green checks, and a record of what you pinned | Only the install commands on the plan you send |
 | [`/vc:schema [<area or table>]`](#vcschema) | Seeing the data model and planning a change to it | Changes you marked Do, Change or Drop, each with draft migration SQL and its risk | No, and it runs no migration |
+| [`/vc:perf <command>`](#vcperf) | Finding why a command, test or local URL is slow | A flame graph, ideas you marked, and the tries you kept with their gain | Only the diffs you mark Try; nothing committed |
 
 The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
 
@@ -25,9 +26,9 @@ They all follow the same pattern as any other screen in vc (see [Screens](guide.
 - **A recommendation on top.** Every screen that asks you to choose opens with Claude's pick and its cost, and tags that option **Recommended**. Picking another one is fine; `decisions.md` records whether you followed it.
 - **Defer and Ask someone else.** The menu next to **Send** leaves a question open. Claude lists it in chat as open, builds nothing that depends on it, and goes on with the rest.
 - **Your message counts.** The note beside **Send**, comments and drawings count as much as a chat message.
-- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`, `testgap-src-map.html`, `upgrade-plan-run.html`, `schema-all-map.html`), so `decisions.md` shows which page, area, PR, decision, bug, tour, upgrade or data model each pick was for.
-- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade` and `/vc:schema` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
-- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade` and `/vc:schema` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
+- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`, `testgap-src-map.html`, `upgrade-plan-run.html`, `schema-all-map.html`, `perf-report-flame.html`), so `decisions.md` shows which page, area, PR, decision, bug, tour, upgrade, data model or slow path each pick was for.
+- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade`, `/vc:schema` and `/vc:perf` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
+- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade`, `/vc:schema` and `/vc:perf` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
 - **Mixed picks are shown first.** When you take a part from another option, press **Show combined** on your pick before you send and Claude goes straight on; otherwise it shows the combination before it builds anything. See [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
 
 ## /vc:redesign
@@ -237,6 +238,22 @@ Claude runs no install, update or script that was not on the plan you sent, read
 4. **After.** The map again with the **Do** changes applied, as a new version of the map screen.
 5. **Record.** `schema-<area>.md`: the schema sources read, and each change with its pick, note, draft SQL in order, the code that reads it and its risk. The draft SQL lives only there: writing it into the repo as a migration is a separate request. Run `/vc:schema` on the same area again and dropped changes stay out; changes the schema files now show are done.
 
+## /vc:perf
+
+`/vc:perf <command, test or local URL>` profiles what is slow, draws the profile as a flame graph, and tries the fixes you pick, measuring each. It runs no profile and changes no file that was not on a screen you sent, and it commits nothing.
+
+![The flame graph of npm run report: all, then Node's module loader, then report.js's sortRows, its comparator and slowKey in orange as the three frames to start with, Node's own frames in grey, and the comment "Expected: it is the rows we build" on the garbage collector's box](images/skill-perf.png)
+
+1. **Plan.** The exact profile command, with where the profiles go (a folder outside the repo), and a **Runs** slider for how often it runs. Node gets `--cpu-prof`; Python `py-spy`; native code `perf`; a local URL the repo's server under `--cpu-prof` with `curl` to `localhost` only. **Run** approves exactly that; **Change** shows the plan again.
+2. **Profile.** The command runs as shown, as many times as the slider says.
+3. **Flame.** The skill's helper, `flame.mjs`, draws the profile: one box per function, as wide as its share of the time, the functions it calls below it. Frames under 0.5 % merge into their caller, at most 400 boxes. The recommendation names the three frames of your own code with the most time in the function itself. Comment on a box to ask about it or to say it is expected.
+4. **Ideas.** One card per idea, with the frames it is about, the exact diff and what it can save, two sliders for gain and cost set to Claude's guess, and **Try**, **Later** or **Drop**. The check that runs after each try (your test script) is on the screen too. Send applies only the diffs you mark **Try**.
+
+   ![Idea cards: i1 "Build each sort key once" with its diff, gain 5 and cost 1, Try picked; i2 below it](images/skill-perf-ideas.png)
+
+5. **Try.** A board that updates while it works: per try the diff, the same profile command, the check, and before, after and gain. A red check reverts that diff at once. At the end you **Keep** or **Revert** each, and a second flame graph shows the kept state.
+6. **Record.** `perf-<slug>.md`: the command, the baseline, each idea with its sliders and pick, each try with its gain and whether you kept it. The kept changes are in your tree, uncommitted.
+
 ## Files the skills write
 
 All of these sit in the session's artifact folder (see [Screens](guide.md#screens)), except the decision record, which goes into the project.
@@ -257,5 +274,6 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `postmortem-<id>.md` | `/vc:postmortem` | The summary, timeline, causes with weights, and actions with owners; blameless |
 | `upgrade-plan.md` | `/vc:upgrade` | Per package: the verdict, the batch and its result; why a package is pinned |
 | `schema-<area>.md` | `/vc:schema` | The schema sources, and each change's pick, note, draft migration SQL and risk |
+| `perf-<slug>.md` | `/vc:perf` | The profile command, the baseline, each idea's pick and sliders, each try's gain and whether it was kept |
 
 The `.md` records are written by vc's `save_skill_record` tool, one per skill and slug (a later run replaces it), and each save adds a `skill-record` line to `results.jsonl`. To write a skill of your own on the same parts, see [Writing a vc skill](writing-skills.md).
