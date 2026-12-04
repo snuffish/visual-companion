@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "0001",
+  "topic": "cart-rows",
+  "status": "active",
+  "date": "2026-11-20",
+  "session": null,
+  "mockup": { "screen": "cart-rows.html", "contractVersion": 1, "path": null, "omitted": "fixture" },
+  "pick": { "choices": ["b"], "labels": { "b": "One row per item, total below" }, "recommended": ["b"], "followedRecommendation": true, "fields": {} },
+  "rows": [{ "id": "total", "region": "Cart", "label": "Total", "look": "bold, under the rows", "content": "", "lines": 1, "replaces": "", "selector": ".total" }],
+  "compare": null,
+  "code": { "agreedHead": null, "approvedHead": null, "files": ["src/web/cart-view.js"] }
+}
