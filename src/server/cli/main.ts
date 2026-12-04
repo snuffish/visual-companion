@@ -13,6 +13,7 @@ import { repoPath, why } from "../decisions/why.js";
 import { annotations, formatReport } from "../decisions/check.js";
 import { runCheck } from "./check.js";
 import { formatLive } from "../decisions/check-live.js";
+import { DecisionHints, recordsIndex } from "../decisions/context.js";
 import { writeRunFile, type RunFile } from "./running.js";
 import { runShow } from "./show.js";
 import { cliShow } from "../screens/cli-show.js";
@@ -371,6 +372,15 @@ async function main(): Promise<number> {
     // Project settings are loaded for a fork (its folder ran in the CLI) and when the user trusted the folder.
     const effectiveTrust = Boolean(target.forkOf || target.resume?.fork) || target.trusted;
     runningTrusted = effectiveTrust;
+    // The repository's active decision records: an index in the prompt, a note on the first edit of a file one owns.
+    const recordsRoot = await repoRoot(target.cwd);
+    let index = "";
+    try {
+      index = recordsIndex(recordsRoot);
+    } catch (e) {
+      process.stderr.write(`vc: could not read the decision records: ${(e as Error).message}\n`);
+    }
+    const hints = new DecisionHints();
     const a = new Agent(
       {
         claudePath: claudePath(),
@@ -380,7 +390,7 @@ async function main(): Promise<number> {
         resume: target.resume ?? null,
         resumeAt: target.resumeAt ?? null,
         trusted: target.trusted,
-        appendPrompt,
+        appendPrompt: appendPrompt + index,
         permissionMode: settings.permissionMode,
         model: settings.model,
         effort: settings.effort,
@@ -408,7 +418,12 @@ async function main(): Promise<number> {
           const target = editTarget(input.toolName, input.toolInput);
           hub.contracts.markBuilt(target ? resolve(hub.context.cwd, target) : null);
         },
-        beforeEdit: (input) => (live() ? hub.onBeforeEdit(input) : {}),
+        beforeEdit: (input) => {
+          if (!live()) return {};
+          const gate = hub.onBeforeEdit(input);
+          if (Object.keys(gate).length) return gate;
+          return hints.forEdit(recordsRoot, target.cwd, editTarget(input.toolName, input.toolInput));
+        },
         pluginDir,
       },
       {
