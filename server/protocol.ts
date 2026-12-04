@@ -17,8 +17,21 @@ export type ScreenResult = {
   /**
    * Boxes the user drew: page coordinates in CSS px at viewport `width`, their note, and the elements
    * each covers. `image` is the cropped screenshot's path, set by the server once it has made one.
+   * `kind: "mark"` is pen strokes and arrows with one note; its x/y/w/h is their outline box.
    */
-  drawings?: { x: number; y: number; w: number; h: number; width: number; note: string; elements: string[]; image?: string }[];
+  drawings?: {
+    kind?: "mark";
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    width: number;
+    note: string;
+    elements: string[];
+    strokes?: [number, number][][];
+    arrows?: { from: [number, number]; to: [number, number]; fromElement?: string; toElement?: string }[];
+    image?: string;
+  }[];
   /** Picked and recommended choice values → the option's title, as the screen showed it. */
   labels?: Record<string, string>;
   /** Choice values the screen marked `.recommended`. */

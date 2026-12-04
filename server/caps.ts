@@ -2,6 +2,10 @@ import { CAPS, IMAGE_TYPES, type ImageInput, type ScreenResult } from "./protoco
 
 /** Most boxes one screen result may carry; the runtime stops at the same number. */
 export const MAX_DRAWINGS = 10;
+/** Most points in one pen stroke, after the runtime simplified it. */
+export const MAX_STROKE_POINTS = 200;
+/** Most strokes plus arrows in one mark. */
+export const MAX_MARK_PARTS = 12;
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -71,10 +75,14 @@ export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
         if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > max) throw new Error(`${what} must be a number from 0 to ${max}`);
         return Math.round(v);
       };
+      const point = (v: unknown, what: string): [number, number] => {
+        if (!Array.isArray(v) || v.length !== 2) throw new Error(`${what} must be an [x, y] pair`);
+        return [px(v[0], `${what} x`), px(v[1], `${what} y`)];
+      };
       const shapes = drawings.map((d, i) => {
         if (!isObj(d)) throw new Error(`drawing ${i + 1} must be an object`);
         const what = `drawing ${i + 1}`;
-        return {
+        const shape: NonNullable<ScreenResult["drawings"]>[number] = {
           x: px(d.x, `${what} x`),
           y: px(d.y, `${what} y`),
           w: px(d.w, `${what} w`, 10_000),
@@ -83,6 +91,29 @@ export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
           note: str(d.note, CAPS.value, `${what} note`),
           elements: list(d.elements, `${what} elements`).slice(0, 10).map((e, j) => str(e, CAPS.value, `${what} element ${j + 1}`)),
         };
+        if (d.kind === undefined) return shape;
+        if (d.kind !== "mark") throw new Error(`${what} kind must be mark`);
+        const strokes = d.strokes === undefined ? [] : d.strokes;
+        const arrows = d.arrows === undefined ? [] : d.arrows;
+        if (!Array.isArray(strokes) || !Array.isArray(arrows)) throw new Error(`${what} strokes and arrows must be lists`);
+        if (strokes.length + arrows.length > MAX_MARK_PARTS) throw new Error(`${what} has more than ${MAX_MARK_PARTS} strokes and arrows`);
+        if (!strokes.length && !arrows.length) throw new Error(`${what} has no strokes or arrows`);
+        const checkedStrokes = strokes.map((s, j) => {
+          if (!Array.isArray(s) || !s.length) throw new Error(`${what} stroke ${j + 1} must be a list of points`);
+          if (s.length > MAX_STROKE_POINTS) throw new Error(`${what} stroke ${j + 1} has more than ${MAX_STROKE_POINTS} points`);
+          return s.map((p, k) => point(p, `${what} stroke ${j + 1} point ${k + 1}`));
+        });
+        const checkedArrows = arrows.map((a, j) => {
+          if (!isObj(a)) throw new Error(`${what} arrow ${j + 1} must be an object`);
+          const arrow: NonNullable<NonNullable<ScreenResult["drawings"]>[number]["arrows"]>[number] = {
+            from: point(a.from, `${what} arrow ${j + 1} from`),
+            to: point(a.to, `${what} arrow ${j + 1} to`),
+          };
+          if (a.fromElement !== undefined) arrow.fromElement = str(a.fromElement, CAPS.value, `${what} arrow ${j + 1} fromElement`);
+          if (a.toElement !== undefined) arrow.toElement = str(a.toElement, CAPS.value, `${what} arrow ${j + 1} toElement`);
+          return arrow;
+        });
+        return { kind: "mark" as const, ...shape, strokes: checkedStrokes, arrows: checkedArrows };
       });
       if (shapes.length) value.drawings = shapes;
     }

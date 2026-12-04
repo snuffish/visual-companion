@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FrameMsg } from "../../web/src/frame-protocol";
-import { elementsIn, install, MAX_DRAWINGS } from "../../web/src/screen-runtime/runtime";
+import { elementsIn, install, MAX_DRAWINGS, simplify } from "../../web/src/screen-runtime/runtime";
 
 const SCREEN = `
 <main id="vc-screen">
@@ -60,7 +60,7 @@ describe("web/src/screen-runtime/runtime.ts drawings", () => {
     const rt = install(document, (m) => posted.push(m));
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
     expect(rt.drawMode()).toBe(true);
-    expect(posted).toContainEqual({ vc: "screen", type: "draw-mode", on: true });
+    expect(posted).toContainEqual({ vc: "screen", type: "draw-mode", on: true, tool: "box" });
     drag(0, 200, 200, 270, document.getElementById("p1")!);
     const note = document.querySelector<HTMLTextAreaElement>(".vc-box-note textarea")!;
     note.value = "too cramped";
@@ -102,5 +102,158 @@ describe("web/src/screen-runtime/runtime.ts drawings", () => {
     expect(rt.state().drawings).toHaveLength(MAX_DRAWINGS);
     expect(rt.state().drawings![0]).toMatchObject({ x: 0, width: 800, note: "n0" });
     expect(document.querySelectorAll(".vc-box")).toHaveLength(MAX_DRAWINGS);
+  });
+});
+
+/** A runtime in a document of its own, so keys and pointer events reach no earlier test's runtime. */
+function fresh() {
+  const iframe = document.createElement("iframe");
+  document.body.appendChild(iframe);
+  const win = iframe.contentWindow! as Window & typeof globalThis;
+  const doc = iframe.contentDocument!;
+  doc.body.innerHTML = SCREEN;
+  for (const el of Array.from(doc.querySelectorAll("*"))) {
+    const b = boxes[el.id];
+    el.getBoundingClientRect = () => {
+      const [x, y, w, h] = b ?? [0, 0, 0, 0];
+      return { left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, x, y, toJSON: () => ({}) } as DOMRect;
+    };
+  }
+  const sent: FrameMsg[] = [];
+  const rt = install(doc, (m) => sent.push(m));
+  const key = (k: string) => doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true }));
+  const pointer = (type: string, [x, y]: [number, number], target: EventTarget = doc) =>
+    target.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }));
+  /** A drag through the points with the current tool. */
+  const stroke = (...pts: [number, number][]) => {
+    pointer("pointerdown", pts[0]!, doc.body);
+    for (const p of pts.slice(1)) pointer("pointermove", p);
+    pointer("pointerup", pts.at(-1)!);
+  };
+  const note = (i: number, text: string) => {
+    const t = doc.querySelectorAll<HTMLTextAreaElement>(".vc-box-note textarea")[i]!;
+    t.value = text;
+    t.dispatchEvent(new win.Event("input", { bubbles: true }));
+  };
+  return { rt, doc, sent, key, stroke, note };
+}
+
+describe("web/src/screen-runtime/runtime.ts pen and arrow", () => {
+  it("B, P and A switch the tool in draw mode; D keeps the last tool; outside draw mode B is forwarded", () => {
+    const { rt, doc, sent, key } = fresh();
+    key("b");
+    expect(sent).toContainEqual({ vc: "screen", type: "key", key: "b", code: "", shift: false, alt: false });
+    key("d");
+    key("p");
+    expect(sent.at(-1)).toEqual({ vc: "screen", type: "draw-mode", on: true, tool: "pen" });
+    expect(doc.body.classList.contains("vc-tool-pen")).toBe(true);
+    key("a");
+    expect(sent.at(-1)).toEqual({ vc: "screen", type: "draw-mode", on: true, tool: "arrow" });
+    key("d");
+    expect(rt.drawMode()).toBe(false);
+    expect(doc.body.classList.contains("vc-tool-arrow")).toBe(false);
+    key("d");
+    expect(sent.at(-1)).toEqual({ vc: "screen", type: "draw-mode", on: true, tool: "arrow" });
+    rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "pen" });
+    expect(doc.body.classList.contains("vc-tool-pen")).toBe(true);
+    rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "spray" as never });
+    expect(doc.body.classList.contains("vc-tool-pen")).toBe(true);
+  });
+
+  it("strokes join the open mark until its note gets text; the next stroke starts a new mark", () => {
+    const { rt, stroke, note, doc } = fresh();
+    rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "pen" });
+    stroke([20, 215], [60, 216], [100, 215]);
+    stroke([20, 245], [60, 246], [100, 245]);
+    let s = rt.state().drawings!;
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ kind: "mark", note: "", elements: ["#p1", "#p2"] });
+    expect(s[0]!.strokes).toHaveLength(2);
+    // The outline box holds both strokes plus 4 px; the 1 px wobbles were simplified away.
+    expect(s[0]!.strokes).toEqual([[[20, 215], [100, 215]], [[20, 245], [100, 245]]]);
+    expect(s[0]).toMatchObject({ x: 16, y: 211, w: 88, h: 38 });
+    note(0, "tighten");
+    stroke([20, 405], [100, 405]);
+    s = rt.state().drawings!;
+    expect(s).toHaveLength(2);
+    expect(s[0]!.strokes).toHaveLength(2);
+    expect(s[1]!.strokes).toEqual([[[20, 405], [100, 405]]]);
+    expect(Array.from(doc.querySelectorAll(".vc-box-note b")).map((b) => b.textContent)).toEqual(["〰1", "〰2"]);
+  });
+
+  it("Enter and switching to Box close the open mark; a click makes no stroke", () => {
+    const { rt, stroke, key } = fresh();
+    rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "pen" });
+    stroke([20, 215], [21, 216]);
+    expect(rt.state().drawings).toBeUndefined();
+    stroke([20, 215], [100, 215]);
+    key("Enter");
+    stroke([20, 245], [100, 245]);
+    key("b");
+    key("p");
+    stroke([20, 405], [100, 405]);
+    expect(rt.state().drawings).toHaveLength(3);
+  });
+
+  it("Z takes back the last stroke or arrow, and an emptied mark goes", () => {
+    const { rt, stroke, key, doc } = fresh();
+    rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "pen" });
+    stroke([20, 215], [100, 215]);
+    key("a");
+    stroke([20, 215], [20, 405]);
+    expect(rt.state().drawings![0]).toMatchObject({ strokes: [[[20, 215], [100, 215]]], arrows: [{ from: [20, 215], to: [20, 405] }] });
+    key("z");
+    expect(rt.state().drawings![0]!.arrows).toEqual([]);
+    key("z");
+    expect(rt.state().drawings).toBeUndefined();
+    expect(doc.querySelectorAll(".vc-mark, .vc-box-note")).toHaveLength(0);
+    key("z");
+    expect(rt.state().drawings).toBeUndefined();
+  });
+
+  it("an arrow names the elements under its tail and head; a short one is a click", () => {
+    const { rt, stroke } = fresh();
+    rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "arrow" });
+    stroke([20, 215], [25, 220]);
+    expect(rt.state().drawings).toBeUndefined();
+    stroke([20, 215], [20, 300], [20, 405]);
+    const [mark] = rt.state().drawings!;
+    expect(mark!.arrows).toEqual([{ from: [20, 215], to: [20, 405], fromElement: "#p1", toElement: "#p3" }]);
+    expect(mark!.elements).toEqual(["#p1", "#p3"]);
+  });
+
+  it("a flat line comes back after a reload, as it was sent", () => {
+    const a = fresh();
+    a.rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "pen" });
+    a.stroke([20, 215], [60, 215], [100, 215]);
+    a.note(0, "underline");
+    const sent = a.rt.state();
+    expect(sent.drawings![0]).toMatchObject({ h: 8, strokes: [[[20, 215], [100, 215]]] });
+    const b = fresh();
+    b.rt.apply(sent);
+    expect(b.rt.state().drawings).toEqual(sent.drawings);
+    // Restored marks are closed: a new stroke starts its own mark, even with the note emptied.
+    b.rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "pen" });
+    b.note(0, "");
+    b.stroke([20, 245], [100, 245]);
+    expect(b.rt.state().drawings).toHaveLength(2);
+  });
+
+  it("boxes and marks share the cap of ten", () => {
+    const { rt, stroke, key } = fresh();
+    rt.setDrawMode(true);
+    for (let i = 0; i < 6; i++) stroke([i * 20, 600], [i * 20 + 15, 615]);
+    key("p");
+    for (let i = 0; i < 6; i++) {
+      stroke([i * 20, 700], [i * 20 + 15, 700]);
+      key("Enter");
+    }
+    const s = rt.state().drawings!;
+    expect(s).toHaveLength(MAX_DRAWINGS);
+    expect(s.filter((d) => d.kind === "mark")).toHaveLength(4);
+  });
+
+  it("simplify drops points near a straight line and keeps corners", () => {
+    expect(simplify([[0, 0], [5, 0.5], [10, 0], [10, 10]])).toEqual([[0, 0], [10, 0], [10, 10]]);
   });
 });

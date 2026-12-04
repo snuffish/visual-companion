@@ -27,7 +27,10 @@ export type CroppedDrawings = {
 /** Area around each box kept in the crop, so Claude sees what the box sits in. */
 const MARGIN = 16;
 
-function crop(img: PNG, box: { x: number; y: number; w: number; h: number }): PNG | null {
+/** Length of each of the two lines of an arrowhead, in px. */
+const HEAD = 10;
+
+function crop(img: PNG, box: DrawingShape): PNG | null {
   const x = Math.max(0, Math.floor(box.x - MARGIN));
   const y = Math.max(0, Math.floor(box.y - MARGIN));
   const w = Math.min(img.width - x, Math.ceil(box.w + 2 * MARGIN));
@@ -35,9 +38,6 @@ function crop(img: PNG, box: { x: number; y: number; w: number; h: number }): PN
   if (w <= 0 || h <= 0) return null;
   const out = new PNG({ width: w, height: h });
   PNG.bitblt(img, out, x, y, w, h, 0, 0);
-  // The box itself, 2 px in the drawing colour, so the crop shows what was marked.
-  const bx = Math.round(box.x) - x;
-  const by = Math.round(box.y) - y;
   const paint = (px: number, py: number) => {
     if (px < 0 || py < 0 || px >= w || py >= h) return;
     const i = (py * w + px) * 4;
@@ -46,6 +46,32 @@ function crop(img: PNG, box: { x: number; y: number; w: number; h: number }): PN
     out.data[i + 2] = 0xf2;
     out.data[i + 3] = 0xff;
   };
+  if (box.kind === "mark") {
+    // Pen strokes and arrows as 3 px lines: a disc stamped every half pixel along each segment.
+    const disc = (cx: number, cy: number) => {
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) paint(Math.round(cx) - x + dx, Math.round(cy) - y + dy);
+    };
+    const line = (a: [number, number], b: [number, number]) => {
+      const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2));
+      for (let s = 0; s <= steps; s++) disc(a[0] + ((b[0] - a[0]) * s) / steps, a[1] + ((b[1] - a[1]) * s) / steps);
+    };
+    for (const stroke of box.strokes ?? []) {
+      if (stroke.length === 1) disc(stroke[0]![0], stroke[0]![1]);
+      for (let i = 1; i < stroke.length; i++) line(stroke[i - 1]!, stroke[i]!);
+    }
+    for (const a of box.arrows ?? []) {
+      line(a.from, a.to);
+      const angle = Math.atan2(a.to[1] - a.from[1], a.to[0] - a.from[0]);
+      for (const side of [-1, 1]) {
+        const t = angle + Math.PI + (side * Math.PI) / 6;
+        line(a.to, [a.to[0] + HEAD * Math.cos(t), a.to[1] + HEAD * Math.sin(t)]);
+      }
+    }
+    return out;
+  }
+  // The box itself, 2 px in the drawing colour, so the crop shows what was marked.
+  const bx = Math.round(box.x) - x;
+  const by = Math.round(box.y) - y;
   for (let t = 0; t < 2; t++) {
     for (let px = bx; px < bx + box.w; px++) {
       paint(px, by + t);

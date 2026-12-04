@@ -105,6 +105,17 @@ describe("server/export.ts", () => {
     expect(html).toContain("Not sent:");
   });
 
+  it("lists each arrow of a mark as from → to under its crop", () => {
+    const i = input();
+    i.lines.push({
+      screen: "layout.html",
+      choices: [],
+      drawings: [{ kind: "mark", x: 0, y: 0, w: 10, h: 10, width: 800, note: "move this", elements: [], strokes: [], arrows: [{ from: [0, 0], to: [9, 9], fromElement: "#a", toElement: "#b" }, { from: [0, 0], to: [5, 5] }] }],
+    });
+    const html = renderExport(i);
+    expect(html).toContain('<figcaption>move this<br><span class="muted"><code>#a</code> → <code>#b</code></span><br><span class="muted">(nothing) → (nothing)</span></figcaption>');
+  });
+
   it("lists the contracts with their rows, and an empty session says so", () => {
     const contract: Contract = {
       screen: "layout.html",

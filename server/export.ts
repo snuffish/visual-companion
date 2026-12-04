@@ -99,13 +99,16 @@ function answer(p: PickLine & LogLine, contentRoot: string): string {
         .join("")}</ol>`,
     );
   }
-  const drawings = Array.isArray(p.drawings) ? (p.drawings as { note: string; elements: string[]; image?: string }[]) : [];
+  type Arrow = { fromElement?: string; toElement?: string };
+  const drawings = Array.isArray(p.drawings) ? (p.drawings as { note: string; elements: string[]; image?: string; arrows?: Arrow[] }[]) : [];
   if (drawings.length) {
+    const end = (sel: string | undefined) => (sel ? `<code>${esc(sel)}</code>` : "(nothing)");
     parts.push(
       `<p class="h">Drawings</p><div class="drawings">${drawings
         .map((d) => {
           const img = d.image ? inlineImage(contentRoot, d.image) : null;
-          return `<figure>${img ? `<img src="${img}" alt="">` : ""}<figcaption>${esc(d.note || "(no note)")}</figcaption></figure>`;
+          const arrows = Array.isArray(d.arrows) ? d.arrows.map((a) => `<br><span class="muted">${end(a.fromElement)} → ${end(a.toElement)}</span>`).join("") : "";
+          return `<figure>${img ? `<img src="${img}" alt="">` : ""}<figcaption>${esc(d.note || "(no note)")}${arrows}</figcaption></figure>`;
         })
         .join("")}</div>`,
     );

@@ -208,6 +208,8 @@ const DESCRIPTION = [
   "scores maps choice → criterion → score. verdict is defer (decide later) or delegate (someone else decides; the message says who) when the user did not decide.",
   "drawings are boxes the user dragged over an area ({x, y, w, h, width, note, elements, image}): each comes with a cropped image",
   "of that area after the JSON (the screen as you wrote it, without the user's picks), and elements names what the box covers.",
+  "A drawing with kind: \"mark\" is pen strokes and arrows the user drew, with one note: its image shows the strokes painted on,",
+  "and each of its arrows[{from, to, fromElement?, toElement?}] points from one element to another; read it as \"from X to Y\".",
 ].join(" ");
 
 const CONTRACT_DESCRIPTION = [
@@ -240,9 +242,12 @@ export type ToolDeps = {
 export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolDeps["drawings"]) {
   const text = (v: unknown) => ({ type: "text" as const, text: JSON.stringify(v) });
   const shapes = outcome.status === "sent" ? outcome.result.drawings : undefined;
-  if (outcome.status !== "sent" || !shapes?.length || !drawings) return [text(outcome)];
+  if (outcome.status !== "sent" || !shapes?.length) return [text(outcome)];
+  // Pen strokes reach Claude as the painted crop only; their point lists would only cost tokens.
+  const withoutStrokes = (list: DrawingShape[]) => list.map(({ strokes: _strokes, ...d }) => d);
+  if (!drawings) return [text({ ...outcome, result: { ...outcome.result, drawings: withoutStrokes(shapes) } })];
   const c = await drawings(outcome.file, shapes).catch((e: Error) => ({ drawings: shapes, images: [] as string[], error: e.message }));
-  const body = { ...outcome, result: { ...outcome.result, drawings: c.drawings }, ...(c.error ? { drawingImages: `not made: ${c.error}` } : {}) };
+  const body = { ...outcome, result: { ...outcome.result, drawings: withoutStrokes(c.drawings) }, ...(c.error ? { drawingImages: `not made: ${c.error}` } : {}) };
   return [text(body), ...c.images.map((data) => ({ type: "image" as const, data, mimeType: "image/png" }))];
 }
 

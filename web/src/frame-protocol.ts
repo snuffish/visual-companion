@@ -33,14 +33,38 @@ export type ScreenState = {
   recommended?: string[];
 };
 
-export type Drawing = { x: number; y: number; w: number; h: number; width: number; note: string; elements: string[] };
+/** The tools of Draw mode. */
+export const DRAW_TOOLS = ["box", "pen", "arrow"] as const;
+export type DrawTool = (typeof DRAW_TOOLS)[number];
+
+export type DrawPoint = [number, number];
+
+/** An arrow from tail to head, with the selectors of the elements under each end. */
+export type DrawArrow = { from: DrawPoint; to: DrawPoint; fromElement?: string; toElement?: string };
+
+/**
+ * A box, or with `kind: "mark"` pen strokes and arrows that share one note. A mark's x/y/w/h is the
+ * outline box around its strokes and arrows.
+ */
+export type Drawing = {
+  kind?: "mark";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  width: number;
+  note: string;
+  elements: string[];
+  strokes?: DrawPoint[][];
+  arrows?: DrawArrow[];
+};
 
 export type FrameMsg =
   | { vc: "screen"; type: "state"; state: ScreenState; summary: string }
   | { vc: "screen"; type: "collected"; state: ScreenState; summary: string }
   | { vc: "screen"; type: "event"; event: { type: string; [k: string]: unknown } }
   | { vc: "screen"; type: "comment-mode"; on: boolean }
-  | { vc: "screen"; type: "draw-mode"; on: boolean }
+  | { vc: "screen"; type: "draw-mode"; on: boolean; tool?: DrawTool }
   /**
    * A key pressed in the frame that the frame did not use itself; never one held with Ctrl or Cmd.
    * The app lets only its view hotkeys act on it (see `frameKeyEvent`).
@@ -52,7 +76,7 @@ export type FrameMsg =
 export type ParentMsg =
   | { vc: "parent"; type: "collect" }
   | { vc: "parent"; type: "comment-mode"; on: boolean }
-  | { vc: "parent"; type: "draw-mode"; on: boolean }
+  | { vc: "parent"; type: "draw-mode"; on: boolean; tool?: DrawTool }
   /**
    * Picks to put back: saved before a reload, or (`carried`) sent on the earlier version `from`,
    * whose comments come back marked as carried over.

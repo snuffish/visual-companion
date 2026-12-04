@@ -62,6 +62,53 @@ describe("server/drawings.ts", () => {
     expect(await screenToolContent({ status: "cancelled", file: "a.html" }, async () => Promise.reject(new Error("unused")))).toHaveLength(1);
   });
 
+  it("paints a mark's strokes and arrowhead in purple, with no outline box", async () => {
+    const dir = tempDir();
+    // A flat stroke along y=300 from x=200 to x=260, and an arrow from 200,340 right to 260,340.
+    const mark: DrawingShape = { kind: "mark", x: 196, y: 296, w: 68, h: 48, width: 800, note: "", elements: [], strokes: [[[200, 300], [260, 300]]], arrows: [{ from: [200, 340], to: [260, 340] }] };
+    const c = await cropDrawings({ shoot: async () => ({ png: page(800, 600), finalUrl: "", probes: {} }), screenUrl: () => "u", dir }, "a.html", [mark]);
+    const img = PNG.sync.read(readFileSync(c.drawings[0]!.image!));
+    // The crop starts at 196-16=180, 296-16=280.
+    const px = (x: number, y: number) => Array.from(img.data.subarray(((y - 280) * img.width + (x - 180)) * 4, ((y - 280) * img.width + (x - 180)) * 4 + 3));
+    const purple = [0xbf, 0x5a, 0xf2];
+    expect(px(230, 300)).toEqual(purple);
+    expect(px(230, 301)).toEqual(purple);
+    expect(px(230, 303)).toEqual([0xff, 0xff, 0xff]);
+    // Arrowhead: a line back up-left from the head at 30°, 4 px up at 7 px back.
+    expect(px(253, 336)).toEqual(purple);
+    expect(px(253, 344)).toEqual(purple);
+    // Where a box outline would be (2 px at the box edge), the page is untouched.
+    expect(px(196, 320)).toEqual([0xff, 0xff, 0xff]);
+  });
+
+  it("show_screen's result leaves strokes out and keeps arrows and their elements", async () => {
+    const mark: DrawingShape = { kind: "mark", x: 0, y: 0, w: 20, h: 20, width: 800, note: "n", elements: ["#a"], strokes: [[[1, 1], [9, 9]]], arrows: [{ from: [1, 1], to: [19, 19], fromElement: "#a", toElement: "#b" }] };
+    const outcome = { status: "sent" as const, file: "a.html", result: { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [], message: "", drawings: [mark] } };
+    const withCrops = await screenToolContent(outcome, async (_f, s) => ({ drawings: s, images: [] }));
+    const textOnly = await screenToolContent(outcome);
+    for (const content of [withCrops, textOnly]) {
+      const sent = JSON.parse((content[0] as { text: string }).text).result.drawings[0];
+      expect(sent.strokes).toBeUndefined();
+      expect(sent.arrows).toEqual([{ from: [1, 1], to: [19, 19], fromElement: "#a", toElement: "#b" }]);
+      expect(sent.kind).toBe("mark");
+    }
+  });
+
+  it("caps: marks are checked and capped at 200 points per stroke and 12 strokes and arrows", () => {
+    const mark = (over: Record<string, unknown> = {}) => ({ kind: "mark", x: 0, y: 0, w: 10, h: 10, width: 800, note: "", elements: [], strokes: [[[1, 1], [2.4, 2]]], arrows: [], ...over });
+    const ok = checkScreenResult({ drawings: [mark({ arrows: [{ from: [1, 1], to: [5, 5], fromElement: "#a" }] })] });
+    expect(ok.ok && ok.value.drawings?.[0]).toEqual({ kind: "mark", x: 0, y: 0, w: 10, h: 10, width: 800, note: "", elements: [], strokes: [[[1, 1], [2, 2]]], arrows: [{ from: [1, 1], to: [5, 5], fromElement: "#a" }] });
+    expect(checkScreenResult({ drawings: [mark({ strokes: [Array.from({ length: 201 }, () => [1, 1])] })] }).ok).toBe(false);
+    expect(checkScreenResult({ drawings: [mark({ strokes: [Array.from({ length: 200 }, () => [1, 1])] })] }).ok).toBe(true);
+    expect(checkScreenResult({ drawings: [mark({ strokes: Array.from({ length: 13 }, () => [[1, 1]]) })] }).ok).toBe(false);
+    expect(checkScreenResult({ drawings: [mark({ strokes: Array.from({ length: 6 }, () => [[1, 1]]), arrows: Array.from({ length: 7 }, () => ({ from: [0, 0], to: [1, 1] })) })] }).ok).toBe(false);
+    expect(checkScreenResult({ drawings: [mark({ strokes: [], arrows: [] })] }).ok).toBe(false);
+    expect(checkScreenResult({ drawings: [mark({ kind: "circle" })] }).ok).toBe(false);
+    expect(checkScreenResult({ drawings: [mark({ strokes: [[[1]]] })] }).ok).toBe(false);
+    expect(checkScreenResult({ drawings: [mark({ arrows: [{ from: [0, 0], to: [1, 1], toElement: 4 }] })] }).ok).toBe(false);
+    expect(checkScreenResult({ drawings: [...Array.from({ length: 5 }, () => mark()), ...Array.from({ length: 6 }, () => ({ x: 0, y: 0, w: 1, h: 1, width: 800, note: "", elements: [] }))] }).ok).toBe(false);
+  });
+
   it("caps: drawings are checked, rounded, and capped at ten", () => {
     const r = checkScreenResult({ drawings: [{ x: 1.4, y: 2, w: 30, h: 40, width: 1280, note: "n", elements: ["#a"] }] });
     expect(r.ok && r.value.drawings).toEqual([{ x: 1, y: 2, w: 30, h: 40, width: 1280, note: "n", elements: ["#a"] }]);

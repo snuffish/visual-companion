@@ -124,6 +124,50 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     expect(Array.from(png.data.subarray(mid, mid + 3))).toEqual([255, 0, 0]);
   });
 
+  it("a pen circle and an arrow from one block to another reach Claude as one mark with from → to and a painted crop", async () => {
+    app = await openApp();
+    const { hub, page, files, server } = app;
+    const html = `<div style="padding:60px;display:flex;gap:160px"><div id="a" style="width:120px;height:80px;background:rgb(0,128,255)"></div><div id="b" style="width:120px;height:80px;background:rgb(0,200,0)"></div></div>`;
+    const outcome = hub.screens.show("mark.html", html);
+    await page.getByRole("button", { name: "▭ Draw (D)" }).click();
+    await page.getByRole("radio", { name: "〰 Pen (P)" }).click();
+    const a = (await frame(page).locator("#a").boundingBox())!;
+    const b = (await frame(page).locator("#b").boundingBox())!;
+    const [cx, cy] = [a.x + a.width / 2, a.y + a.height / 2];
+    // A circle around #a, with the real mouse.
+    await page.mouse.move(cx + 90, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 36; i++) await page.mouse.move(cx + 90 * Math.cos((i * Math.PI) / 18), cy + 60 * Math.sin((i * Math.PI) / 18));
+    await page.mouse.up();
+    await page.getByRole("radio", { name: "↗ Arrow (A)" }).click();
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("1 drawing");
+    await frame(page).locator(".vc-box-note textarea").fill("move this over there");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    const o = await outcome;
+    if (o.status !== "sent") throw new Error(o.status);
+    const [mark] = o.result.drawings!;
+    expect(mark).toMatchObject({ kind: "mark", note: "move this over there", arrows: [{ fromElement: "#a", toElement: "#b" }] });
+    expect(mark!.strokes).toHaveLength(1);
+    const crop = (file: string, shapes: Parameters<typeof cropDrawings>[2]) =>
+      cropDrawings({ shoot: app!.shoot, screenUrl: (f) => (hub.screens.idOf(f) ? server.screenUrl(hub.screens.idOf(f)!) : null), dir: files.dir }, file, shapes);
+    const content = await screenToolContent(o, crop);
+    const body = JSON.parse((content[0] as { text: string }).text);
+    expect(body.result.drawings[0].strokes).toBeUndefined();
+    expect(body.result.drawings[0].arrows).toEqual([expect.objectContaining({ fromElement: "#a", toElement: "#b" })]);
+    expect(content[1]).toMatchObject({ type: "image", mimeType: "image/png" });
+    // The crop is purple along the stroke.
+    const png = PNG.sync.read(readFileSync(body.result.drawings[0].image));
+    const [ox, oy] = [Math.max(0, Math.floor(mark!.x - 16)), Math.max(0, Math.floor(mark!.y - 16))];
+    for (const [x, y] of mark!.strokes![0]!.slice(0, 5)) {
+      const i = ((y - oy) * png.width + (x - ox)) * 4;
+      expect(Array.from(png.data.subarray(i, i + 3))).toEqual([0xbf, 0x5a, 0xf2]);
+    }
+  });
+
   it("scoring options and deferring the decision reach Claude", async () => {
     app = await openApp();
     const { hub, page } = app;

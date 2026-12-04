@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { CAPS, type ScreenCard, type Verdict } from "../../server/protocol";
-import { QUOTE_MAX, frameKeyEvent, screenMessage, screenOrigin, type ParentMsg, type ScreenState } from "./frame-protocol";
+import { DRAW_TOOLS, QUOTE_MAX, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "./frame-protocol";
 import type { QuoteSelection } from "./quote";
 import { loadScreenDraft, saveScreenDraft } from "./screen-draft";
 
@@ -73,6 +73,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const [summary, setSummary] = useState("Nothing picked yet");
   const [commentMode, setCommentMode] = useState(false);
   const [drawMode, setDrawMode] = useState(false);
+  /** The Draw mode tool; kept when Draw mode ends, as the frame keeps it. */
+  const [drawTool, setDrawTool] = useState<DrawTool>("box");
   /** Decide now (the default), defer the decision, or ask someone else to make it. */
   const [verdict, setVerdict] = useState<Verdict>("decide");
   const [note, setNote] = useState("");
@@ -94,6 +96,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     setSummary("Nothing picked yet");
     setCommentMode(false);
     setDrawMode(false);
+    setDrawTool("box");
     setVerdict("decide");
     setNote("");
   }, [screen.id]);
@@ -133,7 +136,10 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         }
         if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
       } else if (m.type === "comment-mode") setCommentMode(m.on);
-      else if (m.type === "draw-mode") setDrawMode(m.on);
+      else if (m.type === "draw-mode") {
+        setDrawMode(m.on === true);
+        if ((DRAW_TOOLS as readonly unknown[]).includes(m.tool)) setDrawTool(m.tool!);
+      }
       else if (m.type === "key") {
         const ev = frameKeyEvent(m);
         if (ev) frameKey.current?.(ev);
@@ -180,8 +186,17 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     const on = !drawMode;
     setDrawMode(on);
     if (on) setCommentMode(false);
-    post({ vc: "parent", type: "draw-mode", on });
+    post({ vc: "parent", type: "draw-mode", on, tool: drawTool });
   };
+  const pickTool = (tool: DrawTool) => {
+    setDrawTool(tool);
+    post({ vc: "parent", type: "draw-mode", on: true, tool });
+  };
+  const TOOL_BUTTONS: { tool: DrawTool; label: string; title: string }[] = [
+    { tool: "box", label: "▭ Box (B)", title: "Drag a box over an area" },
+    { tool: "pen", label: "〰 Pen (P)", title: "Draw freehand: circle or underline something; strokes share one note until you type it" },
+    { tool: "arrow", label: "↗ Arrow (A)", title: "Drag from one thing to another; Claude reads it as from → to" },
+  ];
 
   return (
     <div className={preview ? "pane preview" : sent ? "pane sent" : "pane"} hidden={hidden}>
@@ -201,6 +216,16 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             >
               {drawMode ? "▭ Drawing (D, Esc to stop)" : "▭ Draw (D)"}
             </button>
+          )}
+          {!sent && !preview && drawMode && (
+            <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool" style={{ gap: 4 }}>
+              {TOOL_BUTTONS.map((b) => (
+                <button key={b.tool} role="radio" aria-checked={drawTool === b.tool} className={drawTool === b.tool ? "mode-on" : "mode-off"} title={b.title} onClick={() => pickTool(b.tool)}>
+                  {b.label}
+                </button>
+              ))}
+              <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
+            </span>
           )}
           {carriedFrom && !preview && !sent && (
             <span className="carried" title="Your picks and comments on the earlier version were put back here; change or remove what no longer applies">

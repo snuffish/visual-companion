@@ -112,6 +112,11 @@ body.vc-drawing, body.vc-drawing * { cursor: crosshair !important; user-select: 
 body.vc-drawing .vc-box-note, body.vc-drawing .vc-box-note * { cursor: auto !important; user-select: text; }
 .vc-box { position: absolute; z-index: 1000; box-sizing: border-box; border: 2px solid #bf5af2; background: rgba(191, 90, 242, .08); border-radius: 3px; pointer-events: none; }
 .vc-box-ghost { border-style: dashed; }
+/* Marks: pen strokes and arrows (tools P and A), drawn in page coordinates on an SVG at the page's origin. */
+.vc-mark { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; z-index: 1000; pointer-events: none; }
+.vc-mark polyline { fill: none; stroke: #bf5af2; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.vc-mark-ghost polyline { opacity: .7; }
+body.vc-tool-pen, body.vc-tool-arrow { touch-action: none; }
 .vc-box-note { position: absolute; z-index: 1001; width: 240px; box-sizing: border-box; display: flex; gap: 6px; align-items: flex-start; border-left: 3px solid #bf5af2; padding: 3px 6px; background: #f8f0fd; box-shadow: 0 2px 6px rgba(0,0,0,.18); font: 11px/1.4 system-ui, sans-serif; color: #1d1d1f; }
 .vc-box-note b { color: #8e3fb8; }
 .vc-box-note textarea { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: inherit; resize: none; overflow: hidden; padding: 0; min-height: 1.4em; }
