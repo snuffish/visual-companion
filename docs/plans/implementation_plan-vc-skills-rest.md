@@ -1,0 +1,142 @@
+# Plan: the remaining `/vc:` skills
+
+## Status
+
+Planned. Not built.
+
+## Inputs
+
+- Roadmap skills table: `/vc:upgrade`, `/vc:schema`, `/vc:testgap`, `/vc:postmortem` (effort M each); later `/vc:api` ("needs OpenAPI contract rows") and `/vc:perf` ("needs flame graphs rendered as screens").
+- `/vc:onboard` has its own plan: `implementation_plan-vc-onboard.md`. Build it first; it is the smallest.
+- E1 framework on main: `skills/_shared/` (`screens.md`, `resume.md`, `cards.md`, `mix.md`, `record.md`), `save_skill_record` / `read_skill_record`, `docs/writing-skills.md`.
+- Models: `/vc:explain` (lanes and boxes, graph commands, move arrows), `/vc:debug` (evidence ids, sliders on cards, `wait: false` board, approved commands), `/vc:triage` (helper files in the skill folder, one command per Bash call).
+
+## Goal
+
+Six skills on the E1 parts, each a SKILL.md with a Sources section, a `USES` row in `tests/plugin/plugin.test.ts`, a fixture and an e2e that plays Claude's part from a script (as `debug.e2e.ts` does), a `docs/skills.md` row with a screenshot, and a real-session checklist. No server change, except where a skill below names one.
+
+## Common rules
+
+- Prefix `<skill>-<slug>-`; ids stay stable between versions (`../_shared/screens.md`).
+- Step 0 is `../_shared/resume.md`; the last step is `../_shared/record.md`.
+- Read-only until the user sends a screen that approves an exact change, as in `/vc:debug` step 3. Commands still go through vc's approval cards.
+- Each run of a tool that writes (an install, a migration, a profiler) is shown on a screen first and runs only as shown.
+- A result has at most 50 entries (`CAPS.entries`): at most 15 cards per page (`cards.md`).
+
+## /vc:testgap: where tests are missing
+
+Argument: an area (folder), default the repo. Record `testgap-<area>.md`. Parts: screens, resume, cards, record.
+
+0. Resume.
+1. **Data.** Coverage from the repo's own command when it has one (`vitest --coverage --coverage.reporter=json-summary`, `jest --coverage`, `pytest --cov --cov-report=json`); otherwise ask in chat whether to run it, or go on without. Churn: `git log --since=6.months --numstat --format= -- <area>`. Bug-fix churn: the same with `--grep='fix'`.
+2. **Heat map** (`testgap-<area>-map.html`). Lanes per folder (`l-…`), one box per file (`n-…`) coloured by risk = churn × (1 − coverage), with lines covered and commits in the box. A recommendation block: the top five gaps and why. The user comments on boxes ("skip, generated", "this matters").
+3. **Gaps** (`testgap-<area>-p<n>.html`). Item cards, prefix `g`, verdicts **Write**, **Later**, **Skip** (`g1-write`, …), note `g1-note`. Each card: the untested branches or functions (from the coverage JSON), a test sketch in a `<pre>` in the repo's test style, and the file the test goes in.
+4. **Record.** The gaps with verdicts and sketches. Writing the tests is a separate request; say so.
+
+Fixture: `tests/fixtures/testgap-repo/` with a coverage summary JSON checked in and a short git history built in the e2e.
+
+## /vc:upgrade: outdated dependencies
+
+Argument: none, or a package. Record `upgrade-plan.md` (slug `plan`). Parts: screens, resume, cards, record.
+
+0. Resume: packages the record lists as pinned or skipped stay out unless a new major is out.
+1. **Data.** `npm outdated --json` (or `pnpm outdated --format json`, `pip list --outdated --format json`, `cargo outdated --format json` when present). Per major bump: the changelog or releases (`gh api repos/<o>/<r>/releases` from `npm view <pkg> repository.url`), and the files that import the package (`rg -l "from [\"']<pkg>[\"'/]"`).
+2. **Overview** (`upgrade-plan-overview.html`). Counts by patch / minor / major, the recommended batches (all patch and minor in one batch; each major alone), and the pages.
+3. **Packages** (`upgrade-plan-p<n>.html`). Item cards, prefix `u`, verdicts **Upgrade**, **Batch**, **Pin**, **Skip**, note `u1-note`. Each card: from → to, the breaking changes that touch this repo with the files and lines that use them, and the risk.
+4. **Plan screen** (`upgrade-plan-run.html`). The exact install commands per batch, and the checks to run after each (`typecheck`, `test`). Send approves exactly these.
+5. **Run** (`wait: false` board, `update_screen`): batch by batch, stop at the first red check and show it; ask **Fix**, **Revert batch**, **Stop**.
+6. **Record.** Per package: the verdict, the batch, the result.
+
+Fixture: a `package.json` with a canned `npm outdated --json` output in the e2e (no network).
+
+## /vc:postmortem: an incident write-up
+
+Argument: an incident id or a short name. Record `postmortem-<id>.md`. Parts: screens, resume, cards, record.
+
+0. Resume.
+1. **Gather.** Ask in chat for what the user has (alert time, logs, chat export). Read-only: `git log --since --until` around the window, merged PRs (`gh api repos/<o>/<r>/pulls?state=closed`), deploy tags.
+2. **Timeline** (`postmortem-<id>-timeline.html`). One row per event (`t<k>`) with time, source and what happened; `data-editable` on times and text so the user corrects in place (`edits`); a field for missing events.
+3. **Causes** (`postmortem-<id>-causes.html`). Events and factors as boxes; the user draws arrows "this caused that" (`arrows` with `fromElement`/`toElement`). Factor cards, prefix `f`, with sliders `f1-weight` (1–5) and verdicts **Root**, **Contributing**, **Not a factor**.
+4. **Actions** (`postmortem-<id>-actions.html`). Item cards, prefix `a`, verdicts **Do**, **Change**, **Drop**, with fields `a1-owner` and `a1-due`. Each action names the factor it answers.
+5. **Record.** Summary, timeline, causes with weights, actions with owners. The record is blameless: name systems and steps, not people; owners only on actions.
+
+Fixture: a git history with a bad commit and a revert, and a pasted log in the e2e.
+
+## /vc:schema: the data model
+
+Argument: an area or a table. Record `schema-<area>.md` with draft SQL. Parts: screens, resume, cards, record.
+
+0. Resume, and `why` on the schema files.
+1. **Read.** Find the schema: Prisma (`schema.prisma`), Drizzle or TypeORM files, SQL migrations (`migrations/*.sql`), Django or Rails models. Parse tables, columns, keys and relations; when none is found, say so and stop.
+2. **ER map** (`schema-<area>-map.html`). Lanes per module or schema (`l-…`), one box per table (`n-<table>`) with columns, keys marked, and relation lines (≤ 12 tables) or chips (more), as in `/vc:explain` step 1. The user draws arrows to merge or move columns, comments to split.
+3. **Changes** (`schema-<area>-changes.html`). Item cards, prefix `c`, verdicts **Do**, **Change**, **Drop**. Each card: the change, the draft migration SQL in a `<pre>`, the code that reads the changed columns (`rg`), and the migration risk: lock, backfill, data loss, rollback.
+4. **After** (`schema-<area>-map-v2.html`). The map with the **Do** changes applied; plain send.
+5. **Record.** The changes in order with the draft SQL and risks. No migration runs; writing it into the repo is a separate request.
+
+Fixture: a small Prisma schema and an SQL migrations folder.
+
+## /vc:api: an HTTP API change, later
+
+Argument: a route, resource or OpenAPI file. Record `api-<slug>.md`. Parts: screens, resume, cards, mix, record.
+
+The roadmap says it needs "OpenAPI contract rows". The existing contract rows fit: `region` = path, `label` = method and path, `content` = request and response shape, `look` = status codes, `replaces` = the old shape. What does not fit is `compare_screen`, which compares pixels.
+
+1. **Read.** The OpenAPI file when there is one; otherwise the route handlers.
+2. **Endpoints** (`api-<slug>-endpoints.html`). One box per endpoint with its shapes; comments and arrows as in explain.
+3. **Options** (`api-<slug>-options.html`). Two to four designs with `data-part` per endpoint so the user can mix; `../_shared/mix.md`.
+4. **Contract.** `submit_contract` with the rows above until `agreed`.
+5. **Build, then check.** Build; then check the build against the agreed rows by running the API (`curl` per row, or the repo's contract tests) and showing a ✓/✗ table on a `wait: false` screen. Done when every row is ✓ or the user accepts the ✗.
+6. **Record.**
+
+## /vc:perf: a slow path, later
+
+Argument: a command, test or URL that is slow. Record `perf-<slug>.md`. Parts: screens, resume, cards, record.
+
+The roadmap says it needs flame graphs as screens. A helper in the skill folder (as triage ships `.graphql` files) does this: `flame.mjs` reads a V8 `.cpuprofile` (`node --cpu-prof`) or collapsed stacks (`perf script | stackcollapse`, py-spy `--format raw`) and prints one HTML screen: one `<div id="f-<k>">` per frame with its width as share of time, the function and file in the box, frames under 0.5 % merged into their parent, at most 400 boxes.
+
+1. **Plan** (`perf-<slug>-run.html`). The exact profile command and how often it runs. Send approves it.
+2. **Flame** (`perf-<slug>-flame.html`). The helper's output, with a recommendation block: the three widest frames that are the repo's own code. The user comments on frames.
+3. **Ideas** (`perf-<slug>-ideas.html`). Item cards, prefix `i`, sliders `i1-gain` and `i1-cost`, verdicts **Try**, **Later**, **Drop**.
+4. **Try** (`wait: false` board). Per **Try**: the change, then the same profile again; before/after time and the flame screen as `-v2`.
+5. **Record.** Baseline, each try with its gain, what was kept.
+
+Fixture: a small Node script with a slow function; the e2e runs the helper on a checked-in `.cpuprofile`.
+
+## Security notes
+
+- No skill runs a write command (install, migration, profile, `curl` to a non-local host) that was not on a sent screen.
+- `/vc:upgrade` reads releases through `gh`; it never runs install scripts outside the approved commands.
+- `/vc:postmortem` records are blameless; pasted logs stay in the session folder, not the repo.
+- `/vc:api` step 5 calls only `localhost`, `127.0.0.1` or `[::1]`.
+- `flame.mjs` escapes function and file names before writing them into HTML.
+
+## Rollout
+
+- One PR per skill, in the order of Steps; each adds its `USES` row, docs row, screenshot and checklist.
+- Roadmap page: move each to Built as it merges.
+
+## Steps
+
+1. `/vc:onboard` (own plan).
+2. `/vc:testgap`: SKILL.md, fixture with coverage JSON, e2e, docs, checklist.
+3. `/vc:upgrade`: SKILL.md, canned `npm outdated`, e2e through the plan screen, docs, checklist.
+4. `/vc:postmortem`: SKILL.md, history fixture, e2e with a timeline edit and an arrow, docs, checklist.
+5. `/vc:schema`: SKILL.md, Prisma and SQL fixtures, e2e through the changes screen, docs, checklist.
+6. `/vc:perf`: `flame.mjs` with a unit test (escaping, merge under 0.5 %, 400 cap), SKILL.md, e2e on a checked-in profile, docs, checklist.
+7. `/vc:api`: SKILL.md using the existing contract rows, the ✓/✗ check board, e2e on a fixture Express app, docs, checklist.
+8. Each step: `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`, the plugin smoke test; screenshot the new screens before reporting.
+
+## Open Questions (unresolved)
+
+1. **Order.** The roadmap lists upgrade first.
+   Rec: testgap first. It is read-only and its heat map reuses explain's lanes, so it is the safest next skill; upgrade runs installs and needs the approved-run board proven first.
+2. **One session or one per skill?**
+   Rec: one build session per skill, in order. Each PR stays small, and each real-session check can find problems before the next skill copies the pattern.
+3. **`/vc:api` without a server change?**
+   Rec: yes. Reuse contract rows as above and check the build with a ✓/✗ board. Add an `api` row kind to `submit_contract` only if the real-session check shows the UI rows confuse the user.
+4. **Shared graph part.** testgap, schema and onboard all reuse explain's lanes and graph commands.
+   Rec: move them into `_shared/graph.md` in the testgap PR, since that is the third user; update explain to point to it.
+5. **Coverage when the repo has none.**
+   Rec: ask in chat before running a coverage command the repo does not define; without it, show churn only and say the map lacks coverage.
+6. **Postmortem input from other tools (Slack, PagerDuty).**
+   Rec: not in v1. The user pastes; a connector-based gather comes later.
