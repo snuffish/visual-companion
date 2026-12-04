@@ -158,7 +158,7 @@ describe("server/decision-record.ts", () => {
 
   it("supersedes the active record of the same topic after one card, and rewrites only its status", async () => {
     const { files, store, repo } = setup();
-    const confirm = vi.fn(async () => true);
+    const confirm = vi.fn(async (_tool: string, _detail: string) => true);
     const deps = { contracts: store, files, cwd: repo, confirm, repoRoot: async () => repo, changed: async () => [], now: () => new Date("2026-12-03T00:00:00Z") };
     await saveDecision(deps, "layout-v2.html");
     const dir = join(repo, "docs", "decisions");
