@@ -51,45 +51,116 @@ function lastStep(s: SubagentInfo): string | null {
  * The rail's strip above the message box while subagents run: how many, the newest one and what it
  * does now. Click opens the viewer on it.
  */
-export function SubagentBar({ subagents, onOpen }: { subagents: SubagentInfo[]; onOpen: (id: string) => void }) {
+export function SubagentBar({ subagents, onOpen, onStop }: { subagents: SubagentInfo[]; onOpen: (id: string) => void; onStop?: (id: string) => void }) {
   const running = subagents.filter((s) => s.status === "running");
   const now = useNow(running.length > 0);
   if (!running.length) return null;
   const newest = running[running.length - 1]!;
   const step = lastStep(newest);
   return (
-    <button className="subagent-bar" onClick={() => onOpen(newest.id)} title="Show what the subagents are doing">
-      <span className="subagent-count">
-        <i className="subagent-dot" data-status="running" aria-hidden="true" />
-        {running.length === 1 ? "1 agent running" : `${running.length} agents running`}
-      </span>
-      <span className="subagent-now">
-        <span className="subagent-name">{subagentTitle(newest)}</span>
-        {step && <span className="subagent-step">{step}</span>}
-      </span>
-      <span className="subagent-time">{elapsed(now - newest.startedAt)}</span>
-      <span className="subagent-view">View ›</span>
-    </button>
-  );
-}
-
-function Step({ step }: { step: SubagentStep }) {
-  if (step.kind === "text") {
-    return (
-      <div className="msg-ai md subagent-text">
-        <ChatMarkdown source={step.text} />
-      </div>
-    );
-  }
-  return (
-    <div className="msg-tool" data-status={step.status}>
-      ▸ {step.name} · {step.detail}
+    <div className="subagent-bar-row">
+      <button className="subagent-bar" onClick={() => onOpen(newest.id)} title="Show what the subagents are doing">
+        <span className="subagent-count">
+          <i className="subagent-dot" data-status="running" aria-hidden="true" />
+          {running.length === 1 ? "1 agent running" : `${running.length} agents running`}
+        </span>
+        <span className="subagent-now">
+          <span className="subagent-name">{subagentTitle(newest)}</span>
+          {step && <span className="subagent-step">{step}</span>}
+        </span>
+        <span className="subagent-time">{elapsed(now - newest.startedAt)}</span>
+        <span className="subagent-view">View ›</span>
+      </button>
+      {onStop && (
+        <button className="subagent-stop" title={`Stop ${subagentTitle(newest)}; Claude's turn goes on`} aria-label={`Stop ${subagentTitle(newest)}`} onClick={() => onStop(newest.id)}>
+          ■ Stop
+        </button>
+      )}
     </div>
   );
 }
 
+function Step({ step, pinned, onPin }: { step: SubagentStep; pinned: boolean; onPin?: () => void }) {
+  const pin = onPin && (
+    <button className={pinned ? "step-pin on" : "step-pin"} aria-pressed={pinned} title={pinned ? "Unpin: leave this step out of the note" : "Pin: quote this step in your note to Claude"} onClick={onPin}>
+      {pinned ? "📌 Pinned" : "📌"}
+    </button>
+  );
+  if (step.kind === "text") {
+    return (
+      <div className={pinned ? "subagent-step-row pinned" : "subagent-step-row"}>
+        <div className="msg-ai md subagent-text">
+          <ChatMarkdown source={step.text} />
+        </div>
+        {pin}
+      </div>
+    );
+  }
+  return (
+    <div className={pinned ? "subagent-step-row pinned" : "subagent-step-row"}>
+      <div className="msg-tool" data-status={step.status}>
+        ▸ {step.name} · {step.detail}
+      </div>
+      {pin}
+    </div>
+  );
+}
+
+/** Sends the viewer's note on Mod+Enter in its box. */
+const NOTE_KEY = "Mod+Enter";
+
+/** The viewer's box for a note to Claude about one subagent, with the count of pinned steps. */
+function NoteBox({ subagent, pins, disabled, onSend }: { subagent: SubagentInfo; pins: number; disabled: boolean; onSend: (text: string) => void }) {
+  const [text, setText] = useState("");
+  useEffect(() => setText(""), [subagent.id]);
+  const send = () => {
+    if (!text.trim() || disabled) return;
+    onSend(text);
+    setText("");
+  };
+  return (
+    <div className="subagent-note">
+      <textarea
+        aria-label="Note to Claude about this subagent"
+        placeholder={`Tell Claude about ${subagentTitle(subagent)}: what to change, what to look at…`}
+        value={text}
+        rows={2}
+        disabled={disabled}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            send();
+          }
+        }}
+      />
+      <div className="subagent-note-foot">
+        <span>{pins ? `${pins} pinned step${pins === 1 ? "" : "s"} go with it` : "Pin steps above to quote them"}</span>
+        <button className="send" disabled={disabled || !text.trim()} onClick={send}>
+          Send to Claude
+          <Kbd hotkey={NOTE_KEY} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type PanelProps = {
+  subagents: SubagentInfo[];
+  selected: string | null;
+  onSelect: (id: string) => void;
+  onClose: () => void;
+  /** Stop one running subagent; absent hides Stop. */
+  onStop?: (id: string) => void;
+  /** A note to Claude about a subagent, with the step numbers pinned; absent hides the box and the pins. */
+  onNote?: (id: string, text: string, pins: number[]) => void;
+  /** Bumped when a note reached Claude: the pins of that subagent clear. */
+  noteSent?: { id: string; n: number } | null;
+  disabled?: boolean;
+};
+
 /** Full-window viewer: every subagent of the session on the left, the chosen one's work on the right. */
-export function SubagentPanel(props: { subagents: SubagentInfo[]; selected: string | null; onSelect: (id: string) => void; onClose: () => void }) {
+export function SubagentPanel(props: PanelProps) {
   return (
     <OverlayScope scope="subagents">
       <SubagentPanelBody {...props} />
@@ -97,8 +168,18 @@ export function SubagentPanel(props: { subagents: SubagentInfo[]; selected: stri
   );
 }
 
-function SubagentPanelBody({ subagents, selected, onSelect, onClose }: { subagents: SubagentInfo[]; selected: string | null; onSelect: (id: string) => void; onClose: () => void }) {
+function SubagentPanelBody({ subagents, selected, onSelect, onClose, onStop, onNote, noteSent, disabled = false }: PanelProps) {
   useHotkey("Escape", onClose);
+  /** Pinned step numbers per subagent: client state, cleared once its note is sent. */
+  const [pins, setPins] = useState<Record<string, number[]>>({});
+  useEffect(() => {
+    if (noteSent) setPins((p) => ({ ...p, [noteSent.id]: [] }));
+  }, [noteSent]);
+  const togglePin = (id: string, n: number) =>
+    setPins((p) => {
+      const list = p[id] ?? [];
+      return { ...p, [id]: list.includes(n) ? list.filter((x) => x !== n) : [...list, n] };
+    });
   const now = useNow(subagents.some((s) => s.status === "running"));
   const current = subagents.find((s) => s.id === selected) ?? subagents[subagents.length - 1] ?? null;
   // Newest first in the list: the one just started is the one the user is most likely after.
@@ -148,8 +229,14 @@ function SubagentPanelBody({ subagents, selected, onSelect, onClose }: { subagen
                 <div className="history-meta">
                   {STATUS_LABEL[current.status]}
                   {current.background ? " · background" : ""} · {stats(current, now)}
+                  {current.name ? ` · name ${current.name}` : ""}
                 </div>
               </div>
+              {onStop && current.status === "running" && (
+                <button className="subagent-stop" disabled={disabled} title="Stop this subagent; Claude's turn goes on" onClick={() => onStop(current.id)}>
+                  ■ Stop
+                </button>
+              )}
             </div>
             <div
               ref={log}
@@ -168,9 +255,12 @@ function SubagentPanelBody({ subagents, selected, onSelect, onClose }: { subagen
                 </details>
               )}
               {current.droppedSteps > 0 && <div className="msg-notice">{current.droppedSteps} earlier steps are not kept.</div>}
-              {current.steps.map((st, i) => (
-                <Step key={st.kind === "tool" ? st.id : `t${i}`} step={st} />
-              ))}
+              {current.steps.map((st, i) => {
+                const n = current.droppedSteps + i;
+                return (
+                  <Step key={st.kind === "tool" ? st.id : `t${n}`} step={st} pinned={(pins[current.id] ?? []).includes(n)} onPin={onNote ? () => togglePin(current.id, n) : undefined} />
+                );
+              })}
               {current.status === "running" && (
                 <div className="working" role="status">
                   <span className="dots" aria-hidden="true">
@@ -190,6 +280,7 @@ function SubagentPanelBody({ subagents, selected, onSelect, onClose }: { subagen
                 </div>
               )}
             </div>
+            {onNote && <NoteBox subagent={current} pins={(pins[current.id] ?? []).length} disabled={disabled} onSend={(text) => onNote(current.id, text, pins[current.id] ?? [])} />}
           </>
         ) : (
           <div className="history-empty">Subagents Claude starts show here.</div>

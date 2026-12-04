@@ -1,6 +1,6 @@
 // Wire types shared by the server and the web client. Type-only imports: the web build reads this file too.
 
-import type { CarriedFieldName, ResultFieldValues } from "./result-fields.js";
+import type { CarriedFieldName, Confidence, ResultFieldValues } from "./result-fields.js";
 
 export type ScreenResult = {
   choices: string[];
@@ -34,6 +34,12 @@ export type QuestionCard = { id: string; kind: "question"; questions: Question[]
 export type TrustCard = { id: string; kind: "trust"; cwd: string };
 export type Card = ApprovalCard | QuestionCard | TrustCard;
 
+/**
+ * Who showed a screen: the main thread, one subagent (`id` is its task id, `label` its description,
+ * both from the SDK stream, never from the screen), or `vc show` from a terminal.
+ */
+export type Asker = { kind: "main" | "subagent" | "cli"; id?: string; label?: string };
+
 export type ScreenCard = {
   id: string;
   file: string;
@@ -46,7 +52,19 @@ export type ScreenCard = {
   carry?: { from: string; state: CarriedState };
   /** Bumped each time Claude updates the open screen in place (update_screen); the pane reloads it, picks kept. */
   rev?: number;
+  /** Set while the screen waits for the user: who asked, and when (ms). */
+  asker?: Asker;
+  openedAt?: number;
+  /** The lowest `data-confidence` on the screen's recommendation, read from its HTML: the inbox puts unsure ones first. */
+  confidence?: Confidence;
 };
+
+/**
+ * The app open in the Live pane. `url` is where the pane frames it (the live port, which forwards to
+ * the approved origin); `target` is the app's own URL as the user or Claude gave it. `rev` changes
+ * each time it is opened, so the pane reloads it.
+ */
+export type LiveCard = { url: string; target: string; origin: string; rev: number; by: "claude" | "user" };
 
 /** The parts of a sent result that carry over to a new version of the screen. */
 export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | CarriedFieldName>;
@@ -73,7 +91,28 @@ export type SessionSettings = { model: string | null; effort: EffortLevel | null
 export type ContractState = "proposed" | "agreed" | "built" | "compared" | "approved";
 /** What the header chip shows of the current contract. */
 /** `recorded`: the decision record "Save to repo" wrote, relative to the repository root. */
-export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number; recorded?: string };
+/** `supersedes`: the decision record Save to repo would mark superseded (approved and not saved yet). */
+export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number; recorded?: string; supersedes?: string };
+
+/** One decision record in `docs/decisions`, for the History panel's Decisions tab. */
+export type RecordSummary = {
+  id: string;
+  /** "legacy": a `.md` with no JSON (not checked); "invalid": the JSON does not read. */
+  status: "active" | "superseded" | "revoked" | "legacy" | "invalid";
+  title: string;
+  topic: string | null;
+  date: string | null;
+  /** The mockup's file name. */
+  screen: string | null;
+  files: string[];
+  /** One line: what was picked. */
+  pick: string | null;
+  supersedes: string | null;
+  supersededBy: string | null;
+  revoked: string | null;
+  hasMockup: boolean;
+  error?: string;
+};
 
 export type SessionContext = {
   cwd: string;
@@ -89,6 +128,21 @@ export type Handover = {
   sessionId: string;
   resultPath: string;
   originalId: string | null;
+};
+
+/**
+ * A decision record behind an element picked in the Live pane (D7): what was picked and recommended,
+ * whether it has a mockup copy, and the contract rows that hit the element.
+ */
+export type LiveWhyRecord = {
+  id: string;
+  topic: string;
+  picked: string[];
+  recommended: string[];
+  followed: boolean | null;
+  confidence?: Confidence;
+  mockup: boolean;
+  rows: { id: string; label: string; selector?: string }[];
 };
 
 /** A plan rate-limit window (claude.ai subscription), from the SDK's rate_limit_event. */
@@ -135,6 +189,8 @@ export type SubagentInfo = {
   description: string;
   /** subagent_type, e.g. Explore or general-purpose. */
   agentType: string | null;
+  /** The `name` the main thread gave it in the Agent call, if any: SendMessage reaches it by that name. */
+  name?: string;
   prompt: string | null;
   status: SubagentStatus;
   background: boolean;
@@ -182,6 +238,10 @@ export type ServerMsg =
   | { type: "session-preview"; sessionId: string; cwd: string; messages: unknown[] }
   /** Answer to search-sessions: listed sessions whose conversation mentions `query`, newest first. */
   | { type: "session-matches"; query: string; matches: SessionMatch[] }
+  /** Answer to list-records: the repository's decision records, newest first. */
+  | { type: "records"; root: string; records: RecordSummary[] }
+  /** Answer to open-record: its Markdown, and where the frame shows its mockup copy (null when there is none). */
+  | { type: "record"; id: string; md: string; mockupUrl: string | null }
   | {
       type: "hello";
       context: SessionContext;
@@ -191,7 +251,8 @@ export type ServerMsg =
       /** Transcript as TanStack UIMessage[] (typed in the web client; this file has no imports). */
       messages: unknown[];
       cards: Card[];
-      screen: ScreenCard | null;
+      /** Every screen waiting for the user (the inbox), oldest first. */
+      openScreens: ScreenCard[];
       busy: boolean;
       handover: Handover | null;
       stopped: boolean;
@@ -208,7 +269,22 @@ export type ServerMsg =
       settings?: SessionSettings;
       /** Subagents of this session so far, oldest first; changes arrive as "subagent". */
       subagents?: SubagentInfo[];
+      /** The app open in the Live pane, if any; changes arrive as "live". */
+      live?: LiveCard | null;
     }
+  /** The Live pane opened an app (open_live or the user), or closed it. */
+  | { type: "live"; live: LiveCard | null }
+  /** The Live pane's notes reached Claude: the tab that sent them clears its queue. */
+  | { type: "live-sent"; count: number }
+  /** The compare view's notes reached Claude: the tab that sent them reloads the newer screen clean. */
+  | { type: "compare-sent"; after: string }
+  /**
+   * Answer to live-why for the pick `pick`. `via: "source"`: records from the source hint's file and line.
+   * `via: "selector"`: candidates whose rows carry a selector; the pane keeps those the live frame matches.
+   */
+  | { type: "live-why-result"; pick: string; via: "source" | "selector"; records: LiveWhyRecord[]; note: string | null }
+  /** The viewer's note about subagent `id` reached Claude: the tab that sent it clears the box and pins. */
+  | { type: "subagent-note-sent"; id: string }
   /** One subagent started or changed: replaces the entry with its id, or adds it. */
   | { type: "subagent"; subagent: SubagentInfo }
   | { type: "usage"; usage: UsageInfo }
@@ -257,6 +333,9 @@ export type ClientMsg =
   | { type: "preview-session"; sessionId: string }
   /** Search the conversations of the sessions list-sessions returned last. */
   | { type: "search-sessions"; query: string }
+  /** The decision records of the session folder's repository (read-only). */
+  | { type: "list-records" }
+  | { type: "open-record"; id: string }
   /** Continue a past session here, as a fork: the original transcript is left as it was. */
   | { type: "switch-session"; sessionId: string }
   /** Start a fresh session in the current folder. */
@@ -281,7 +360,32 @@ export type ClientMsg =
   | { type: "diff-screens"; before: string; after: string; width?: number }
   /** Write a decision record for an approved contract into the repository (asks once per repository). */
   | { type: "save-decision"; screen: string }
-  | { type: "export-session" };
+  | { type: "export-session" }
+  /** Open a local app in the Live pane: the same loopback rule and origin card as compare_screen. */
+  | { type: "open-live"; url: string }
+  | { type: "close-live" }
+  /**
+   * Send to Claude from the Live pane: the queued annotations (LiveAnnotation, checked on the server),
+   * the note, and any pasted images. Goes to Claude as a chat message, mid-turn too.
+   */
+  | { type: "live-submit"; annotations: unknown[]; message: string; images?: ImageInput[] }
+  /**
+   * Send to Claude from the compare view: the comments and drawings on the newer screen `after`
+   * (a screen state, checked like a screen result), compared with `before`. Goes as a chat message.
+   */
+  | { type: "compare-submit"; before: string; after: string; result: unknown; message: string; images?: ImageInput[] }
+  /**
+   * "Why is this here?" for an element picked in the Live pane (`pick` is its annotation id, `load` the
+   * page load it was picked in): by its source hint, or the rows to test its selector against.
+   */
+  | { type: "live-why"; pick: string; load: string; source?: { file: string; line?: number } }
+  /** Stop one running subagent (its task id), not the turn. */
+  | { type: "stop-subagent"; id: string }
+  /**
+   * A note about one subagent, to the main thread (no host message reaches a subagent). `pins`: the
+   * subagent's steps to quote, by number from its first step (dropped ones count).
+   */
+  | { type: "subagent-note"; id: string; text: string; pins?: number[] };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";
@@ -306,6 +410,8 @@ export const CAPS = {
   combinedHtml: 2_000_000,
   /** Images a `vc show` screen may link to (each under imageChars, all under imagesTotalChars). */
   showImages: 16,
+  /** Screens that may wait for the user at once (main, subagents and `vc show` together). */
+  openScreens: 8,
 } as const;
 
 /** A pixel diff of two screens: match %, a 3×3 grid of the same, and the diff image as a data: URL. */

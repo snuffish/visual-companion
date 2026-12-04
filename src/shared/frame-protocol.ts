@@ -49,6 +49,10 @@ export type ScreenState = {
   viewport?: number;
   /** "dark" when the user looked at the screen with the dark theme on. */
   theme?: "dark";
+  /** Sent with Accept recommended: the recommended choices, as they were, in one click. */
+  acceptedDefault?: true;
+  /** The lowest `data-confidence` on the screen's recommendation. */
+  confidence?: "high" | "medium" | "low";
 };
 
 /** The tools of Draw mode. */
@@ -94,7 +98,9 @@ export type FrameMsg =
    */
   | { vc: "screen"; type: "key"; key: string; code: string; shift: boolean; alt: boolean }
   /** Text selected in the frame, with its box in frame coordinates; empty text when the selection ends. */
-  | { vc: "screen"; type: "selection"; text: string; rect: SelectionRect | null };
+  | { vc: "screen"; type: "selection"; text: string; rect: SelectionRect | null }
+  /** Accept recommended is offered: the screen marks a recommendation and has no required field, rank or slider. */
+  | { vc: "screen"; type: "accept"; available: boolean };
 
 export type ParentMsg =
   | { vc: "parent"; type: "collect" }
@@ -109,9 +115,11 @@ export type ParentMsg =
    * Picks to put back: saved before a reload, or (`carried`) sent on the earlier version `from`,
    * whose comments come back marked as carried over.
    */
-  | { vc: "parent"; type: "restore"; state: ScreenState; from?: string; carried?: boolean };
+  | { vc: "parent"; type: "restore"; state: ScreenState; from?: string; carried?: boolean }
+  /** Pick the recommended choices, clear the others, and answer with `collected` marked `acceptedDefault`. */
+  | { vc: "parent"; type: "accept-recommended" };
 
-const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "tokens", "key", "selection"]);
+const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "tokens", "key", "selection", "accept"]);
 
 /** The keydown a frame `key` message stands for, or null when a field is malformed. It carries no Ctrl or Cmd. */
 export function frameKeyEvent(m: { key?: unknown; code?: unknown; shift?: unknown; alt?: unknown }): KeyboardEvent | null {
@@ -146,4 +154,66 @@ export function previewDoc(html: string): string {
     "<style>body{margin:0;padding:8px;font:12px system-ui,sans-serif;background:#fff;color:#1d1d1f}</style>" +
     `</head><body>${html}</body></html>`
   );
+}
+
+// ---- The Live pane: the user's own app, framed through the live port with the live runtime added.
+// The app's scripts share the page with that runtime, so they could post these too; the pane accepts
+// them only from the live frame's window and the live origin, and checks every field (`liveMessage`).
+
+export * from "./live-protocol";
+import { checkAnnotation, isObj, LIVE_MAX_ANNOTATIONS, LIVE_MODES, str, type LiveAnnotation, type LiveMode } from "./live-protocol";
+
+export type LiveMsg =
+  /** The page loaded (or its URL changed): `load` is new on each load of the frame. */
+  | { vc: "live"; type: "ready"; load: string; url: string; title: string }
+  /** Every annotation of this load of the page, after each change. */
+  | { vc: "live"; type: "annotations"; load: string; items: LiveAnnotation[] }
+  | { vc: "live"; type: "mode"; mode: LiveMode | null; tool?: DrawTool }
+  | { vc: "live"; type: "key"; key: string; code: string; shift: boolean; alt: boolean }
+  /** Answer to live-match: the keys of the rows whose selector the picked element sits in (`el.closest`). */
+  | { vc: "live"; type: "match"; pick: string; hits: string[] };
+
+/** Rows a live-match may carry. */
+export const LIVE_MATCH_MAX = 200;
+
+export type LiveParentMsg =
+  | { vc: "parent"; type: "live-mode"; mode: LiveMode | null; tool?: DrawTool }
+  | { vc: "parent"; type: "view"; width: number | null; dark: boolean }
+  /** Drop one annotation of this load (its × in the pane's queue). */
+  | { vc: "parent"; type: "live-remove"; id: string }
+  /** Sent: the frame clears its pins, boxes and picks. */
+  | { vc: "parent"; type: "live-clear" }
+  /** D7: test the element at `selector` against each row's selector, on the real DOM; the frame answers with `match`. */
+  | { vc: "parent"; type: "live-match"; pick: string; selector: string; rows: { key: string; selector: string }[] };
+
+/**
+ * A message from the live frame, checked against the protocol: its window must be the live frame's,
+ * its origin the live port's, and every field the right type and size. Anything else is dropped.
+ */
+export function liveMessage(e: MessageEvent, frame: Window | null | undefined, liveOrigin: string): LiveMsg | null {
+  if (!frame || e.source !== frame || e.origin !== liveOrigin) return null;
+  const d = e.data as Record<string, unknown> | null;
+  if (!isObj(d) || d.vc !== "live" || typeof d.type !== "string") return null;
+  switch (d.type) {
+    case "ready":
+      return str(d.load, 100) && str(d.url, 2000) && str(d.title, 500) ? { vc: "live", type: "ready", load: d.load, url: d.url, title: d.title } : null;
+    case "annotations": {
+      if (!str(d.load, 100) || !Array.isArray(d.items) || d.items.length > LIVE_MAX_ANNOTATIONS) return null;
+      const items = d.items.map(checkAnnotation);
+      return items.every(Boolean) ? { vc: "live", type: "annotations", load: d.load, items: items as LiveAnnotation[] } : null;
+    }
+    case "match":
+      return str(d.pick, 100) && Array.isArray(d.hits) && d.hits.length <= LIVE_MATCH_MAX && d.hits.every((h) => str(h, 200))
+        ? { vc: "live", type: "match", pick: d.pick, hits: d.hits as string[] }
+        : null;
+    case "mode": {
+      const mode = d.mode === null || (LIVE_MODES as readonly unknown[]).includes(d.mode) ? (d.mode as LiveMode | null) : undefined;
+      if (mode === undefined) return null;
+      const tool = (DRAW_TOOLS as readonly unknown[]).includes(d.tool) ? (d.tool as DrawTool) : undefined;
+      return { vc: "live", type: "mode", mode, ...(tool ? { tool } : {}) };
+    }
+    case "key":
+      return str(d.key, 32) && str(d.code, 32) ? { vc: "live", type: "key", key: d.key, code: d.code, shift: d.shift === true, alt: d.alt === true } : null;
+  }
+  return null;
 }

@@ -1,6 +1,6 @@
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { logParts, mixText, namedMd, scoreTable, verdictText, type ResultFieldValues } from "../../shared/result-fields.js";
+import { logParts, mixText, namedMd, recommendationNote, scoreTable, verdictText, type ResultFieldValues } from "../../shared/result-fields.js";
 
 /** A pick line in `results.jsonl`, as ScreenBroker.submit writes it. Lines with a `type` are other events. */
 export type PickLine = ResultFieldValues & {
@@ -85,10 +85,7 @@ export function renderDecisions(lines: LogLine[], opts: RenderOptions = {}): str
     out.push(`- **Picked:** ${choices.length ? choices.map((c) => named(c, p.labels)).join(", ") : "no option"}`);
     const extra = logParts(p);
     out.push(...extra.items);
-    if (rec.length) {
-      const verdict = p.followedRecommendation === true ? "followed" : p.followedRecommendation === false ? "**overridden**" : "no option picked";
-      out.push(`- **Recommended:** ${rec.map((c) => named(c, p.labels)).join(", ")} (${verdict})`);
-    }
+    if (rec.length) out.push(`- **Recommended:** ${rec.map((c) => named(c, p.labels)).join(", ")} (${recommendationNote(p.followedRecommendation, p.confidence, "**overridden**")})`);
     out.push(`- **Code at:** ${p.head ? `\`${p.head.slice(0, 12)}\`` : "not a git checkout"}`);
     if (typeof p.timestamp === "number") out.push(`- **When:** ${new Date(p.timestamp).toISOString()}`);
     const build = lastPick.get(p.screen) === i ? approved.get(p.screen) : undefined;

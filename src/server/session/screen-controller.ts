@@ -11,7 +11,9 @@ import { renderExport, type ExportInput } from "../decisions/export.js";
 import { mixGateReason, pendingMix } from "../decisions/mix-gate.js";
 import { detachedAnswerText, restoredAnswerText, type FoundScreens } from "../screens/screen-log.js";
 import { combinedName, type BlockingOutcome, type ScreenBroker } from "../screens/show-screen.js";
-import { checkImages } from "./caps.js";
+import { checkImages, checkScreenResult } from "./caps.js";
+import { compareNotesText } from "../screens/compare-notes.js";
+import { CAPS } from "../../shared/protocol.js";
 import { AGENT_STOPPED, replyError, type HubCore } from "./hub-core.js";
 import type { Client } from "./hub-types.js";
 
@@ -64,8 +66,9 @@ export class ScreenController {
   }
 
   /** The pane's messages: an answer, a click path, a pixel diff, a decision record, the export. */
-  handle(client: Client, msg: Extract<ClientMsg, { type: "screen-submit" | "screen-event" | "diff-screens" | "save-decision" | "export-session" }>): void {
+  handle(client: Client, msg: Extract<ClientMsg, { type: "screen-submit" | "screen-event" | "diff-screens" | "save-decision" | "export-session" | "compare-submit" }>): void {
     if (msg.type === "screen-submit") this.submit(client, msg);
+    else if (msg.type === "compare-submit") void this.compareSubmit(client, msg).catch((e) => replyError(client, e));
     else if (msg.type === "screen-event") this.event(msg);
     else if (msg.type === "diff-screens") void this.diff(client, msg);
     else if (msg.type === "save-decision") void this.saveDecision(client, msg.screen);
@@ -82,7 +85,44 @@ export class ScreenController {
     const images = checkImages(msg.images);
     if (!images.ok) return client.send({ type: "error", message: images.error });
     const r = this.screens.submit(msg.id, msg.result, images.value, msg.combined);
-    if (!r.ok && this.screens.current()?.id === msg.id) client.send({ type: "error", message: r.error });
+    if (!r.ok && this.screens.isOpen(msg.id)) client.send({ type: "error", message: r.error });
+  }
+
+  /**
+   * Send to Claude from the compare view: the comments and drawings on the newer screen, checked like a
+   * screen result, with crops of the drawn boxes, as one chat message naming both screens. It goes the
+   * way a `wait: false` screen's answer does, so it works mid-turn and with no screen waiting.
+   */
+  private async compareSubmit(client: Client, msg: Extract<ClientMsg, { type: "compare-submit" }>): Promise<void> {
+    const { before, after } = msg;
+    if (typeof before !== "string" || typeof after !== "string") throw new Error("compare-submit needs two screen ids");
+    const beforeCard = this.screens.history().find((c) => c.id === before);
+    const afterCard = this.screens.history().find((c) => c.id === after);
+    if (!beforeCard || !afterCard || this.screens.html(before) === null || this.screens.html(after) === null) throw new Error("Both screens must be ones shown in this session.");
+    const agent = this.hub.agent();
+    if (!agent) throw new Error("Wait for Claude Code to start, then send.");
+    if (agent.isClosed) throw new Error(AGENT_STOPPED);
+    const checked = checkScreenResult(msg.result);
+    if (!checked.ok) throw new Error(checked.error);
+    const message = typeof msg.message === "string" ? msg.message.trim() : "";
+    if (message.length > CAPS.message) throw new Error(`the note is longer than ${CAPS.message} characters`);
+    const { comments } = checked.value;
+    let drawings = checked.value.drawings ?? [];
+    if (!comments.length && !drawings.length && !message) throw new Error("Nothing to send: comment or draw on the newer screen, or type a note.");
+    const pasted = checkImages(msg.images);
+    if (!pasted.ok) throw new Error(pasted.error);
+    let crops: string[] = [];
+    let cropError: string | undefined;
+    if (drawings.length && this.hub.opts.cropScreen) {
+      const c = await this.hub.opts.cropScreen(afterCard.file, drawings).catch((e: Error) => ({ drawings, images: [] as string[], error: e.message }));
+      drawings = c.drawings;
+      crops = c.images;
+      cropError = c.error;
+    }
+    const text = compareNotesText(beforeCard.file, afterCard.file, comments, drawings, message, cropError);
+    this.hub.opts.files.appendEvent({ type: "compare-notes", before: beforeCard.file, after: afterCard.file, comments: comments.length, drawings: drawings.length, timestamp: Date.now() });
+    this.hub.submit(text, undefined, [...crops.map((data) => ({ mimeType: "image/png", data })), ...pasted.value]);
+    client.send({ type: "compare-sent", after });
   }
 
   private event(msg: Extract<ClientMsg, { type: "screen-event" }>): void {
@@ -151,7 +191,13 @@ export class ScreenController {
     this.recording.add(screen);
     try {
       const { files, context, repoRoot } = this.hub.opts;
-      const path = await saveDecision({ contracts: this.contracts, files, cwd: context.cwd, confirm: (t, d) => this.cards.confirm(t, d), repoRoot }, screen);
+      const mockup = (file: string) => {
+        const id = this.screens.idOf(file);
+        const html = id ? this.screens.html(id) : null;
+        const dir = id ? this.screens.filesDir(id) : null;
+        return html !== null && dir ? { html, dir } : null;
+      };
+      const path = await saveDecision({ contracts: this.contracts, files, cwd: context.cwd, confirm: (t, d) => this.cards.confirm(t, d), mockup, repoRoot }, screen);
       this.hub.notice(`Saved the decision for ${screen} to ${path}. vc does not commit it: commit it with the build.`);
     } catch (e) {
       replyError(client, e);

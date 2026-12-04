@@ -1,8 +1,11 @@
 import { isRecord, strings, type RuntimeCtx } from "./dom";
+import { lowestConfidence, type Confidence } from "../shared/result-fields";
 
 export type InputsHandle = {
   choices: () => string[];
   recommended: () => string[];
+  /** The lowest `data-confidence` on a recommendation (on `.recommended` or its `[data-choice]`). */
+  confidence: () => Confidence | undefined;
   fields: () => Record<string, string>;
   ranks: () => Record<string, string[]>;
   sliders: () => Record<string, number>;
@@ -187,6 +190,14 @@ export function installInputs(ctx: RuntimeCtx): InputsHandle {
   const recommended = () => [
     ...new Set(Array.from(root.querySelectorAll<HTMLElement>("[data-choice]")).filter((el) => el.querySelector(".recommended")).map((el) => el.dataset.choice!)),
   ];
+
+  const confidence = () =>
+    lowestConfidence(
+      Array.from(root.querySelectorAll<HTMLElement>("[data-choice]")).flatMap((el) => {
+        const tag = el.querySelector<HTMLElement>(".recommended");
+        return tag ? [tag.dataset.confidence ?? el.dataset.confidence] : [];
+      }),
+    );
 
   // ---- Choices (helper.js toggleSelect, by delegation: CSP blocks inline onclick)
   const select = (el: HTMLElement) => {
@@ -381,6 +392,7 @@ export function installInputs(ctx: RuntimeCtx): InputsHandle {
   return {
     choices,
     recommended,
+    confidence,
     fields,
     ranks,
     sliders,

@@ -32,7 +32,7 @@ const hello = (over: Record<string, unknown>) => ({
   threadId: "t1",
   messages: [],
   cards: [],
-  screen: null,
+  openScreens: [],
   busy: false,
   handover: null,
   stopped: false,

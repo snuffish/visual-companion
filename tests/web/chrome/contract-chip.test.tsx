@@ -7,7 +7,7 @@ import { initialState, reduce, type Action } from "../../../src/web/state/state"
 afterEach(cleanup);
 
 const hello = (contract: unknown) =>
-  ({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false, contract }) as unknown as Action;
+  ({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t", messages: [], cards: [], openScreens: [], busy: false, handover: null, stopped: false, contract }) as unknown as Action;
 
 describe("build contract chip", () => {
   it("the reducer takes the contract from hello and from contract messages", () => {

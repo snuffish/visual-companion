@@ -1,6 +1,7 @@
 // Runs inside the screen frame (served from the screen port, cross-origin to the app; CSP: no network).
 // It reports screen state to the parent with postMessage and nothing else.
 import "./frame.css";
+import "./overlay.css";
 import { DOUBLE_ESC_MS, DRAW_TOOLS, type DrawTool, type ParentMsg, type ScreenState } from "../shared/frame-protocol";
 import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "../shared/limits";
 import { namedChoices, summaryParts } from "../shared/result-fields";
@@ -100,6 +101,7 @@ export function install(doc: Document, post: Post): Runtime {
     const tokens = view.changed();
     const viewport = view.viewport();
     const theme = view.theme();
+    const confidence = rec.length ? inputs.confidence() : undefined;
     const extra = {
       ...(m ? { mix: m } : {}),
       ...(shapes.length ? { drawings: shapes } : {}),
@@ -109,6 +111,7 @@ export function install(doc: Document, post: Post): Runtime {
       ...(tokens ? { tokens } : {}),
       ...(viewport ? { viewport } : {}),
       ...(theme ? { theme } : {}),
+      ...(confidence ? { confidence } : {}),
     };
     const named = [...picked, ...rec, ...notes.flatMap((n) => (n.choice ? [n.choice] : [])), ...namedChoices(extra)];
     return {
@@ -253,8 +256,17 @@ export function install(doc: Document, post: Post): Runtime {
     report();
   };
 
+  /** Accept recommended needs a recommendation, and nothing the user must set themselves (Rec 4: choices only). */
+  const acceptable = () => inputs.recommended().length > 0 && !root.querySelector("[required], [data-rank], input[type=range]");
+
   const handle = (m: ParentMsg) => {
-    if (m.type === "collect") {
+    if (m.type === "accept-recommended") {
+      if (!acceptable()) return;
+      inputs.apply({ choices: inputs.recommended() });
+      report();
+      const s: ScreenState = { ...state(), acceptedDefault: true };
+      post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title) });
+    } else if (m.type === "collect") {
       const s = state();
       const html = s.mixSeen ? (combined?.html() ?? null) : null;
       post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title), ...(html !== null ? { combined: html } : {}) });
@@ -277,6 +289,7 @@ export function install(doc: Document, post: Post): Runtime {
 
   report();
   postEditMode();
+  post({ vc: "screen", type: "accept", available: acceptable() });
   return { state, setCommentMode, commentMode: () => commenting, setDrawMode, drawMode: () => draw.active(), setEditMode, editMode: () => edits.active(), handle, apply };
 }
 

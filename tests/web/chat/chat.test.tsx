@@ -32,7 +32,7 @@ const hello = (messages: unknown[] = []) => ({
   threadId: "t1",
   messages,
   cards: [],
-  screen: null,
+  openScreens: [],
   busy: false,
   handover: null,
   stopped: false,

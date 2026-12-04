@@ -116,7 +116,7 @@ describe("update_screen (ScreenBroker.update)", () => {
     const { hub, files } = setup();
     expect(hub.screens.update("board.html", "<p>x</p>")).toEqual({ ok: false, error: "no screen is open; show one first" });
     await hub.screens.show("board.html", "<p>x</p>", undefined, { wait: false });
-    expect(hub.screens.update("other.html", "<p>x</p>")).toEqual({ ok: false, error: "other.html is not the open screen; board.html is" });
+    expect(hub.screens.update("other.html", "<p>x</p>")).toEqual({ ok: false, error: "other.html is not an open screen; open: board.html" });
     expect(readFileSync(`${files.content}/board.html`, "utf8")).toBe("<p>x</p>");
   });
 });

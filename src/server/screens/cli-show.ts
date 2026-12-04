@@ -77,8 +77,10 @@ export async function cliShow(deps: CliShowDeps, body: unknown, signal: AbortSig
   const { broker, files } = deps;
   const req = check(body);
   if (deps.stopped()) throw new CliShowError(409, "vc's session has stopped; resume it in vc, or start vc again");
-  const busy = broker.current();
-  if (busy) throw new CliShowError(409, `vc is waiting for an answer on ${busy.file}; send that one first`);
+  // vc show is one asker: its new screen replaces its own open one, so only the others count.
+  if (broker.openScreens().filter((c) => c.asker?.kind !== "cli").length >= CAPS.openScreens) {
+    throw new CliShowError(409, `${CAPS.openScreens} screens wait for the user in vc; send one of them first`);
+  }
   try {
     files.newScreenPath(req.file);
   } catch (e) {
@@ -87,8 +89,8 @@ export async function cliShow(deps: CliShowDeps, body: unknown, signal: AbortSig
   if (signal.aborted) throw new CliShowError(499, "the caller went away");
   req.images.forEach((img, i) => files.writeFile(showImageName(req.file, i + 1, img.ext), img.bytes));
 
-  const outcome = broker.show(req.file, req.html, req.replaces, { via: "cli" });
-  const id = broker.current()!.id;
+  let id = "";
+  const outcome = broker.show(req.file, req.html, req.replaces, { via: "cli", onOpen: (card) => (id = card.id) });
   deps.notice(`A terminal session sent ${req.file} with vc show. Send answers it there; Claude here does not see it.`);
   deps.setWaiting?.(true);
   const onAbort = () => broker.cancelIf(id, "caller-gone");

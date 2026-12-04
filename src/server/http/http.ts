@@ -7,7 +7,9 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { appHeaders, isAllowedHost, isAllowedOrigin, pathnameOf, plainHeaders, safeEqual, screenHeaders } from "./auth.js";
 import { MIME_TYPES, safeFile } from "./files.js";
 import type { Client, Hub } from "../session/hub.js";
+import { LiveProxy } from "../live/live-proxy.js";
 import { CAPS } from "../../shared/protocol.js";
+import { RECORD_SCREEN } from "../session/records-view.js";
 
 export const HOST = "127.0.0.1";
 
@@ -64,8 +66,19 @@ export class AppServer {
   private port = 0;
   private screenPort = 0;
   private runtime: { css: string; js: string } | null = null;
+  private liveJs: string | null = null;
+  /** The live port: the app open in the Live pane, proxied so the pane can frame it. */
+  readonly live: LiveProxy;
 
   constructor(private opts: AppServerOptions) {
+    this.live = new LiveProxy({
+      runtimeJs: () => {
+        if (this.liveJs === null || this.opts.dev) this.liveJs = readFileSync(join(this.opts.runtimeDist, "live.js"), "utf8");
+        return this.liveJs;
+      },
+      appOrigins: () => this.appOrigins,
+      reservedPorts: () => [this.port, this.screenPort],
+    });
     this.http = createServer((req, res) => this.route(req, res));
     this.screens = createServer((req, res) => this.screenRoute(req, res));
     this.wss = new WebSocketServer({ noServer: true, maxPayload: CAPS.wsPayload });
@@ -88,6 +101,7 @@ export class AppServer {
       });
     this.port = await start(this.http, port);
     this.screenPort = await start(this.screens, 0);
+    await this.live.listen();
     return this.port;
   }
 
@@ -100,9 +114,9 @@ export class AppServer {
     return `http://${HOST}:${this.screenPort}`;
   }
 
-  /** The app's and the screen listener's ports on loopback. */
+  /** vc's own ports on loopback: the app, the screen listener and the live port. Never compared or proxied to. */
   get ports(): number[] {
-    return [this.port, this.screenPort];
+    return [this.port, this.screenPort, this.live.livePort];
   }
 
   /** Prefix of every screen and screen file URL; only the compare browser's mockup pages may load it. */
@@ -110,8 +124,8 @@ export class AppServer {
     return `${this.screenOrigin}/cap/${this.opts.screenCap}/`;
   }
 
-  /** Origins the app can be opened at; the only ones allowed to frame a screen. */
-  private get appOrigins(): string[] {
+  /** Origins the app can be opened at; the only ones allowed to frame a screen or the live port. */
+  get appOrigins(): string[] {
     return [`http://${HOST}:${this.port}`, `http://localhost:${this.port}`];
   }
 
@@ -130,6 +144,7 @@ export class AppServer {
       server.closeAllConnections?.();
       if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+    await this.live.close();
   }
 
   /** The screen frame's CSS (dist/runtime/frame.css). */
@@ -182,7 +197,7 @@ export class AppServer {
   }
 
   private appHeaders(contentType: string, extra: Record<string, string> = {}): Record<string, string> {
-    return appHeaders(contentType, this.screenOrigin, extra);
+    return appHeaders(contentType, [this.screenOrigin, this.live.origin], extra);
   }
 
   /** The screen listener: `/cap/<cap>/<id>/` and `/cap/<cap>/<id>/files/<name>`, nothing else. */
@@ -282,6 +297,26 @@ export class AppServer {
   /** `file` set: that file from the screen's folder; unset: the screen itself. */
   private capRoute(res: ServerResponse, cap: string, id: string, file?: string): void {
     if (!safeEqual(cap, this.opts.screenCap)) return this.send(res, 403, plainHeaders(), "Forbidden");
+    // A decision record's mockup copy (History, Decisions tab): the frame CSS around it, no runtime, read-only.
+    if (RECORD_SCREEN.test(id)) {
+      const rec = this.opts.hub.records.mockup(id);
+      if (!rec) return this.send(res, 404, plainHeaders(), "Not found");
+      if (file !== undefined) {
+        const path = safeFile(rec.dir, file);
+        if (!path) return this.send(res, 404, plainHeaders(), "Not found");
+        const headers = plainHeaders(MIME_TYPES[extname(path).toLowerCase()] ?? "application/octet-stream");
+        delete headers["X-Frame-Options"];
+        return this.send(res, 200, headers, readFileSync(path));
+      }
+      let css: string;
+      try {
+        css = this.loadRuntime().css;
+      } catch {
+        return this.send(res, 500, plainHeaders(), "dist/runtime is missing: run `npm run build`.");
+      }
+      const n = nonce();
+      return this.send(res, 200, screenHeaders(n, this.appOrigins), screenDocument(rec.html, css, "", n));
+    }
     if (file !== undefined) {
       const dir = this.opts.hub.screens.filesDir(id);
       const path = dir ? safeFile(dir, file) : null;

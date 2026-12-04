@@ -1,9 +1,10 @@
 import { useChat } from "@tanstack/ai-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import type { Card, ClientMsg } from "../shared/protocol";
+import type { LiveAnnotation, ScreenState } from "../shared/frame-protocol";
 import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
-import { matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
-import { AppHotkeysRoot, ShortcutsDialog } from "./chrome/Hotkeys";
+import { HotkeysProvider, matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
+import { AppHotkeysRoot, Kbd, ShortcutsDialog } from "./chrome/Hotkeys";
 import { toolResults, Working } from "./chat/Progress";
 import { useAttachments, type Attachments } from "./chat/attachments";
 import { appendQuote, QuoteButton, quoteBlock, useChatSelection, type QuoteSelection } from "./chat/Quote";
@@ -22,8 +23,10 @@ import { clearScreenDraft, screenDraftKey } from "./state/screen-draft";
 import { ComparePane, previousVersion } from "./panes/ComparePane";
 import { Connection, type Dropped } from "./state/connection";
 import { QuestionPrompt } from "./panes/QuestionPane";
-import { ScreenPane, type ScreenPaneHandle } from "./panes/ScreenPane";
-import { contextLine, diffKey, initialState, reduce, type State } from "./state/state";
+import { ACCEPT_KEY, ScreenPane, type ScreenPaneHandle } from "./panes/ScreenPane";
+import { LIVE_KEY, LivePane } from "./panes/LivePane";
+import { askerTag, InboxButton, INBOX_KEY } from "./panes/Inbox";
+import { contextLine, diffKey, inboxOrder, initialState, reduce, type State } from "./state/state";
 import { useAttention } from "./state/attention";
 import { AlertsToggle } from "./chrome/AlertsToggle";
 import { ContractChip } from "./chrome/ContractChip";
@@ -141,9 +144,18 @@ function Rail(props: {
         {working && <Working messages={messages} results={results} since={since} onStop={stop} />}
         <div ref={chatEnd} />
       </div>
-      <SubagentBar subagents={state.subagents} onOpen={(id) => setAgentView({ id })} />
+      <SubagentBar subagents={state.subagents} onOpen={(id) => setAgentView({ id })} onStop={props.live ? (id) => send({ type: "stop-subagent", id }) : undefined} />
       {agentView && (
-        <SubagentPanel subagents={state.subagents} selected={agentView.id} onSelect={(id) => setAgentView({ id })} onClose={() => setAgentView(null)} />
+        <SubagentPanel
+          subagents={state.subagents}
+          selected={agentView.id}
+          onSelect={(id) => setAgentView({ id })}
+          onClose={() => setAgentView(null)}
+          onStop={(id) => send({ type: "stop-subagent", id })}
+          onNote={(id, text, pins) => send({ type: "subagent-note", id, text, pins })}
+          noteSent={state.noteSent}
+          disabled={!props.live || !state.connected}
+        />
       )}
       <Composer
         disabled={!props.live}
@@ -248,19 +260,51 @@ function AppBody({ connect }: { connect: boolean }) {
     if (draftThread.current) saveDraft(draftThread.current, draft);
   }, [draft]);
 
-  // A screen that stops waiting (sent, superseded, cancelled) has no picks left to save.
-  const waitingDraft = useRef<{ id: string; key: string } | null>(null);
+  // A screen that stops waiting (sent, superseded, cancelled) has no picks left to save. One still in the
+  // inbox keeps its draft while another is in view, so the user can come back to it.
+  const waitingDrafts = useRef(new Map<string, string>());
   useEffect(() => {
-    const cur = state.screen && state.threadId ? { id: state.screen.id, key: screenDraftKey(state.threadId, state.screen.file) } : null;
-    const prev = waitingDraft.current;
-    if (prev && prev.id !== cur?.id) clearScreenDraft(prev.key);
-    waitingDraft.current = cur;
-  }, [state.screen, state.threadId]);
+    const now = new Map(state.threadId ? state.inbox.map((c) => [c.id, screenDraftKey(state.threadId, c.file)] as const) : []);
+    for (const [id, key] of waitingDrafts.current) if (!now.has(id)) clearScreenDraft(key);
+    waitingDrafts.current = now;
+  }, [state.inbox, state.threadId]);
+
+  /** A screen that arrived while another was open: it opens unless the user is mid-edit; then a toast names it. */
+  const [arrivedToast, setArrivedToast] = useState<{ id: string; text: string } | null>(null);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  useEffect(() => {
+    const a = state.arrived;
+    if (!a) return;
+    const card = state.inbox.find((c) => c.id === a.id);
+    if (!card) return;
+    if (!pane.current?.dirty()) {
+      dispatch({ type: "view-screen", id: a.id });
+      return;
+    }
+    setArrivedToast({ id: a.id, text: `${card.file} from ${askerTag(card.asker)} waits in the Inbox.` });
+    // Read state through the arrival only: a later inbox change must not re-run this.
+  }, [state.arrived]);
+  useEffect(() => {
+    if (!arrivedToast) return;
+    if (!state.inbox.some((c) => c.id === arrivedToast.id) || state.screen?.id === arrivedToast.id) return setArrivedToast(null);
+    const t = setTimeout(() => setArrivedToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [arrivedToast, state.inbox, state.screen?.id]);
+  const inboxItems = useMemo(() => inboxOrder(state.inbox), [state.inbox]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** The record the History panel opens on (Decisions tab), from the Live pane's "why" card. */
+  const [historyRecord, setHistoryRecord] = useState<string | null>(null);
   const openHistory = () => {
+    setHistoryRecord(null);
     setHistoryOpen(true);
     send({ type: "list-sessions" });
+  };
+  const openRecord = (id: string) => {
+    setHistoryRecord(id);
+    setHistoryOpen(true);
+    send({ type: "list-records" });
+    send({ type: "open-record", id });
   };
   // A switch (or a new session) arrives as a hello with a new thread id: that ends the panel's job.
   useEffect(() => setHistoryOpen(false), [state.threadId]);
@@ -322,6 +366,37 @@ function AppBody({ connect }: { connect: boolean }) {
     setDraft("");
   };
 
+  /** Accept recommended: the frame picks the recommendation; it goes to Claude with the note, like Send. */
+  const acceptScreen = async () => {
+    const screen = state.screen;
+    if (!screen || !pane.current) return;
+    const got = await pane.current.accept();
+    if (!got) return;
+    const { combined: _combined, ...picks } = got;
+    const message = [pane.current.note(), draft.trim()].filter(Boolean).join("\n\n");
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    send({ type: "screen-submit", id: screen.id, result: { ...picks, message }, ...(images.length ? { images } : {}) });
+    setDraft("");
+  };
+
+  /** Send to Claude from the Live pane: its notes and note, then any composer text and pasted images. */
+  const liveSend = useRef<(() => void) | null>(null);
+  const sendLive = (annotations: LiveAnnotation[], note: string) => {
+    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    send({ type: "live-submit", annotations, message, ...(images.length ? { images } : {}) });
+    setDraft("");
+  };
+
+  /** Send to Claude from the compare view: notes on the newer screen, then any composer text and images. */
+  const compareSend = useRef<(() => void) | null>(null);
+  const sendCompare = (before: string, after: string, result: ScreenState, note: string) => {
+    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    send({ type: "compare-submit", before, after, result, message, ...(images.length ? { images } : {}) });
+    setDraft("");
+  };
+
   const goBack = async () => {
     setConfirming(false);
     if (state.screen && pane.current) {
@@ -338,11 +413,18 @@ function AppBody({ connect }: { connect: boolean }) {
   const [viewing, setViewing] = useState<string | null>(null);
   /** Two screens in the compare view, older first; null when not comparing. */
   const [comparing, setComparing] = useState<{ before: string; after: string } | null>(null);
+  /** The Live pane is in view (the user's running app); the screen stays mounted underneath. */
+  const [liveOpen, setLiveOpen] = useState(false);
   // A new screen from Claude takes the pane back.
   useEffect(() => {
     setViewing(null);
     setComparing(null);
+    setLiveOpen(false);
   }, [state.screen?.id]);
+  // Claude opening an app (open_live) brings the Live pane up; a closed app leaves it as it is.
+  useEffect(() => {
+    if (state.liveRaised) setLiveOpen(true);
+  }, [state.liveRaised]);
   const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
   const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
   const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
@@ -358,7 +440,7 @@ function AppBody({ connect }: { connect: boolean }) {
   const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
   const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
   const compareAfter = comparing ? state.screens.find((s) => s.id === comparing.after) : undefined;
-  const inCompare = Boolean(compareBefore && compareAfter);
+  const inCompare = Boolean(compareBefore && compareAfter) && !liveOpen;
   const nav =
     shownIndex >= 0
       ? {
@@ -385,7 +467,9 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["chat.stop"], () => send({ type: "interrupt" }), { enabled: inApp && state.busy });
   useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
   useHotkey(hotkeys["chat.end"], () => scrollChat(false), { enabled: inApp });
-  useHotkey(hotkeys["screen.send"], () => void sendScreen(), { enabled: inApp && live && Boolean(state.screen) });
+  useHotkey(hotkeys["screen.send"], () => (liveOpen ? liveSend.current?.() : inCompare ? compareSend.current?.() : void sendScreen()), {
+    enabled: inApp && live && (liveOpen || inCompare || Boolean(state.screen)),
+  });
   useHotkey(hotkeys["screen.back"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.back.arrow"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
@@ -416,6 +500,9 @@ function AppBody({ connect }: { connect: boolean }) {
       [hotkeys["screen.forward.arrow"], () => stepScreen(1), state.screens.length > 0],
       [hotkeys["app.shortcuts"], () => setShowShortcuts(true), true],
     ];
+    // The pane's own keys: Live on and off, from the screen frame or the live frame alike; the inbox list.
+    if (matchesKeyboardEvent(e, LIVE_KEY)) return setLiveOpen((o) => !o);
+    if (state.inbox.length >= 2 && !liveOpen && matchesKeyboardEvent(e, INBOX_KEY)) return setInboxOpen((o) => !o);
     for (const [h, run, on] of views) {
       // Sequences (G G) are left out: a chord at a time is all the frame passes.
       if (on && typeof h.hotkey === "string" && matchesKeyboardEvent(e, h.hotkey)) return run();
@@ -479,6 +566,14 @@ function AppBody({ connect }: { connect: boolean }) {
             </div>
           )}
           <Splitter width={railWidth} onChange={setRailWidth} />
+          <HotkeysProvider scope="pane">
+            <PaneHotkeys
+              enabled={inApp && !state.stopped}
+              onLive={() => setLiveOpen((o) => !o)}
+              onAccept={state.screen && live && !liveOpen && !inCompare && !previewed ? () => void acceptScreen() : undefined}
+              onInbox={state.inbox.length >= 2 && !liveOpen && !inCompare && !previewed ? () => setInboxOpen((o) => !o) : undefined}
+            />
+          </HotkeysProvider>
           {active && (
             // The same element for a waiting and a sent screen, so the frame stays loaded after Send.
             // Hidden, not unmounted, while an earlier screen is previewed: the picks so far survive.
@@ -491,12 +586,19 @@ function AppBody({ connect }: { connect: boolean }) {
               onEvent={onScreenEvent}
               onSelection={onScreenSelection}
               nav={previewed ? undefined : nav}
-              hidden={previewed !== null || inCompare}
+              hidden={previewed !== null || inCompare || liveOpen}
               onCompare={openCompare}
+              onLive={() => setLiveOpen(true)}
               onMaximize={() => setMaximized((m) => !m)}
               onFrameKey={onFrameKey}
               maximized={maximized}
               draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
+              onAccept={state.screen ? () => void acceptScreen() : undefined}
+              inbox={
+                state.inbox.length >= 2 ? (
+                  <InboxButton items={inboxItems} current={state.screen?.id ?? null} open={inboxOpen} onToggle={setInboxOpen} onPick={(id) => dispatch({ type: "view-screen", id })} />
+                ) : undefined
+              }
             />
           )}
           {inCompare && (
@@ -512,12 +614,36 @@ function AppBody({ connect }: { connect: boolean }) {
                 send({ type: "diff-screens", before: compareBefore!.id, after: compareAfter!.id, width });
               }}
               exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+              onSend={(result, note) => sendCompare(compareBefore!.id, compareAfter!.id, result, note)}
+              sentSignal={state.compareSent}
+              disabled={!live || !state.connected}
+              sendRef={compareSend}
             />
           )}
-          {previewed && !inCompare && (
+          {liveOpen && (
+            <LivePane
+              live={state.live}
+              onOpen={(url) => send({ type: "open-live", url })}
+              onCloseApp={() => send({ type: "close-live" })}
+              onExit={() => setLiveOpen(false)}
+              exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+              onSend={sendLive}
+              sentSignal={state.liveSent}
+              disabled={!live || !state.connected}
+              sendRef={liveSend}
+              onFrameKey={onFrameKey}
+              onMaximize={() => setMaximized((m) => !m)}
+              maximized={maximized}
+              onWhy={state.connected ? (pick, load, source) => send({ type: "live-why", pick, load, ...(source ? { source } : {}) }) : undefined}
+              why={state.liveWhy}
+              onOpenRecord={openRecord}
+            />
+          )}
+          {previewed && !inCompare && !liveOpen && (
             <ScreenPane
               key={previewed.id}
               onCompare={openCompare}
+              onLive={() => setLiveOpen(true)}
               onMaximize={() => setMaximized((m) => !m)}
               onFrameKey={onFrameKey}
               maximized={maximized}
@@ -530,7 +656,7 @@ function AppBody({ connect }: { connect: boolean }) {
               preview={{ onExit: () => setViewing(null), exitLabel: active ? "Back to the current screen" : "Close" }}
             />
           )}
-          {!active && !previewed && (
+          {!active && !previewed && !liveOpen && (
             <div className="pane">
               <div className="pane-empty">
                 {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
@@ -547,6 +673,12 @@ function AppBody({ connect }: { connect: boolean }) {
                 {state.screens.length > 0 && (
                   <button className="btn-ghost step-back" onClick={() => stepScreen(-1)}>
                     ‹ Step back to the last screen
+                  </button>
+                )}
+                {!state.stopped && (
+                  <button className="btn-ghost step-back" title="Use your running app here and leave notes on it" onClick={() => setLiveOpen(true)}>
+                    ● Open your app live
+                    <Kbd hotkey={LIVE_KEY} />
                   </button>
                 )}
               </div>
@@ -575,6 +707,11 @@ function AppBody({ connect }: { connect: boolean }) {
           onContinue={(sessionId) => send({ type: "switch-session", sessionId })}
           onNew={() => send({ type: "new-session" })}
           onClose={() => setHistoryOpen(false)}
+          records={state.records}
+          record={state.record}
+          onListRecords={() => send({ type: "list-records" })}
+          onOpenRecord={(id) => send({ type: "open-record", id })}
+          openRecord={historyRecord}
         />
       )}
       {state.error && (
@@ -582,8 +719,30 @@ function AppBody({ connect }: { connect: boolean }) {
           {state.error}
         </div>
       )}
+      {arrivedToast && !state.error && (
+        <div
+          className="info-toast"
+          role="status"
+          title="Open it now"
+          onClick={() => {
+            dispatch({ type: "view-screen", id: arrivedToast.id });
+            setArrivedToast(null);
+          }}
+        >
+          {arrivedToast.text}
+        </div>
+      )}
     </div>
   );
+}
+
+/** The pane's own keys, in its hotkey scope (not app hotkeys): L shows or hides the Live pane, I the inbox list. */
+function PaneHotkeys({ enabled, onLive, onInbox, onAccept }: { enabled: boolean; onLive: () => void; onInbox?: () => void; onAccept?: () => void }) {
+  useHotkey(LIVE_KEY, onLive, { enabled });
+  // Accept recommended asks the frame first: a screen that offers none ignores it.
+  useHotkey(ACCEPT_KEY, () => onAccept?.(), { enabled: enabled && Boolean(onAccept) });
+  useHotkey(INBOX_KEY, () => onInbox?.(), { enabled: enabled && Boolean(onInbox) });
+  return null;
 }
 
 /** Hands `text` to the browser as a file download. */

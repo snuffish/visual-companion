@@ -14,15 +14,16 @@ const tick = () => act(() => new Promise<void>((r) => setTimeout(r, 10)));
 
 function fakeSocket() {
   let push: (m: unknown) => void = () => {};
+  const sent: { type: string; [k: string]: unknown }[] = [];
   const ws = vi.fn(function (this: Record<string, unknown>) {
     this.readyState = 1;
-    this.send = () => {};
+    this.send = (d: string) => void sent.push(JSON.parse(d));
     this.close = () => {};
     push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
     setTimeout(() => (this.onopen as () => void)?.());
   });
   vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
-  return { push: (m: unknown) => act(() => push(m)) };
+  return { sent, push: (m: unknown) => act(() => push(m)) };
 }
 
 const hello = (over: Record<string, unknown> = {}) => ({
@@ -32,7 +33,7 @@ const hello = (over: Record<string, unknown> = {}) => ({
   threadId: "t1",
   messages: [],
   cards: [],
-  screen: null,
+  openScreens: [],
   busy: true,
   handover: null,
   stopped: false,
@@ -114,5 +115,32 @@ describe("subagent indicator and viewer", () => {
     const dialog = screen.getByRole("dialog", { name: "Subagents" });
     expect(within(dialog).getByText("Auth is in src/auth.ts")).toBeTruthy();
     expect(within(dialog).getAllByText(/^Done/)).toHaveLength(2);
+  });
+
+  it("Stop in the bar and the viewer stops that subagent; pinned steps go with a note, and clear once it reached Claude", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    await s.push(hello({ subagents: [agent({ droppedSteps: 2 })] }));
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: "Stop Explore · Find auth code" }));
+    expect(s.sent.filter((m) => m.type === "stop-subagent")).toEqual([{ type: "stop-subagent", id: "task1" }]);
+
+    fireEvent.click(screen.getByRole("button", { name: /1 agent running/ }));
+    const dialog = screen.getByRole("dialog", { name: "Subagents" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "■ Stop" }));
+    expect(s.sent.filter((m) => m.type === "stop-subagent")).toHaveLength(2);
+
+    const pins = within(dialog).getAllByTitle(/^Pin:/);
+    fireEvent.click(pins[1]!);
+    expect(within(dialog).getByText("1 pinned step go with it")).toBeTruthy();
+    const box = within(dialog).getByLabelText("Note to Claude about this subagent");
+    fireEvent.change(box, { target: { value: "skip the tests folder" } });
+    const send = within(dialog).getByRole("button", { name: /Send to Claude/ });
+    expect(send.lastElementChild?.className).toBe("kbd");
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(s.sent.filter((m) => m.type === "subagent-note")).toEqual([{ type: "subagent-note", id: "task1", text: "skip the tests folder", pins: [3] }]);
+    await s.push({ type: "subagent-note-sent", id: "task1" });
+    expect(within(dialog).getByText("Pin steps above to quote them")).toBeTruthy();
   });
 });

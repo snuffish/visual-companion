@@ -51,7 +51,7 @@ describe("server/hub.ts lifecycle", () => {
     const hello = b.got[0] as Extract<ServerMsg, { type: "hello" }>;
     expect(hello.type).toBe("hello");
     expect(hello.cards).toHaveLength(1);
-    expect(hello.screen?.file).toBe("s.html");
+    expect(hello.openScreens.map((c) => c.file)).toEqual(["s.html"]);
     expect(hub.cards.cards()).toHaveLength(1);
   });
 

@@ -30,10 +30,15 @@ export function ContractChip({ contract, onSave }: { contract: ContractStatus; o
           · Saved
         </span>
       )}
+      {canSave && contract.supersedes && (
+        <span className="contract-step supersedes" title={`Saving marks decision record ${contract.supersedes} superseded by the new one; a card asks first.`}>
+          · supersedes {contract.supersedes}
+        </span>
+      )}
       {canSave && (
         <button
           className="contract-save"
-          title="Write a short decision record for this build to docs/decisions/ in the repository. You allow the folder once per repository; vc never commits it."
+          title={`Write a decision record for this build to docs/decisions/ in the repository${contract.supersedes ? `, superseding ${contract.supersedes}` : ""}. You allow the folder once per repository; vc never commits it.`}
           onClick={() => onSave(contract.screen)}
         >
           Save to repo

@@ -245,6 +245,7 @@ describe("server/agent.ts turns (AG-UI runs)", () => {
     expect(runIds(ev.chunks, "RUN_STARTED")).toHaveLength(1);
     expect(ev.log.filter((l) => l.startsWith("busy:"))).toEqual(["busy:true", "busy:false"]);
     expect(buildOptions(config()).forwardSubagentText).toBe(true);
+    expect(buildOptions(config()).perTaskStopAffordance).toBe(true);
   });
 
   it("chunks carry the runId the browser made", async () => {
@@ -304,12 +305,13 @@ describe("server/agent.ts hooks", () => {
   });
 
   it("an edit tool's PostToolUse hook reports the edit", async () => {
-    let edits = 0;
-    const options = buildOptions(config({ onEdit: () => void edits++ }));
+    const edits: unknown[] = [];
+    const options = buildOptions(config({ onEdit: (i) => void edits.push(i) }));
     const post = options.hooks!.PostToolUse![0]!;
     expect(post.matcher).toBe(EDIT_TOOLS);
-    expect(await post.hooks[0]!({ hook_event_name: "PostToolUse" } as never, "t", { signal: new AbortController().signal })).toEqual({});
-    expect(edits).toBe(1);
+    const input = { hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: "a.ts" } };
+    expect(await post.hooks[0]!(input as never, "t", { signal: new AbortController().signal })).toEqual({});
+    expect(edits).toEqual([{ toolName: "Edit", toolInput: { file_path: "a.ts" } }]);
   });
 
   it("an edit tool's PreToolUse hook passes the tool and input on, and returns the app's answer", async () => {

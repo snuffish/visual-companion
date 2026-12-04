@@ -53,17 +53,18 @@ describe("restoring screens after vc stops", () => {
     hub.restoreScreens(found);
     const hello = t.got.filter((m) => m.type === "hello").pop() as Extract<ServerMsg, { type: "hello" }>;
     expect(hello.screens!.map((s) => s.file)).toEqual(["one.html", "two.html"]);
-    expect(hello.screen?.file).toBe("two.html");
-    expect(hub.screens.html(hello.screen!.id)).toBe("<p>2</p>");
+    const open = hello.openScreens[0]!;
+    expect(hello.openScreens.map((c) => c.file)).toEqual(["two.html"]);
+    expect(hub.screens.html(open.id)).toBe("<p>2</p>");
 
     // No agent yet: the answer is refused and the screen keeps waiting.
-    hub.handle(t, { type: "screen-submit", id: hello.screen!.id, result: { choices: ["b"] } });
+    hub.handle(t, { type: "screen-submit", id: open.id, result: { choices: ["b"] } });
     expect(t.got.pop()).toMatchObject({ type: "error" });
-    expect(hub.screens.current()?.id).toBe(hello.screen!.id);
+    expect(hub.screens.current()?.id).toBe(open.id);
 
     const agent = fakeAgent();
     hub.attachAgent(agent);
-    hub.handle(t, { type: "screen-submit", id: hello.screen!.id, result: { choices: ["b"] } });
+    hub.handle(t, { type: "screen-submit", id: open.id, result: { choices: ["b"] } });
     expect(hub.screens.current()).toBeNull();
     expect(agent.sent).toHaveLength(1);
     expect(agent.sent[0]).toContain("two.html");

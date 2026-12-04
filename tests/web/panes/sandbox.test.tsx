@@ -7,7 +7,7 @@ import { ApprovalCardView } from "../../../src/web/chat/ApprovalCard";
 import { BackToCliDialog } from "../../../src/web/chrome/BackToCliDialog";
 import { AppHotkeysRoot } from "../../../src/web/chrome/Hotkeys";
 import { HandoverPage } from "../../../src/web/chrome/HandoverPage";
-import { previewDoc, screenMessage, screenOrigin } from "../../../src/shared/frame-protocol";
+import { liveMessage, previewDoc, screenMessage, screenOrigin } from "../../../src/shared/frame-protocol";
 import { QuestionPane, QuestionPrompt } from "../../../src/web/panes/QuestionPane";
 import { ScreenPane } from "../../../src/web/panes/ScreenPane";
 
@@ -75,7 +75,7 @@ describe("web sandbox", () => {
             threadId: "t1",
             messages: [],
             cards: [{ id: "a1", kind: "approval", tool: "Bash", detail: "rm -rf /", rule: null }],
-            screen: card,
+            openScreens: [card],
             busy: true,
             handover: null,
             stopped: false,
@@ -105,7 +105,7 @@ describe("web sandbox", () => {
       setTimeout(() => {
         (this.onopen as () => void)?.();
         (this.onmessage as (e: { data: string }) => void)?.({
-          data: JSON.stringify({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: card, busy: false, handover: null, stopped: false }),
+          data: JSON.stringify({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], openScreens: [card], busy: false, handover: null, stopped: false }),
         });
       });
     });
@@ -144,7 +144,7 @@ describe("web sandbox", () => {
       push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
       setTimeout(() => {
         (this.onopen as () => void)?.();
-        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false });
+        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], openScreens: [], busy: false, handover: null, stopped: false });
       });
     });
     vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
@@ -184,7 +184,7 @@ describe("web sandbox", () => {
       push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
       setTimeout(() => {
         (this.onopen as () => void)?.();
-        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false });
+        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], openScreens: [], busy: false, handover: null, stopped: false });
       });
     });
     vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
@@ -313,5 +313,43 @@ describe("web components per Build contract", () => {
     expect(screen.getByText("Copy")).toBeTruthy();
     expect(screen.getByText(/older than this one/).textContent).toBe("Your original terminal session (3439c035) is older than this one: don't continue there.");
     expect(container.querySelector("textarea")).toBeNull();
+  });
+});
+
+describe("liveMessage: the live frame's messages are checked against the protocol", () => {
+  const frame = {} as Window;
+  const LIVE = "http://127.0.0.1:7000";
+  const ev = (data: unknown, source: unknown = frame, origin = LIVE) => ({ source, data, origin }) as MessageEvent;
+  const el = { selector: "body > h1", text: "Hi", html: "<h1>Hi</h1>", styles: { color: "rgb(0, 0, 0)" } };
+
+  it("takes only the live frame's window at the live origin, with known types", () => {
+    expect(liveMessage(ev({ vc: "live", type: "ready", load: "a", url: `${LIVE}/`, title: "T" }), frame, LIVE)).toMatchObject({ type: "ready" });
+    expect(liveMessage(ev({ vc: "live", type: "ready", load: "a", url: "/", title: "T" }, {} as Window), frame, LIVE)).toBeNull();
+    // The app navigated the frame elsewhere: same window, another origin.
+    expect(liveMessage(ev({ vc: "live", type: "ready", load: "a", url: "/", title: "T" }, frame, "https://evil.example"), frame, LIVE)).toBeNull();
+    expect(liveMessage(ev({ vc: "screen", type: "state", state: {}, summary: "" }), frame, LIVE)).toBeNull();
+    expect(liveMessage(ev({ vc: "live", type: "answer", id: "c1", answer: { decision: "allow" } }), frame, LIVE)).toBeNull();
+    expect(liveMessage(ev({ vc: "live", type: "submit" }), frame, LIVE)).toBeNull();
+    expect(liveMessage(ev({ vc: "live", type: "mode", mode: "pick" }), frame, LIVE)).toEqual({ vc: "live", type: "mode", mode: "pick" });
+    expect(liveMessage(ev({ vc: "live", type: "mode", mode: "send" }), frame, LIVE)).toBeNull();
+    expect(liveMessage(ev({ vc: "live", type: "key", key: "x".repeat(33), code: "KeyX" }), frame, LIVE)).toBeNull();
+  });
+
+  it("drops a whole annotations message when one item is malformed, and trims what it keeps", () => {
+    const ok = { kind: "pick", id: "p1", url: `${LIVE}/`, note: "", element: el };
+    expect(liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: [ok] }), frame, LIVE)).toMatchObject({ items: [ok] });
+    const bad = [
+      { ...ok, kind: "approve" },
+      { ...ok, id: "" },
+      { ...ok, note: 5 },
+      { ...ok, element: { ...el, html: "x".repeat(5000) } },
+      { ...ok, element: { ...el, selector: undefined } },
+      { kind: "draw", id: "d1", url: "/", note: "", drawing: { x: 0, y: 0, w: "1", h: 1, width: 800, note: "", elements: [] }, elements: [] },
+    ];
+    for (const b of bad) expect(liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: [ok, b] }), frame, LIVE), JSON.stringify(b).slice(0, 60)).toBeNull();
+    expect(liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: Array(51).fill(ok) }), frame, LIVE)).toBeNull();
+    const extra = liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: [{ ...ok, element: { ...el, styles: { color: "red", evil: { x: 1 } }, source: { file: "src/A.tsx", line: 3, via: "data-source", extra: 1 } }, sneaky: true }] }), frame, LIVE);
+    expect(extra).toMatchObject({ items: [{ element: { styles: { color: "red" }, source: { file: "src/A.tsx", line: 3, via: "data-source" } } }] });
+    expect((extra as { items: Record<string, unknown>[] }).items[0]!.sneaky).toBeUndefined();
   });
 });

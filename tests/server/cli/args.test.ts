@@ -21,6 +21,8 @@ describe("server/args.ts vc", () => {
       dev: false,
       show: null,
       decisions: null,
+      why: null,
+      check: null,
     });
     expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
   });
@@ -49,7 +51,18 @@ describe("server/args.ts vc", () => {
   it("decisions takes only --all", () => {
     expect(parseArgs(["decisions"]).decisions).toEqual({ all: false });
     expect(parseArgs(["decisions", "--all"]).decisions).toEqual({ all: true });
-    expect(() => parseArgs(["decisions", "--port", "1"])).toThrow(/only --all/);
+    expect(() => parseArgs(["decisions", "--port", "1"])).toThrow(/only --all or --records/);
+    expect(parseArgs(["decisions", "--records"]).decisions).toEqual({ all: false, records: true });
+    expect(() => parseArgs(["decisions", "--all", "--records"])).toThrow(/only --all or --records/);
+    expect(parseArgs(["decisions", "revoke", "3", "--reason", "went  back"]).decisions).toEqual({ all: false, revoke: { id: "0003", reason: "went back" } });
+    expect(parseArgs(["decisions", "revoke", "--reason=x", "0012"]).decisions?.revoke).toEqual({ id: "0012", reason: "x" });
+    expect(() => parseArgs(["decisions", "revoke", "3"])).toThrow(/--reason/);
+    expect(() => parseArgs(["decisions", "revoke", "abc", "--reason", "x"])).toThrow(/record number/);
+    expect(() => parseArgs(["decisions", "revoke", "1", "2", "--reason", "x"])).toThrow(/one record/);
+    expect(parseArgs(["why", "src/a.ts:3"]).why).toEqual({ target: "src/a.ts:3", json: false });
+    expect(parseArgs(["why", "--json", "0003"]).why).toEqual({ target: "0003", json: true });
+    expect(() => parseArgs(["why"])).toThrow(/one file/);
+    expect(() => parseArgs(["why", "a", "--x"])).toThrow(/Unknown argument/);
     expect(parseArgs([]).show).toBeNull();
   });
   it("--continue takes --force; neither goes with --fork, and --force needs --continue", () => {
@@ -83,6 +96,7 @@ describe("server/args.ts vc", () => {
     mkdirSync(join(root, "dist", "runtime"), { recursive: true });
     writeFileSync(join(root, "dist", "web", "index.html"), "");
     writeFileSync(join(root, "dist", "runtime", "runtime.js"), "");
+    writeFileSync(join(root, "dist", "runtime", "live.js"), "");
     expect(missingBuild(root)).toBeNull();
   });
 });

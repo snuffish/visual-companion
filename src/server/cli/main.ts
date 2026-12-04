@@ -1,17 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, hasPluginCommands } from "../agent/agent.js";
+import { Agent, editTarget, hasPluginCommands } from "../agent/agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
-import { allDecisions, latestDecisions } from "./decisions.js";
+import { allDecisions, listRecords, latestDecisions, revokeRecord, runWhy } from "./decisions.js";
+import { repoRoot } from "../decisions/decision-record.js";
+import { repoPath, why } from "../decisions/why.js";
+import { annotations, formatReport } from "../decisions/check.js";
+import { runCheck } from "./check.js";
+import { formatLive } from "../decisions/check-live.js";
+import { DecisionHints, recordsIndex } from "../decisions/context.js";
 import { writeRunFile, type RunFile } from "./running.js";
 import { runShow } from "./show.js";
 import { cliShow } from "../screens/cli-show.js";
-import { PERMISSION_MODES, type EffortLevel, type SessionSettings, type VcPermissionMode } from "../../shared/protocol.js";
+import { PERMISSION_MODES, type Asker, type EffortLevel, type SessionSettings, type VcPermissionMode } from "../../shared/protocol.js";
 import { newSecret } from "../http/auth.js";
 import { sessionCwd } from "../session/cwd.js";
 import { AuthError, buildSdkEnv, loadToken } from "./env.js";
@@ -24,9 +30,11 @@ import { lockFork } from "./lock.js";
 import { openBrowser } from "./open.js";
 import { findScreens, screenCounts } from "../screens/screen-log.js";
 import { SessionFiles } from "../session/session-files.js";
-import { showScreenServer } from "../screens/show-screen.js";
+import { MAIN_ASKER, showScreenServer } from "../screens/show-screen.js";
+import { AskerIndex } from "../agent/askers.js";
 import { CompareBrowser, resolveChrome } from "../screens/browser.js";
 import { compareScreen } from "../screens/compare.js";
+import { codeSince } from "../screens/compare-code.js";
 import { diffScreens } from "../screens/screen-diff.js";
 import { cropDrawings, type DrawingShape } from "../screens/drawings.js";
 import { findContracts, findDecisionLines, lineage } from "../session/session-history.js";
@@ -117,7 +125,27 @@ async function main(): Promise<number> {
   if (args.decisions) {
     const at = artifactRoot(process.cwd());
     try {
-      process.stdout.write(args.decisions.all ? allDecisions(at) : latestDecisions(at));
+      const rv = args.decisions.revoke;
+      if (rv) process.stdout.write(revokeRecord(await repoRoot(process.cwd()), rv.id, rv.reason));
+      else if (args.decisions.records) process.stdout.write(listRecords(await repoRoot(process.cwd())));
+      else process.stdout.write(args.decisions.all ? allDecisions(at) : latestDecisions(at));
+    } catch (e) {
+      process.stderr.write(`vc: ${(e as Error).message}\n`);
+      process.exitCode = 1;
+    }
+    return 0;
+  }
+  if (args.check) {
+    const r = await runCheck(args.check, { cwd: process.cwd(), root });
+    process.stdout.write(args.check.json ? JSON.stringify(r, null, 2) + "\n" : formatReport(r) + (r.live ? formatLive(r.live) : ""));
+    if (process.env.GITHUB_ACTIONS === "true" && !args.check.json) process.stdout.write(annotations(r.findings));
+    process.exitCode = r.code;
+    return 0;
+  }
+  if (args.why) {
+    try {
+      const r = await runWhy(process.cwd(), args.why.target);
+      process.stdout.write(args.why.json ? JSON.stringify(r, null, 2) + "\n" : r.text);
     } catch (e) {
       process.stderr.write(`vc: ${(e as Error).message}\n`);
       process.exitCode = 1;
@@ -179,6 +207,8 @@ async function main(): Promise<number> {
   /** This run's entry for `vc show`; it follows the session to another repo. */
   let runFile: RunFile | null = null;
 
+  /** Which subagent made each vc tool call (D4's inbox tags). */
+  const askers = new AskerIndex();
   const hub = new Hub({
     files,
     context: { cwd, forkOf: startFork, sessionId: startResume, ...(startResume ? { resumed: true } : {}) },
@@ -229,7 +259,7 @@ async function main(): Promise<number> {
   );
   /** Origins the user allowed compare_screen to screenshot in this run. */
   const approvedOrigins = new Set<string>();
-  const compare = (input: unknown) =>
+  const compare = (input: unknown, asker?: Asker) =>
     compareScreen(
       {
         broker: hub.screens,
@@ -241,8 +271,10 @@ async function main(): Promise<number> {
         approvedOrigins,
         askOrigin: (origin) => hub.cards.confirm("Compare: screenshot a local page", origin),
         head: () => headSha(hub.context.cwd),
+        code: async (base) => codeSince(await repoRoot(hub.context.cwd), base),
       },
       input,
+      asker,
     );
   /** Crops the boxes a user drew on a screen, for show_screen and `vc show`. */
   const drawings = (file: string, shapes: DrawingShape[]) => {
@@ -271,6 +303,13 @@ async function main(): Promise<number> {
   });
   await server.listen(args.port);
   process.stdout.write(`Visual Companion: ${server.url}\n`);
+  hub.live.configure({
+    proxy: server.live,
+    reservedPorts: () => server!.ports,
+    askOrigin: (origin) => hub.cards.confirm("Live: show a local app in the pane", origin),
+    // Drawn areas on the live app, cut from a shot of the page through compare_screen's browser.
+    crop: (url, shapes) => cropDrawings({ shoot: browser.shoot, screenUrl: () => url, dir: files.dir, kind: "page" }, "live.html", shapes),
+  });
   try {
     runFile = writeRunFile(artifacts, { pid: process.pid, port: server.ports[0]!, token: cliToken, cwd, repo: gitCommonDir(cwd), at: Date.now() });
   } catch (e) {
@@ -347,6 +386,15 @@ async function main(): Promise<number> {
     // Project settings are loaded for a fork (its folder ran in the CLI) and when the user trusted the folder.
     const effectiveTrust = Boolean(target.forkOf || target.resume?.fork) || target.trusted;
     runningTrusted = effectiveTrust;
+    // The repository's active decision records: an index in the prompt, a note on the first edit of a file one owns.
+    const recordsRoot = await repoRoot(target.cwd);
+    let index = "";
+    try {
+      index = recordsIndex(recordsRoot);
+    } catch (e) {
+      process.stderr.write(`vc: could not read the decision records: ${(e as Error).message}\n`);
+    }
+    const hints = new DecisionHints();
     const a = new Agent(
       {
         claudePath: claudePath(),
@@ -356,23 +404,49 @@ async function main(): Promise<number> {
         resume: target.resume ?? null,
         resumeAt: target.resumeAt ?? null,
         trusted: target.trusted,
-        appendPrompt,
+        appendPrompt: appendPrompt + index,
         permissionMode: settings.permissionMode,
         model: settings.model,
         effort: settings.effort,
         // One MCP server instance per query: an instance stays bound to the transport it first connected to.
         mcp: showScreenServer(hub.screens, {
+          askerFor: async (toolUseId) => {
+            const task = await askers.taskFor(toolUseId);
+            return task ? { kind: "subagent", id: task, label: hub.subagentLabel(task) ?? "Subagent" } : MAIN_ASKER;
+          },
           contracts: hub.contracts,
           files,
           compare,
           confirm: (tool, detail) => hub.cards.confirm(tool, detail),
           drawings,
+          openLive: (url) => hub.live.open(url, "claude"),
+          head: () => headSha(hub.context.cwd),
+          why: async ({ path, line }) => {
+            const here = hub.context.cwd;
+            const top = await repoRoot(here);
+            const rel = repoPath(top, here, path);
+            if (!rel) throw new Error(`${path} is not inside the repository at ${top}.`);
+            return why(top, rel, line ?? null);
+          },
         }),
-        canUseTool: hub.cards.canUseTool,
+        // canUseTool is the second source of who made a call (D0); the stream is the first.
+        canUseTool: (tool, input, o) => {
+          if (o.agentID) askers.record(o.toolUseID, o.agentID);
+          return hub.cards.canUseTool(tool, input, o);
+        },
         threadId: hub.threadId,
         onStop: (input) => (live() ? hub.onStop(input) : {}),
-        onEdit: () => live() && hub.contracts.markBuilt(),
-        beforeEdit: (input) => (live() ? hub.onBeforeEdit(input) : {}),
+        onEdit: (input) => {
+          if (!live()) return;
+          const target = editTarget(input.toolName, input.toolInput);
+          hub.contracts.markBuilt(target ? resolve(hub.context.cwd, target) : null);
+        },
+        beforeEdit: (input) => {
+          if (!live()) return {};
+          const gate = hub.onBeforeEdit(input);
+          if (Object.keys(gate).length) return gate;
+          return hints.forEdit(recordsRoot, target.cwd, editTarget(input.toolName, input.toolInput));
+        },
         pluginDir,
       },
       {
@@ -401,6 +475,7 @@ async function main(): Promise<number> {
         onBusy: (b) => live() && hub.setBusy(b),
         onUsage: (u) => live() && hub.updateUsage(u),
         onSubagent: (s) => live() && hub.updateSubagent(s),
+        onSubagentCall: (call, task) => askers.record(call, task),
         onCommands: (c) => {
           if (!live()) return;
           hub.setCommands(c);
@@ -546,6 +621,8 @@ async function main(): Promise<number> {
     },
     onSwitch: switchTo,
     frameCss: () => server!.frameCss(),
+    // The compare view's notes: drawn boxes cropped as show_screen crops them.
+    cropScreen: drawings,
     // The compare view's Diff: two of this session's own screens, through compare_screen's browser.
     diffScreens: (before, after, width) =>
       diffScreens({ shoot: browser.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),

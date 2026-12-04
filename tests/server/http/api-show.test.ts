@@ -82,11 +82,12 @@ describe("server/http.ts POST /api/show (vc show)", () => {
     expect(readFileSync(join(files.dir, "results.jsonl"), "utf8")).toContain('"via":"vc show"');
   });
 
-  it("answers 409 while another screen waits, or once Claude Code stopped", async () => {
+  it("answers 409 when 8 screens wait, or once Claude Code stopped", async () => {
     void hub.screens.show("claude.html", "c");
+    for (let i = 1; i < 8; i++) void hub.screens.show(`s${i}.html`, "s", undefined, { asker: { kind: "subagent", id: `t${i}` } });
     const busy = await post({ file: "q.html", html: "q" });
     expect(busy.status).toBe(409);
-    expect(JSON.parse(busy.text).error).toMatch(/claude\.html/);
+    expect(JSON.parse(busy.text).error).toMatch(/8 screens wait/);
     hub.stop();
     expect((await post({ file: "q2.html", html: "q" })).status).toBe(409);
   });

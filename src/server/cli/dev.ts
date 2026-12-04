@@ -18,13 +18,14 @@ export function debounce(fire: () => void, ms: number): { call: () => void; canc
 }
 
 /**
- * The two `vite build --watch` runs `vc --dev` starts: the app page and the screen runtime. Neither empties
+ * The `vite build --watch` runs `vc --dev` starts: the app page, the screen runtime and the live runtime. None empties
  * its output folder mid-rebuild so open tabs never hit a transient 404 while reloading.
  */
 export function watchBuilds(): string[][] {
   return [
     ["build", "--watch", "--no-emptyOutDir"],
     ["build", "--watch", "--no-emptyOutDir", "--config", "vite.runtime.config.ts"],
+    ["build", "--watch", "--no-emptyOutDir", "--config", "vite.live.config.ts"],
   ];
 }
 

@@ -34,7 +34,7 @@ const hello = {
   threadId: "t1",
   messages: [],
   cards: [],
-  screen: null,
+  openScreens: [],
   busy: false,
   handover: null,
   stopped: false,
@@ -120,7 +120,7 @@ describe("pasted images", () => {
     const s = fakeSocket();
     render(<App />);
     await tick();
-    await s.push({ ...hello, screen: { id: "s1", file: "a.html", url: "/cap/c/s1", index: 1, total: 1 } });
+    await s.push({ ...hello, openScreens: [{ id: "s1", file: "a.html", url: "/cap/c/s1", index: 1, total: 1 }] });
     await tick();
     const box = screen.getByLabelText("Message Claude");
     const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });

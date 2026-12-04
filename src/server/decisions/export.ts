@@ -2,7 +2,8 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import type { Contract } from "./contract.js";
 import type { PickLine } from "./decisions.js";
-import { htmlParts } from "../../shared/result-fields.js";
+import { htmlParts, recommendationNote } from "../../shared/result-fields.js";
+import { CODE_CSS, readCode, renderCode } from "../screens/compare-code.js";
 
 type LogLine = Record<string, unknown>;
 
@@ -70,10 +71,7 @@ function answer(p: PickLine & LogLine, contentRoot: string): string {
   const out: string[] = [];
   const choices = p.choices ?? [];
   out.push(`<li><b>Picked:</b> ${choices.length ? choices.map((c) => named(c, p.labels)).join(", ") : "no option"}</li>`);
-  if (p.recommended?.length) {
-    const verdict = p.followedRecommendation === true ? "followed" : p.followedRecommendation === false ? "<b>overridden</b>" : "no option picked";
-    out.push(`<li><b>Recommended:</b> ${p.recommended.map((c) => named(c, p.labels)).join(", ")} (${verdict})</li>`);
-  }
+  if (p.recommended?.length) out.push(`<li><b>Recommended:</b> ${p.recommended.map((c) => named(c, p.labels)).join(", ")} (${recommendationNote(p.followedRecommendation, p.confidence, "<b>overridden</b>")})</li>`);
   const extra = htmlParts(p, { esc, named: (v) => named(v, p.labels), image: (path) => inlineImage(contentRoot, path) });
   out.push(...extra.items);
   if (p.head) out.push(`<li><b>Code at:</b> <code>${esc(p.head.slice(0, 12))}</code></li>`);
@@ -102,6 +100,13 @@ function contractHtml(c: Contract): string {
   }<table><thead><tr><th>Region</th><th>Label</th><th>Look</th><th>Content</th><th>Lines</th><th>Replaces</th><th>Agreed</th></tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 
+/** The approved build's Code section (compare_screen saved it as `compare-…-code.json`), each file linked to its diff. */
+function buildCode(build: LogLine, contentDir: string, id: string): string {
+  const ref = build.code as { file?: unknown } | undefined;
+  const code = readCode(contentDir, ref?.file);
+  return code ? `<div class="code"><p class="h">Code</p>${renderCode(code, id)}</div>` : "";
+}
+
 /**
  * One self-contained HTML file of a session: every screen as it was shown (picks marked, no scripts),
  * what the user sent on it, the build contracts and when builds were approved. Opens in any browser,
@@ -125,6 +130,7 @@ export function renderExport(input: ExportInput): string {
 <iframe sandbox title="${esc(s.file)}" loading="lazy" srcdoc="${esc(staticScreen(s.html, s.dir ?? input.contentDir, pick, input))}"></iframe>
 ${pick ? answer(pick, input.sessionDir) : s.combinedOf ? `<p class="muted">The pick on ${esc(s.combinedOf)} with the mixed parts swapped in, as the user looked at it before sending.</p>` : '<p class="muted">Not sent: Claude moved on, or the user left this screen.</p>'}
 ${build ? `<p><b>Build approved</b>${typeof build.head === "string" ? ` at <code>${esc(build.head.slice(0, 12))}</code>` : ""}.</p>` : ""}
+${build ? buildCode(build, input.contentDir, `code-s${i + 1}`) : ""}
 </section>`;
     })
     .join("\n");
@@ -142,6 +148,7 @@ iframe{width:100%;height:560px;border:1px solid #d1d1d6;border-radius:6px;backgr
 blockquote{margin:10px 0;padding:6px 12px;border-left:3px solid #0a84ff;background:#f2f7ff}
 table{border-collapse:collapse;margin:10px 0;font-size:13px}th,td{border-bottom:1px solid #e5e5ea;padding:4px 10px;text-align:left}
 .h{font-weight:600;margin:12px 0 4px}.state{font-size:12px;font-weight:600;color:#248a3d;text-transform:uppercase;margin-left:6px}
+${CODE_CSS}
 .drawings{display:flex;flex-wrap:wrap;gap:12px}figure{margin:0;max-width:320px}figure img{max-width:100%;border:1px solid #d1d1d6;border-radius:4px}
 </style></head><body>
 <h1>${esc(title)}</h1>

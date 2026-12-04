@@ -23,7 +23,7 @@ function open(s: SessionSettings, disabled = false) {
 
 describe("session menu", () => {
   it("the reducer takes settings from hello and from session-settings", () => {
-    const hello = { type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false, settings: settings() } as unknown as Action;
+    const hello = { type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t", messages: [], cards: [], openScreens: [], busy: false, handover: null, stopped: false, settings: settings() } as unknown as Action;
     let s = reduce(initialState, hello);
     expect(s.settings?.mode).toBe("default");
     s = reduce(s, { type: "session-settings", settings: settings({ model: "sonnet" }) });

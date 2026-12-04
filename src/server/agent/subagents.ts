@@ -54,10 +54,16 @@ export class SubagentTracker {
   private byToolUse = new Map<string, string>();
   /** Steps of a parent tool call that arrived before its task_started. */
   private early = new Map<string, SubagentStep[]>();
+  /** Tool calls a subagent made before its task_started told us its task id, by its Agent call. */
+  private earlyCalls = new Map<string, string[]>();
+  /** The `name` the main thread gave each Agent call, by its tool_use id (SendMessage reaches it by that name). */
+  private names = new Map<string, string>();
 
   constructor(
     private onChange: (s: SubagentInfo) => void,
     private now: () => number = Date.now,
+    /** A subagent made the tool call `toolUseId` (the inbox's asker, D4). */
+    private onCall: (toolUseId: string, taskId: string) => void = () => {},
   ) {}
 
   list(): SubagentInfo[] {
@@ -80,9 +86,12 @@ export class SubagentTracker {
     const content = (msg as { message?: { content?: unknown } }).message?.content;
     if (!parent) {
       if (msg.type === "user") this.onMainResults(content);
+      else this.onMainCalls(content);
       return;
     }
     if (msg.type === "assistant") {
+      const agentId = (msg as { agent_id?: string }).agent_id;
+      for (const b of blocks(content)) if (b.type === "tool_use" && b.id) this.noteCall(parent, b.id, agentId);
       for (const b of blocks(content)) {
         if (b.type === "tool_use" && b.id) this.addStep(parent, { kind: "tool", id: b.id, name: b.name ?? "tool", detail: toolDetail(b.input), status: "running" });
         else if (b.type === "text" && b.text?.trim()) this.addStep(parent, { kind: "text", text: cap(b.text.trim(), TEXT_CAP) });
@@ -90,6 +99,15 @@ export class SubagentTracker {
     } else {
       for (const b of blocks(content)) if (b.type === "tool_result" && b.tool_use_id) this.settleStep(parent, b.tool_use_id, b.is_error ? "error" : "done");
     }
+  }
+
+  /** Who made a tool call: the message's own `agent_id`, else the task its Agent call started (maybe later). */
+  private noteCall(parent: string, toolUseId: string, agentId: string | undefined): void {
+    const taskId = agentId || this.byToolUse.get(parent);
+    if (taskId) return this.onCall(toolUseId, taskId);
+    const list = this.earlyCalls.get(parent) ?? [];
+    if (list.length < EARLY_CAP) list.push(toolUseId);
+    this.earlyCalls.set(parent, list);
   }
 
   private onSystem(m: SDKMessage & { subtype: string }): void {
@@ -132,10 +150,14 @@ export class SubagentTracker {
       this.byId.set(s.id, s);
       if (t.tool_use_id) {
         s.toolUseId = t.tool_use_id;
+        const name = this.names.get(t.tool_use_id);
+        if (name) s.name = name;
         this.byToolUse.set(t.tool_use_id, s.id);
         const early = this.early.get(t.tool_use_id);
         this.early.delete(t.tool_use_id);
         for (const st of early ?? []) push(s, st);
+        for (const call of this.earlyCalls.get(t.tool_use_id) ?? []) this.onCall(call, s.id);
+        this.earlyCalls.delete(t.tool_use_id);
       }
       return this.onChange(copy(s));
     }
@@ -168,6 +190,21 @@ export class SubagentTracker {
     s.endedAt ??= this.now();
     s.status = status;
     for (const st of s.steps) if (st.kind === "tool" && st.status === "running") st.status = status === "completed" ? "done" : "error";
+  }
+
+  /** The main thread's Agent calls: the `name` it gave the subagent, kept for task_started (or set now). */
+  private onMainCalls(content: unknown): void {
+    for (const b of blocks(content)) {
+      if (b.type !== "tool_use" || !b.id || (b.name !== "Agent" && b.name !== "Task")) continue;
+      const name = (b.input as { name?: unknown } | undefined)?.name;
+      if (typeof name !== "string" || !name.trim()) continue;
+      this.names.set(b.id, cap(name.trim(), 100));
+      const s = this.byId.get(this.byToolUse.get(b.id) ?? "");
+      if (s && s.name !== this.names.get(b.id)) {
+        s.name = this.names.get(b.id)!;
+        this.onChange(copy(s));
+      }
+    }
   }
 
   /** The main thread got an Agent tool's result: a foreground subagent's answer, and its end. */

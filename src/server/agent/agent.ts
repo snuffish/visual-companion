@@ -63,7 +63,7 @@ export type AgentConfig = {
   /** Stop hook: may send the turn back once with a reason (the build contract reminder). */
   onStop?: (input: StopHookInput) => SyncHookJSONOutput | Promise<SyncHookJSONOutput>;
   /** A file edit finished (Edit, Write, MultiEdit, NotebookEdit). */
-  onEdit?: () => void;
+  onEdit?: (input: EditInput) => void;
   /** A file edit is about to run: `{}` lets it through, a PreToolUse deny stops it with a reason. */
   beforeEdit?: (input: EditInput) => SyncHookJSONOutput | Promise<SyncHookJSONOutput>;
   /** The bundled plugin folder (`src/plugin`): its skills show as `/vc:<name>`. */
@@ -143,8 +143,8 @@ export function hooksFor(cfg: Pick<AgentConfig, "onStop" | "onEdit" | "beforeEdi
       {
         matcher: EDIT_TOOLS,
         hooks: [
-          async () => {
-            onEdit();
+          async (input) => {
+            if (input.hook_event_name === "PostToolUse") onEdit({ toolName: input.tool_name, toolInput: input.tool_input });
             return {};
           },
         ],
@@ -168,6 +168,8 @@ export type AgentEvents = {
   onCommands?: (commands: SlashCommandInfo[]) => void;
   /** A subagent started, did something or ended. */
   onSubagent?: (subagent: SubagentInfo) => void;
+  /** A subagent made the tool call `toolUseId` (AskerIndex). */
+  onSubagentCall?: (toolUseId: string, taskId: string) => void;
 };
 
 /** True for a message a subagent produced: it belongs to its Agent tool call, not to a turn. */
@@ -226,6 +228,8 @@ export function buildOptions(cfg: AgentConfig): Options {
     includePartialMessages: true,
     // The subagent viewer shows what subagents write, not only their tool calls.
     forwardSubagentText: true,
+    // The viewer has a Stop per subagent (D5): the main Stop then spares background agents.
+    perTaskStopAffordance: true,
     // show_screen is allowed by CardBroker.canUseTool when mcpServer.source is "sdk"; a bare
     // allowedTools entry would shadow canUseTool (SDK warning CLAUDE_SDK_CAN_USE_TOOL_SHADOWED).
     mcpServers: { vc: cfg.mcp },
@@ -272,7 +276,11 @@ export class Agent {
     private events: AgentEvents,
     private queryFn: QueryFn = sdkQuery as QueryFn,
   ) {
-    this.subagents = new SubagentTracker((s) => this.events.onSubagent?.(s));
+    this.subagents = new SubagentTracker(
+      (s) => this.events.onSubagent?.(s),
+      undefined,
+      (call, task) => this.events.onSubagentCall?.(call, task),
+    );
   }
 
   private async *input(): AsyncIterable<SDKUserMessage> {
@@ -436,6 +444,11 @@ export class Agent {
 
   async interrupt(): Promise<void> {
     if (this.q && !this.closed) await this.q.interrupt().catch(() => undefined);
+  }
+
+  /** Stops one subagent (its task id), not the turn; it ends with a task_notification of status stopped. */
+  async stopTask(taskId: string): Promise<void> {
+    await this.live().stopTask(taskId);
   }
 
   private live(): Query {

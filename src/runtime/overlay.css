@@ -1,0 +1,38 @@
+/* Comment pins and draw boxes: shared by screens (frame.css) and the live runtime (live.ts adds them to the user's app). */
+/* Comments: amber pins with white ring, dashed amber outline, cream list beside the mockup */
+.vc-pin { position: absolute; z-index: 1000; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: #ff9f0a; color: #1d1d1f; font: 700 11px/20px system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+.vc-outline { position: absolute; z-index: 999; border: 2px dashed #ff9f0a; border-radius: 4px; pointer-events: none; }
+.vc-comments { position: fixed; top: 8px; right: 8px; width: 200px; display: none; max-height: calc(100% - 16px); overflow-y: auto; z-index: 1002; font: 11px/1.4 system-ui, sans-serif; color: #1d1d1f; }
+body.vc-has-comments .vc-comments { display: block; }
+.vc-index-item { display: flex; gap: 6px; align-items: center; border-left: 3px solid #ff9f0a; padding: 3px 6px; margin-bottom: 3px; background: #fff8ec; box-shadow: 0 1px 3px rgba(0,0,0,.12); cursor: pointer; }
+.vc-index-item:hover, .vc-index-item:focus-visible { background: #ffefd0; outline: none; }
+.vc-index-item b { flex-shrink: 0; min-width: 1.2em; }
+.vc-index-item span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-index-item.empty span { color: #8e8e93; font-style: italic; }
+.vc-index-item button, .vc-comment button { border: none; background: none; color: #8e8e93; cursor: pointer; padding: 0 2px; font-size: 12px; }
+.vc-comment { position: absolute; z-index: 1001; width: 180px; box-sizing: border-box; display: flex; gap: 6px; align-items: flex-start; border-left: 3px solid #ff9f0a; padding: 3px 6px; background: #fff8ec; box-shadow: 0 2px 6px rgba(0,0,0,.18); font: 11px/1.4 system-ui, sans-serif; color: #1d1d1f; cursor: auto; }
+.vc-comment.vc-flip { border-left: none; border-right: 3px solid #ff9f0a; }
+.vc-comment:focus-within { z-index: 1003; }
+.vc-comment b { flex-shrink: 0; }
+.vc-comment textarea { flex: 1; min-width: 0; border: none; background: transparent; resize: none; overflow: hidden; font: inherit; color: inherit; padding: 0; min-height: 1.4em; }
+.vc-flash { animation: vc-flash .9s ease-out; }
+@keyframes vc-flash { 0% { box-shadow: 0 0 0 6px #ff9f0a; } 100% { box-shadow: 0 0 0 0 transparent; } }
+/* A comment carried over from the earlier version of the screen */
+.vc-comment:has(.vc-from) { flex-wrap: wrap; border-left-color: #8e8e93; }
+.vc-from { order: -1; flex: 0 0 100%; font-size: 10px; color: #6e6e73; }
+
+/* Drawings: boxes dragged over the screen in draw mode (D), each with a note. */
+body.vc-drawing, body.vc-drawing * { cursor: crosshair !important; user-select: none; }
+body.vc-drawing .vc-box-note, body.vc-drawing .vc-box-note * { cursor: auto !important; user-select: text; }
+.vc-box { position: absolute; z-index: 1000; box-sizing: border-box; border: 2px solid #bf5af2; background: rgba(191, 90, 242, .08); border-radius: 3px; pointer-events: none; }
+.vc-box-ghost { border-style: dashed; }
+/* Marks: pen strokes and arrows (tools P and A), drawn in page coordinates on an SVG at the page's origin. */
+.vc-mark { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; z-index: 1000; pointer-events: none; }
+.vc-mark polyline { fill: none; stroke: #bf5af2; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.vc-mark-ghost polyline { opacity: .7; }
+body.vc-tool-pen, body.vc-tool-arrow { touch-action: none; }
+.vc-box-note { position: absolute; z-index: 1001; width: 240px; box-sizing: border-box; display: flex; gap: 6px; align-items: flex-start; border-left: 3px solid #bf5af2; padding: 3px 6px; background: #f8f0fd; box-shadow: 0 2px 6px rgba(0,0,0,.18); font: 11px/1.4 system-ui, sans-serif; color: #1d1d1f; }
+.vc-box-note b { color: #8e3fb8; }
+.vc-box-note textarea { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: inherit; resize: none; overflow: hidden; padding: 0; min-height: 1.4em; }
+.vc-box-note button { border: 0; background: none; color: #6e6e73; cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; }
+

@@ -54,7 +54,7 @@ describe("screens/cli-show.ts", () => {
     broker.cancel("stopped");
   });
 
-  it("refuses bad input, a waiting screen and a stopped session without writing a file", async () => {
+  it("refuses bad input, a full inbox and a stopped session without writing a file", async () => {
     const { files, broker, deps } = setup();
     const sig = new AbortController().signal;
     expect((await refusal(cliShow(deps, null, sig))).status).toBe(400);
@@ -66,12 +66,30 @@ describe("screens/cli-show.ts", () => {
     expect((await refusal(cliShow({ ...deps, stopped: () => true }, { file: "a.html", html: "" }, sig))).status).toBe(409);
     expect(readdirSync(files.content)).toEqual([]);
 
+    // Eight askers wait already (main and seven subagents): vc show is the ninth.
     void broker.show("claude.html", "<p>Claude's own</p>");
+    for (let i = 1; i < 8; i++) void broker.show(`s${i}.html`, "s", undefined, { asker: { kind: "subagent", id: `t${i}` } });
     const busy = await refusal(cliShow(deps, { file: "a.html", html: "", images: [{ ext: "png", data: PNG }] }, sig));
     expect(busy.status).toBe(409);
-    expect(busy.message).toMatch(/waiting for an answer on claude\.html/);
-    expect(readdirSync(files.content)).toEqual(["claude.html"]);
+    expect(busy.message).toMatch(/8 screens wait/);
+    expect(readdirSync(files.content)).not.toContain("a.html");
+    expect(broker.openScreens()).toHaveLength(8);
+  });
+
+  it("waits beside Claude's own screen; each Send answers only its screen", async () => {
+    const { broker, deps } = setup();
+    const claude = broker.show("claude.html", "c");
+    const answer = cliShow(deps, { file: "q.html", html: "q" }, new AbortController().signal);
+    expect(broker.openScreens().map((c) => [c.file, c.asker?.kind])).toEqual([
+      ["claude.html", "main"],
+      ["q.html", "cli"],
+    ]);
+    const q = broker.openScreens()[1]!;
+    expect(broker.submit(q.id, { choices: ["b"] })).toEqual({ ok: true });
+    expect(await answer).toMatchObject({ status: "sent", file: "q.html" });
     expect(broker.current()?.file).toBe("claude.html");
+    broker.cancel("stopped");
+    expect(await claude).toEqual({ status: "cancelled", file: "claude.html" });
   });
 
   it("the caller going away cancels its screen as caller-gone, and leaves a newer screen alone", async () => {
@@ -91,11 +109,13 @@ describe("screens/cli-show.ts", () => {
     expect(broker.current()?.file).toBe("two.html");
   });
 
-  it("answers superseded when vc's own Claude shows a screen first", async () => {
+  it("answers superseded when another vc show replaces it", async () => {
     const { broker, deps } = setup();
     const answer = cliShow(deps, { file: "q.html", html: "q" }, new AbortController().signal);
     void broker.show("claude.html", "c");
+    void cliShow(deps, { file: "q2.html", html: "q" }, new AbortController().signal);
     expect(await answer).toEqual({ status: "superseded", file: "q.html" });
+    expect(broker.openScreens().map((c) => c.file)).toEqual(["claude.html", "q2.html"]);
   });
 
   it("saves pasted images as files and drops pen strokes from drawings", async () => {

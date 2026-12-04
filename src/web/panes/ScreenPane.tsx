@@ -1,7 +1,8 @@
 import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import { Kbd } from "../chrome/Hotkeys";
 import { TokensPanel } from "./TokensPanel";
+import { LIVE_KEY } from "./LivePane";
 import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
 import { DRAW_TOOLS, QUOTE_MAX, VIEWPORTS, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
 import type { QuoteSelection } from "../chat/Quote";
@@ -17,7 +18,19 @@ export type ScreenPaneHandle = {
   collect: () => Promise<Collected>;
   /** The footer's optional message for the whole screen, trimmed. */
   note: () => string;
+  /** The user has picked, typed or commented here and not sent it: a new screen waits in the inbox instead. */
+  dirty: () => boolean;
+  /** Accept recommended: the frame picks the recommendation and answers with it, marked `acceptedDefault`; null when not offered. */
+  accept: () => Promise<Collected | null>;
 };
+
+/** The pane's own key for Accept recommended (pane scope; never from inside the frame, since it sends). */
+export const ACCEPT_KEY = "Shift+R";
+
+/** What the user has put on a screen, to tell a touched one from a fresh one (ranks and sliders start set). */
+function inputSig(s: ScreenState): string {
+  return JSON.stringify([s.choices, s.fields, s.ranks, s.sliders, s.comments.length, s.drawings?.length ?? 0, s.edits?.length ?? 0, s.tokens ?? null, s.mix ?? null, s.scores ?? null]);
+}
 
 const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
 
@@ -38,6 +51,8 @@ type Props = {
   hidden?: boolean;
   /** Opens the compare view for this screen; absent when there is nothing to compare it with. */
   onCompare?: () => void;
+  /** Opens the Live pane (the user's running app). */
+  onLive?: () => void;
   /** Set while the screen waits for the user: picks and the note are saved under it and put back after a reload. */
   draftKey?: string;
   /** Hides the chat so the screen fills the window, or brings it back; absent hides the button. */
@@ -45,6 +60,10 @@ type Props = {
   maximized?: boolean;
   /** A key the frame passed up because it has focus; the app decides which hotkeys may act on it. */
   onFrameKey?: (e: KeyboardEvent) => void;
+  /** The Inbox button, when two or more screens wait. */
+  inbox?: ReactNode;
+  /** Accept recommended was pressed; absent hides the button. */
+  onAccept?: () => void;
 };
 
 export type ScreenNav = { index: number; total: number; onBack?: () => void; onForward?: () => void };
@@ -71,13 +90,17 @@ export function ScreenSteps({ nav }: { nav: ScreenNav }) {
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
-export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onMaximize, maximized, onFrameKey }, ref) {
+export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onLive, onMaximize, maximized, onFrameKey, inbox, onAccept }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const hotkeys = useAppHotkeys();
   // Read through a ref: the handler changes every render, the message listener should not.
   const frameKey = useRef(onFrameKey);
   frameKey.current = onFrameKey;
   const last = useRef<ScreenState>(EMPTY);
+  /** The input as the screen came up (or as Claude carried it over): dirty means it changed since. */
+  const baseline = useRef<string | null>(null);
+  /** The next state report answers a carry-over restore: it is the baseline, not the user's work. */
+  const echo = useRef(false);
   const waiters = useRef<((s: Collected) => void)[]>([]);
   const [summary, setSummary] = useState("Nothing picked yet");
   const [commentMode, setCommentMode] = useState(false);
@@ -89,6 +112,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   /** Viewport preset (null: fit the pane) and theme; they stay as set from one screen to the next. */
   const [viewWidth, setViewWidth] = useState<number | null>(null);
   const [dark, setDark] = useState(false);
+  /** The frame offers Accept recommended (a recommendation, and no required field, rank or slider). */
+  const [acceptable, setAcceptable] = useState(false);
   /** The screen marks text `data-editable`: the frame says so once it is loaded. */
   const [editable, setEditable] = useState(false);
   /** The Draw mode tool; kept when Draw mode ends, as the frame keeps it. */
@@ -109,6 +134,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
 
   useEffect(() => {
     fresh.current = true;
+    baseline.current = null;
+    echo.current = false;
     setCarriedFrom(null);
     last.current = EMPTY;
     setSummary("Nothing picked yet");
@@ -116,6 +143,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     setDrawMode(false);
     setEditMode(false);
     setEditable(false);
+    setAcceptable(false);
     setTokens([]);
     setTokensOpen(false);
     setDrawTool("box");
@@ -143,6 +171,10 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
       if (m.type === "state" || m.type === "collected") {
         last.current = m.state;
         setSummary(m.summary);
+        if (m.type === "state" && (baseline.current === null || echo.current)) {
+          baseline.current = inputSig(m.state);
+          echo.current = false;
+        }
         const key = draft.current;
         if (key && m.type === "state") {
           const fresh0 = fresh.current;
@@ -158,6 +190,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           } else if (fresh0 && carry.current) {
             // A new version of a screen: it starts from what the user sent on the earlier one.
             const state: ScreenState = { ...carry.current.state };
+            echo.current = true;
             post({ vc: "parent", type: "restore", state, from: carry.current.from, carried: true });
             last.current = state;
             setCarriedFrom(carry.current.from);
@@ -178,6 +211,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           setCommentMode(false);
           setDrawMode(false);
         }
+      } else if (m.type === "accept") {
+        setAcceptable(m.available === true);
       } else if (m.type === "key") {
         const ev = frameKeyEvent(m);
         if (ev) frameKey.current?.(ev);
@@ -212,6 +247,22 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
       }),
     note: () => note.trim(),
     verdict: () => verdict,
+    dirty: () => Boolean(note.trim()) || (baseline.current !== null && inputSig(last.current) !== baseline.current),
+    accept: () =>
+      acceptable
+        ? new Promise<Collected | null>((resolve) => {
+            const timer = setTimeout(() => {
+              waiters.current = waiters.current.filter((w) => w !== done);
+              resolve(null);
+            }, 1500);
+            const done = (s: Collected) => {
+              clearTimeout(timer);
+              resolve(s.acceptedDefault ? s : null);
+            };
+            waiters.current.push(done);
+            post({ vc: "parent", type: "accept-recommended" });
+          })
+        : Promise.resolve(null),
   }));
 
   const toggleComments = () => {
@@ -288,6 +339,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               <Kbd hotkey="E" />
             </button>
           )}
+          {!preview && inbox}
           {carriedFrom && !preview && !sent && (
             <span className="carried" title="Your picks and comments on the earlier version were put back here; change or remove what no longer applies">
               ↳ from {carriedFrom}
@@ -296,6 +348,12 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           {onCompare && (
             <button className="mode-off" title="Compare this screen with an earlier one" onClick={onCompare}>
               ⇆ Compare
+            </button>
+          )}
+          {onLive && (
+            <button className="mode-off" title="Your running app, to use and leave notes on" onClick={onLive}>
+              ● Live
+              <Kbd hotkey={LIVE_KEY} />
             </button>
           )}
           {onMaximize && (
@@ -407,6 +465,12 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               <option value="defer">Defer</option>
               <option value="delegate">Ask someone else</option>
             </select>
+            {acceptable && onAccept && verdict === "decide" && (
+              <button className="accept" title="Pick what Claude recommended and send it as is" onClick={onAccept} disabled={disabled}>
+                Accept recommended
+                <Kbd hotkey={ACCEPT_KEY} />
+              </button>
+            )}
             <button className="send" onClick={onSend} disabled={disabled}>
               Send to Claude
               <Kbd hotkey={hotkeys["screen.send"]} />

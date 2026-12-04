@@ -1,7 +1,7 @@
 import type { UIMessage } from "@tanstack/ai";
 import type { Clock } from "../cli/lifecycle.js";
 import type { ShellFn } from "../agent/bash.js";
-import type { EffortLevel, Handover, ImageInput, ModelOption, RateLimit, ScreenDiffResult, ServerMsg, SessionContext, SessionMatch, SessionSummary, UsageInfo, VcPermissionMode } from "../../shared/protocol.js";
+import type { EffortLevel, ScreenResult, Handover, ImageInput, ModelOption, RateLimit, ScreenDiffResult, ServerMsg, SessionContext, SessionMatch, SessionSummary, UsageInfo, VcPermissionMode } from "../../shared/protocol.js";
 import type { SessionFiles } from "./session-files.js";
 
 /** One reading from the agent: fields to overwrite, and/or one rate-limit window. */
@@ -25,6 +25,8 @@ export type AgentLike = {
   /** Adds a message to the conversation without starting a turn. */
   append?: (text: string, uuid?: string) => void;
   interrupt: () => Promise<void>;
+  /** Stops one subagent by its task id (D5); absent on agents that cannot. */
+  stopTask?: (taskId: string) => Promise<void>;
   close: () => void;
   sessionId: string | null;
   /** True once the agent has stopped; sends to it throw. */
@@ -34,6 +36,8 @@ export type AgentLike = {
 export type HubOptions = {
   /** Pixel diff of two shown screens for the compare view; absent when no browser is wired. */
   diffScreens?: (before: string, after: string, width?: number) => Promise<ScreenDiffResult>;
+  /** Crops drawn boxes out of a shot of a shown screen (show_screen's crops); absent: notes go as text. */
+  cropScreen?: (file: string, shapes: NonNullable<ScreenResult["drawings"]>) => Promise<{ drawings: NonNullable<ScreenResult["drawings"]>; images: string[]; error?: string }>;
   /** The screen frame's CSS, for the session export; absent when the web app is not built. */
   frameCss?: () => string;
   files: SessionFiles;

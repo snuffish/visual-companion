@@ -6,14 +6,17 @@
  *
  * Set CHROME to the browser binary when it is not /usr/bin/google-chrome-stable.
  */
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { chromium, type Page } from "playwright-core";
 import { newSecret } from "../src/server/http/auth.js";
 import { AppServer } from "../src/server/http/http.js";
-import { Hub } from "../src/server/session/hub.js";
+import { Hub, type HubOptions } from "../src/server/session/hub.js";
+import type { DecisionRecord } from "../src/server/decisions/records.js";
 import { SessionFiles } from "../src/server/session/session-files.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -298,10 +301,39 @@ const QUESTION = {
 
 type Stage = {
   name: string;
-  setup: (hub: Hub) => void | Promise<void>;
+  /** Extra Hub options, such as the repository whose decision records the stage shows. */
+  hub?: () => Partial<HubOptions>;
+  setup: (hub: Hub, server: AppServer) => void | Promise<void>;
   after?: (page: Page, files: SessionFiles) => Promise<void>;
   clip?: { x: number; y: number; width: number; height: number };
 };
+
+/** A stand-in for the user's running app (a dev server on localhost) for the Live pane stage. */
+const APP_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Account · Shop</title><style>
+body{margin:0;font:15px system-ui,sans-serif;color:#1d1d1f;background:#f6f7f9}
+header{background:#1d3557;color:#fff;padding:14px 24px;display:flex;justify-content:space-between;align-items:center}
+header nav{display:flex;gap:18px;font-size:14px}header a{color:#dfe7f5;text-decoration:none}
+main{padding:28px 24px;max-width:760px}.card{background:#fff;border:1px solid #dde1e7;border-radius:12px;padding:24px}
+h1{margin:0 0 4px;font-size:24px}.sub{color:#6e6e73;margin:0 0 20px}label{display:block;font-size:13px;color:#3a3a3c;margin:14px 0 4px}
+input{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #c7ccd4;border-radius:7px;font:inherit}
+.row{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}.save{background:#e63946;color:#fff;border:0;border-radius:7px;padding:9px 18px;font-weight:600}
+.cancel{background:#fff;border:1px solid #c7ccd4;border-radius:7px;padding:9px 18px}
+</style></head><body>
+<header><b>Shop admin</b><nav><a href="/">Orders</a><a href="/">Customers</a><a href="/">Account</a></nav></header>
+<main><div class="card"><h1 data-source="src/pages/Account.tsx:14:7">Account</h1><p class="sub">Your profile and how customers reach you.</p>
+<label>Display name<input value="Ada Lovelace"></label><label>Support email<input value="support@shop.example"></label>
+<div class="row"><button class="cancel">Cancel</button><button class="save" data-inspector-relative-path="src/components/SaveButton.tsx" data-inspector-line="9" data-inspector-column="5">Save changes</button></div></div></main>
+</body></html>`;
+
+let appServer: Server | null = null;
+async function startApp(): Promise<string> {
+  appServer = createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "DENY" });
+    res.end(APP_PAGE);
+  });
+  await new Promise<void>((r) => appServer!.listen(0, "127.0.0.1", () => r()));
+  return `http://localhost:${(appServer.address() as AddressInfo).port}/account`;
+}
 
 const intro = (hub: Hub, brief: string, reply: string, tools: string[] = []) => {
   hub.setAuth("subscription");
@@ -326,6 +358,67 @@ const intro = (hub: Hub, brief: string, reply: string, tools: string[] = []) => 
 };
 
 const signal = () => new AbortController().signal;
+
+const SETTINGS_MOCKUP = `<style>.wf-bar{display:flex;gap:12px;align-items:center;padding:14px 18px;background:#fff;color:#222;border:1px solid #ccc;border-radius:6px;font:15px system-ui}.wf-bar span{border:1px solid #999;padding:4px 10px;border-radius:4px}.wf-bar .wf-save{margin-left:auto;background:#2b6cb0;color:#fff;border-color:#2b6cb0}</style>
+<div class="section"><div class="wf-bar"><b style="font-size:18px">Account</b><span class="wf-save" id="save">Save</span><span id="cancel">Cancel</span></div>
+<h2>Profile</h2><p class="subtitle">Name, photo and the e-mail address other people see.</p></div>`;
+
+/** A repository with three decision records for the account settings page: one legacy, one superseded, one active. */
+function recordsRepo(): string {
+  const repo = join(mkdtempSync(join(tmpdir(), "vc-shots-repo-")), "shop-web");
+  const dir = join(repo, "docs", "decisions");
+  mkdirSync(join(dir, "0003-account-header-v3"), { recursive: true });
+  const rec = (id: string, over: Partial<DecisionRecord>): DecisionRecord => ({
+    schema: 1,
+    id,
+    topic: "account-header",
+    status: "active",
+    date: "2026-12-04",
+    session: null,
+    mockup: { screen: "account-header.html", contractVersion: 1, path: null },
+    pick: { choices: ["b"], labels: { b: "Split header" }, recommended: ["b"], followedRecommendation: true, fields: {} },
+    rows: [],
+    compare: null,
+    code: { agreedHead: null, approvedHead: null, files: ["web/src/settings/AccountPage.tsx", "web/src/settings/account.css"] },
+    ...over,
+  });
+  writeFileSync(join(dir, "0001-checkout-steps.md"), "# 0001. checkout-steps\n\n- **Status:** Approved\n");
+  writeFileSync(join(dir, "0002-account-header-v2.json"), JSON.stringify(rec("0002", { status: "superseded", supersededBy: "0003", date: "2026-11-20", mockup: { screen: "account-header-v2.html", contractVersion: 1, path: null } })));
+  writeFileSync(join(dir, "0002-account-header-v2.md"), "# 0002. account-header-v2\n\n- **Status:** Superseded by 0003\n");
+  writeFileSync(
+    join(dir, "0003-account-header-v3.json"),
+    JSON.stringify(rec("0003", { supersedes: "0002", mockup: { screen: "account-header-v3.html", contractVersion: 2, path: "0003-account-header-v3/mockup.html" } })),
+  );
+  writeFileSync(
+    join(dir, "0003-account-header-v3.md"),
+    [
+      "# 0003. account-header-v3",
+      "",
+      "- **Status:** Approved",
+      "- **Date:** 2026-12-04",
+      "- **Topic:** `account-header`",
+      "- **Supersedes:** 0002",
+      "- **Build approved at:** `4f2a9c1e7b30`",
+      "",
+      "## Decision",
+      "",
+      "- **Picked:** Split header (`b`)",
+      "- **Recommended:** Split header (`b`) (followed)",
+      "",
+      "> Save stays in reach on long forms.",
+      "",
+      "## What was built",
+      "",
+      "| Region | Label | Look | Selector |",
+      "| --- | --- | --- | --- |",
+      "| Header | Save | light, filled, text | `#save` |",
+      "| Header | Cancel | light, outline, text | `#cancel` |",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(join(dir, "0003-account-header-v3", "mockup.html"), SETTINGS_MOCKUP);
+  return repo;
+}
 
 /** Two subagents started by one turn: one done with its result, one still reading files. */
 function subagents(hub: Hub): void {
@@ -407,6 +500,48 @@ const STAGES: Stage[] = [
       await page.getByRole("button", { name: "Swipe" }).click();
       await page.getByLabel("Where the swipe line sits").fill("45");
       await page.waitForTimeout(600);
+    },
+  },
+  {
+    name: "compare-notes",
+    setup: async (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "Version 2 is on screen. Compare it with the first round and leave notes on it.");
+      await sendFirstRound(hub);
+      void hub.screens.show("headers-v2.html", HEADERS_V2);
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: "⇆ Compare" }).click();
+      const pane = page.locator(".pane.compare");
+      const after = page.frameLocator(".compare-after");
+      await after.locator("h3").first().waitFor();
+      await pane.getByRole("button", { name: /Comment/ }).click();
+      await after.locator("h3").nth(1).click();
+      await after.locator(".vc-comment textarea").fill("Keep Save on the right, as in round 1");
+      await pane.getByLabel(/Message about/).fill("Closer to the first round");
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    name: "live",
+    setup: async (hub, server) => {
+      intro(hub, "The account page feels cramped. Open it so I can point at things.", "The account page is open in the Live pane. Comment, draw or pick on it, then Send.");
+      hub.live.configure({ proxy: server.live, reservedPorts: () => server.ports, askOrigin: async () => true });
+      await hub.live.open(await startApp(), "claude");
+    },
+    after: async (page) => {
+      // Opened before this page loaded: its hello carries the app, and the pane opens on the user's click.
+      await page.getByRole("button", { name: /Open your app live/ }).click();
+      const pane = page.locator(".pane.live");
+      const app = page.frameLocator("iframe.live-frame");
+      await app.locator("h1").waitFor();
+      await pane.getByRole("button", { name: /Comment/ }).click();
+      await app.locator(".sub").click();
+      await app.locator(".vc-comment textarea").fill("Say what this page is for in one line");
+      await pane.getByRole("button", { name: /Pick/ }).click();
+      await app.locator(".save").click();
+      await pane.getByRole("button", { name: /Picking/ }).click();
+      await pane.getByLabel("Message about the app").fill("Less padding around the form");
+      await page.waitForTimeout(400);
     },
   },
   {
@@ -642,6 +777,24 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "decisions",
+    hub: () => {
+      const repo = recordsRepo();
+      return { repoRoot: async () => repo };
+    },
+    setup: async (hub) => {
+      intro(hub, "Redesign the account header", "The new header is approved. Save to repo writes its decision record; it supersedes 0003.");
+      hub.configure({ history: { list: async () => [], preview: async () => ({ cwd: "", messages: [] }) } });
+      await new Promise((r) => setTimeout(r, 100));
+      hub.contracts.save({ screen: "account-header-v4.html", version: 1, state: "approved", reminded: false, file: "contract-account-header-v4-1.html", rows: [], updatedAt: Date.now() });
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: /History/ }).click();
+      await page.getByRole("tab", { name: "Decisions" }).click();
+      await page.frameLocator("iframe.record-mockup").locator("#save").waitFor();
+    },
+  },
+  {
     name: "approval",
     clip: { x: 0, y: 40, width: 380, height: 270 },
     setup: (hub) => {
@@ -668,11 +821,11 @@ async function main(): Promise<void> {
     for (const stage of STAGES.filter((s) => !process.env.ONLY || process.env.ONLY.split(",").includes(s.name))) {
       const files = new SessionFiles(scratch, stage.name);
       let server: AppServer | null = null;
-      const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id) });
+      const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id), ...stage.hub?.() });
       server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "dist", "web"), runtimeDist: join(root, "dist", "runtime") });
       hub.configure({ frameCss: () => server!.frameCss() });
       await server.listen(0);
-      await stage.setup(hub);
+      await stage.setup(hub, server);
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
       await page.goto(server.url);
       await page.waitForLoadState("networkidle");
@@ -687,6 +840,9 @@ async function main(): Promise<void> {
       await page.close();
       hub.stop();
       await server.close();
+      appServer?.closeAllConnections();
+      appServer?.close();
+      appServer = null;
     }
   } finally {
     await browser.close();

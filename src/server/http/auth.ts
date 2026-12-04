@@ -45,16 +45,17 @@ const BASE_HEADERS = {
 };
 
 /**
- * The app page: never framed by anyone (server.cjs:315-324). `screenOrigin` is the screen
- * listener's origin, the only place screen frames load from.
+ * The app page: never framed by anyone (server.cjs:315-324). `frameOrigins` are the screen listener's
+ * origin and the live port's: the only places frames load from.
  */
-export function appHeaders(contentType: string, screenOrigin: string, extra: Record<string, string> = {}): Record<string, string> {
+export function appHeaders(contentType: string, frameOrigins: string | string[], extra: Record<string, string> = {}): Record<string, string> {
+  const frames = (Array.isArray(frameOrigins) ? frameOrigins : [frameOrigins]).join(" ");
   return {
     ...BASE_HEADERS,
     "Content-Type": contentType,
     "X-Frame-Options": "DENY",
     "Content-Security-Policy":
-      `default-src 'self'; frame-src 'self' ${screenOrigin}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; ` +
+      `default-src 'self'; frame-src 'self' ${frames}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; ` +
       "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     ...extra,
   };

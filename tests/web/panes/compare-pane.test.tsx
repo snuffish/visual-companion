@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScreenCard } from "../../../src/shared/protocol";
 import { App } from "../../../src/web/App";
@@ -65,7 +65,7 @@ async function mount(screens: ScreenCard[], waiting: ScreenCard | null) {
     threadId: "t1",
     messages: [],
     cards: [],
-    screen: waiting,
+    openScreens: waiting ? [waiting] : [],
     screens,
     busy: false,
     handover: null,
@@ -93,7 +93,7 @@ describe("compare view", () => {
     expect(visible).toEqual([v1.url, v2.url]);
     // The waiting screen's own frame is hidden, not unmounted: its picks survive.
     expect(frames(container).filter((f) => f.hidden).map((f) => f.src)).toEqual([v2.url]);
-    expect(screen.getByText(/nothing here reaches Claude/)).toBeTruthy();
+    expect(screen.getByText("Comment or draw on layout-v2.html to send Claude notes")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Swipe" }));
     const slider = screen.getByLabelText("Where the swipe line sits");
@@ -142,3 +142,47 @@ describe("compare view", () => {
   });
 });
 
+
+describe("compare view: notes on the newer screen", () => {
+  const fromAfter = (container: HTMLElement, data: unknown) =>
+    act(() => {
+      const f = container.querySelector<HTMLIFrameElement>(".compare-after")!;
+      window.dispatchEvent(new MessageEvent("message", { data, source: f.contentWindow }));
+    });
+  const state = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ choices: [], fields: {}, ranks: {}, sliders: {}, comments: [], ...extra });
+
+  it("Comment and Draw act on the newer screen; Send asks it for its notes and sends them with both ids", async () => {
+    const v1 = card(1, "layout.html");
+    const v2 = card(2, "layout-v2.html");
+    const { container } = await mount([v1, v2], v2);
+    fireEvent.click(screen.getByText("⇆ Compare"));
+    // The hidden screen pane has its own; these are the compare view's.
+    const pane = container.querySelector<HTMLElement>(".pane.compare")!;
+    const comment = within(pane).getByText("✎ Comment").closest("button")!;
+    expect(comment.lastElementChild?.textContent).toBe("C");
+    expect(within(pane).getByText("▭ Draw").closest("button")!.lastElementChild?.textContent).toBe("D");
+    const posted: unknown[] = [];
+    const after = container.querySelector<HTMLIFrameElement>(".compare-after")!;
+    after.contentWindow!.postMessage = ((m: unknown) => posted.push(m)) as never;
+    fireEvent.click(comment);
+    expect(posted.at(-1)).toEqual({ vc: "parent", type: "comment-mode", on: true });
+    // A forged message from the older screen's frame is not the newer screen's.
+    const beforeFrame = container.querySelector<HTMLIFrameElement>(".compare-before")!;
+    await act(() => window.dispatchEvent(new MessageEvent("message", { data: { vc: "screen", type: "state", state: state({ comments: [{ selector: "#x", note: "forged" }] }), summary: "" }, source: beforeFrame.contentWindow })));
+    expect(screen.queryByText(/1 comment/)).toBeNull();
+    const notes = state({ comments: [{ selector: "#title", note: "bigger" }], drawings: [{ x: 1, y: 2, w: 30, h: 20, width: 800, note: "gap", elements: [] }] });
+    await fromAfter(container, { vc: "screen", type: "state", state: notes, summary: "" });
+    expect(screen.getByText("1 comment · 1 drawing on layout-v2.html")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Message about layout-v2.html"), { target: { value: "closer to v1" } });
+    fireEvent.click(within(pane).getByText("Send to Claude"));
+    expect(posted.at(-1)).toEqual({ vc: "parent", type: "collect" });
+    await fromAfter(container, { vc: "screen", type: "collected", state: notes, summary: "" });
+    expect(sent.filter((m) => m.type === "compare-submit")).toEqual([
+      { type: "compare-submit", before: "s1", after: "s2", message: "closer to v1", result: { choices: [], fields: {}, ranks: {}, sliders: {}, comments: notes.comments, drawings: notes.drawings } },
+    ]);
+    // The server took them: the newer screen loads again, clean.
+    await sock.push({ type: "compare-sent", after: "s2" });
+    expect(container.querySelector(".compare-after")).not.toBe(after);
+    expect(screen.getByText("Comment or draw on layout-v2.html to send Claude notes")).toBeTruthy();
+  });
+});
