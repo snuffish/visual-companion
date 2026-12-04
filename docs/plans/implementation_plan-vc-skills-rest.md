@@ -2,7 +2,17 @@
 
 ## Status
 
-Planned. Not built.
+`/vc:testgap` built (2026-12-04), with these changes; the other five are planned, not built.
+
+- **Shared graph part (Open Question 4).** `_shared/graph.md` holds the graph commands (codegraph or `rg` import edges) and the lane and box rules (ids `l-…` and `n-…`, at most 25 boxes, lines only up to 12). `/vc:explain` and `/vc:onboard` point to it instead of explain's step 0, and their `USES` rows name it. `docs/writing-skills.md` lists it.
+- **Coverage per function.** `json-summary` alone has only per-file totals, so it cannot name untested functions or branches. The skill adds the `json` reporter (`coverage-final.json`, istanbul's `fnMap`/`f` and `branchMap`/`b`) for vitest and jest; coverage.py's `coverage.json` has `missing_lines` and `functions`. A coverage JSON newer than the last commit is read instead of running again.
+- **Churn and risk.** `git log --format=%h --name-only` counts commits per file (the box shows commits, as planned) instead of `--numstat` line counts. Risk is `(commits + fix commits) × (1 − lines covered %)`, so a fix counts twice. A source file missing from the coverage JSON was never loaded by a test and counts as 0 %. Risk classes are thirds of the highest risk, with a legend in words.
+- **Default area.** `src/`, `lib/`, or the repo when neither exists; the skill says which.
+- **Recommended verdicts.** **Write** for the top third by risk, **Later** for the rest, **Skip** for files a comment called generated or dead.
+- **No `why`.** testgap changes no file, so it does not call `mcp__vc__why`.
+- **Open Questions 1 and 5** applied as their Rec. The smoke test also expects `vc:testgap`.
+- **Branch.** Built on `claude/vc-testgap`, stacked on `claude/vc-onboard` (#29): `graph.md` changes onboard's `SKILL.md`, which is not on main yet.
+- **Real-session checks** are in `real-session-checks-testgap.md`, not run.
 
 ## Inputs
 
@@ -126,7 +136,7 @@ Fixture: a small Node script with a slow function; the e2e runs the helper on a 
 7. `/vc:api`: SKILL.md using the existing contract rows, the ✓/✗ check board, e2e on a fixture Express app, docs, checklist.
 8. Each step: `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`, the plugin smoke test; screenshot the new screens before reporting.
 
-## Open Questions (unresolved)
+## Open Questions (1, 4 and 5 answered by the testgap build, each as its Rec; the rest unresolved)
 
 1. **Order.** The roadmap lists upgrade first.
    Rec: testgap first. It is read-only and its heat map reuses explain's lanes, so it is the safest next skill; upgrade runs installs and needs the approved-run board proven first.
