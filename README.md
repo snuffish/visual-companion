@@ -5,7 +5,7 @@ A browser app on the Claude Agent SDK. Chat on the left; screens, questions with
 ![Visual Companion showing three header options with a recommendation and a slider](docs/images/screen.png)
 
 - [User guide](docs/guide.md): screens, comparing versions, build contracts and decision records, questions, approvals and handing back to the CLI.
-- [Skills](docs/skills.md): the `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:suggest`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade`, `/vc:schema` and `/vc:perf` commands, step by step.
+- [Skills](docs/skills.md): the `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:suggest`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade`, `/vc:schema`, `/vc:perf` and `/vc:api` commands, step by step.
 - [Writing a vc skill](docs/writing-skills.md): the shared parts and record tools a new `/vc:` skill is built on.
 - [Architecture](docs/architecture.md): how the server, the web app and the screen frames fit together, and the security model.
 

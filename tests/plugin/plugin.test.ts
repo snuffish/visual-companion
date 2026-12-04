@@ -70,6 +70,7 @@ describe("bundled plugin", () => {
     upgrade: ["screens.md", "resume.md", "cards.md", "record.md"],
     schema: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
     perf: ["screens.md", "resume.md", "cards.md", "record.md"],
+    api: ["screens.md", "resume.md", "cards.md", "mix.md", "record.md"],
   };
 
   it("every skill folder is in USES, so a new skill states the parts it is built on", () => {

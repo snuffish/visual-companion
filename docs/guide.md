@@ -181,6 +181,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 - **[`/vc:upgrade [<package>]`](skills.md#vcupgrade)** plans dependency upgrades as one card per package with the breaking changes that touch the repo, then runs only the install commands on the plan you send, batch by batch, and stops at the first red check.
 - **[`/vc:schema [<area or table>]`](skills.md#vcschema)** maps the data model as tables in lanes with their keys and relations, then gives a card per change with its draft migration SQL and risk to mark Do, Change or Drop. It runs no migration and edits no project file.
 - **[`/vc:perf <command>`](skills.md#vcperf)** profiles a slow command, test or local URL with a command you approve, draws the profile as a flame graph, and tries the fixes you mark Try, with before and after times. It commits nothing.
+- **[`/vc:api <route or resource>`](skills.md#vcapi)** changes an HTTP API: its endpoints as boxes, designs to pick or mix per endpoint, a contract of paths, shapes and status codes, then the build checked with requests to localhost on a ✓/✗ board.
 
 If the plugin does not load, vc prints a warning in the terminal it was started from, and the `/vc:` commands are missing.
 
