@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { logParts, RESULT_FIELDS, type ResultFieldValues } from "../../shared/result-fields.js";
+import { logParts, recommendationNote, RESULT_FIELDS, type ResultFieldValues } from "../../shared/result-fields.js";
 import { versionOf } from "../../shared/screen-versions.js";
 
 // A decision record is two files with one number and one slug in `docs/decisions/`: `NNNN-<slug>.json`,
@@ -145,10 +145,7 @@ export function renderRecordMd(r: DecisionRecord, jsonName: string): string {
   if (pick && (pick.choices.length || pick.recommended?.length || extra.items.length)) {
     out.push(`- **Picked:** ${pick.choices.length ? pick.choices.map((v) => named(v, pick.labels)).join(", ") : "no option"}`);
     out.push(...extra.items);
-    if (pick.recommended?.length) {
-      const verdict = pick.followedRecommendation === true ? "followed" : pick.followedRecommendation === false ? "overridden" : "no option picked";
-      out.push(`- **Recommended:** ${pick.recommended.map((v) => named(v, pick.labels)).join(", ")} (${verdict})`);
-    }
+    if (pick.recommended?.length) out.push(`- **Recommended:** ${pick.recommended.map((v) => named(v, pick.labels)).join(", ")} (${recommendationNote(pick.followedRecommendation, pick.fields.confidence)})`);
   } else out.push(`The mockup \`${r.mockup.screen}\` was agreed as shown.`);
   const message = (pick?.message ?? "").trim();
   if (message) out.push("", ...message.split("\n").map((l) => `> ${l}`.trimEnd()));

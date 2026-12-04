@@ -1,6 +1,6 @@
 // Wire types shared by the server and the web client. Type-only imports: the web build reads this file too.
 
-import type { CarriedFieldName, ResultFieldValues } from "./result-fields.js";
+import type { CarriedFieldName, Confidence, ResultFieldValues } from "./result-fields.js";
 
 export type ScreenResult = {
   choices: string[];
@@ -55,6 +55,8 @@ export type ScreenCard = {
   /** Set while the screen waits for the user: who asked, and when (ms). */
   asker?: Asker;
   openedAt?: number;
+  /** The lowest `data-confidence` on the screen's recommendation, read from its HTML: the inbox puts unsure ones first. */
+  confidence?: Confidence;
 };
 
 /**

@@ -8,7 +8,7 @@ import { checkScreenResult } from "../session/caps.js";
 import { followedRecommendation, VIA_VC_SHOW, writeDecisions } from "../decisions/decisions.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
 import { CAPS, type Asker, type ImageInput, type ScreenCard, type ScreenResult, type ScreenStatus } from "../../shared/protocol.js";
-import { carriedFields } from "../../shared/result-fields.js";
+import { carriedFields, lowestConfidence, type Confidence } from "../../shared/result-fields.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { earlierVersion } from "../../shared/screen-versions.js";
 import { MIX_WAIVED } from "../decisions/mix-gate.js";
@@ -33,6 +33,20 @@ export type ScreenEvents = { onScreen: (card: ScreenCard) => void; onClosed: (id
 
 /** A screen waiting for the user. `detached`: no tool call waits for it (`wait: false`, or brought back after a restart). */
 type OpenScreen = { card: ScreenCard; resolve: (o: BlockingOutcome) => void; detached: boolean };
+
+/**
+ * The lowest `data-confidence` a screen's HTML puts on a recommendation: on a `.recommended` tag or on
+ * a `[data-choice]` element. A small parse of start tags, so the inbox can sort before the screen loads;
+ * the runtime reads the same markup from the DOM for the result.
+ */
+export function screenConfidence(html: string): Confidence | undefined {
+  const levels: string[] = [];
+  for (const m of html.matchAll(/<[a-zA-Z][^>]*\bdata-confidence\s*=\s*["']?(high|medium|low)\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (/\bdata-choice\b/i.test(tag) || /\bclass\s*=\s*["'][^"']*\brecommended\b/i.test(tag)) levels.push(m[1]!.toLowerCase());
+  }
+  return lowestConfidence(levels);
+}
 
 /** Main's screens when no asker is named. */
 export const MAIN_ASKER: Asker = { kind: "main" };
@@ -159,7 +173,8 @@ export class ScreenBroker {
     }
     const last = this.shown[this.shown.length - 1];
     if (found.pending && last) {
-      const card = { ...last, asker: MAIN_ASKER, openedAt: this.now() };
+      const confidence = screenConfidence(this.html(last.id) ?? "");
+      const card: ScreenCard = { ...last, asker: MAIN_ASKER, openedAt: this.now(), ...(confidence ? { confidence } : {}) };
       this.shown[this.shown.length - 1] = card;
       this.open.set(card.id, { card, resolve: onAnswer, detached: true });
       this.readHead(card.id);
@@ -187,7 +202,8 @@ export class ScreenBroker {
     this.paths.set(id, path);
     if (opts.via) this.via.set(id, opts.via);
     this.total += 1;
-    const card: ScreenCard = { id, file, index: this.total, total: this.total, url: this.urlFor(id), asker, openedAt: this.now() };
+    const confidence = screenConfidence(html);
+    const card: ScreenCard = { id, file, index: this.total, total: this.total, url: this.urlFor(id), asker, openedAt: this.now(), ...(confidence ? { confidence } : {}) };
     const earlier = earlierVersion(this.shown.map((s) => s.file), file, replaces);
     if (earlier) {
       card.replaces = earlier;
@@ -227,7 +243,9 @@ export class ScreenBroker {
     const path = this.paths.get(w.card.id);
     if (!path) return { ok: false, error: `${file} has no file to update` };
     writeFileSync(path, html, { mode: 0o600 });
-    w.card = { ...w.card, rev: (w.card.rev ?? 0) + 1 };
+    const { confidence: _old, ...rest } = w.card;
+    const confidence = screenConfidence(html);
+    w.card = { ...rest, rev: (w.card.rev ?? 0) + 1, ...(confidence ? { confidence } : {}) };
     const i = this.shown.findIndex((c) => c.id === w.card.id);
     if (i >= 0) this.shown[i] = w.card;
     this.events.onScreen(w.card);

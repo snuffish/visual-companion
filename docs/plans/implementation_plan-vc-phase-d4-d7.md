@@ -110,6 +110,12 @@
   - at high, go ahead and list the choice in chat as a default the user can override;
   - a subagent follows the same rule.
 
+**Built (D6), with these changes from the text above:**
+- Several recommendations with different levels: the lowest counts, in the runtime and in the server's parse alike. A `data-confidence` on any other element is ignored, and so is a value other than high, medium or low.
+- The server's parse reads start tags only (a tag that carries `data-confidence` and either `data-choice` or a `recommended` class). It runs again on `update_screen`, and for a screen brought back after a restart.
+- `confidence` is a registry field with no line of its own: decisions.md, the record's `.md`, the export and `vc why` put it in the Recommended line, "Recommended: X (confidence low; followed)".
+- The inbox list tags low and medium screens (LOW, MEDIUM); high and unmarked carry no tag. "Next after Send" follows the same order.
+
 ## D7. "Why is this here?" from the live app
 
 - Pick in the Live pane also asks the server, with protocol `live-why {source?, selector}`:

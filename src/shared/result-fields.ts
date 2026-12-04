@@ -50,7 +50,26 @@ export type ResultFieldValues = {
   theme?: "dark";
   /** The user sent the recommendation as it was, with Accept recommended (one click, D4). */
   acceptedDefault?: true;
+  /** How sure Claude was of its recommendation (`data-confidence`); the lowest when several are marked. */
+  confidence?: Confidence;
 };
+
+/** `data-confidence` on a recommendation, most sure first. */
+export const CONFIDENCE_LEVELS = ["high", "medium", "low"] as const;
+export type Confidence = (typeof CONFIDENCE_LEVELS)[number];
+
+/** The least sure of the levels given; undefined when none is valid. */
+export function lowestConfidence(levels: unknown[]): Confidence | undefined {
+  let worst = -1;
+  for (const l of levels) worst = Math.max(worst, CONFIDENCE_LEVELS.indexOf(l as Confidence));
+  return worst < 0 ? undefined : CONFIDENCE_LEVELS[worst];
+}
+
+/** The note after "Recommended: X": "confidence low; followed", or "followed" when no confidence was marked. */
+export function recommendationNote(followed: boolean | null | undefined, confidence: Confidence | undefined, overridden = "overridden"): string {
+  const v = followed === true ? "followed" : followed === false ? overridden : "no option picked";
+  return confidence ? `confidence ${confidence}; ${v}` : v;
+}
 
 export type TextEdit = { selector: string; choice?: string; before: string; after: string };
 
@@ -172,6 +191,7 @@ export const FIELD_VIEWS: { [K in ResultFieldName]: FieldView<K> } = {
   viewport: { summary: { slot: "end", text: (v) => `${v} px` } },
   theme: { summary: { slot: "end", text: () => "dark" } },
   acceptedDefault: {},
+  confidence: {},
 };
 
 // --- the fields -------------------------------------------------------------------------------
@@ -410,8 +430,18 @@ const acceptedDefault = {
   html: () => ({ item: "<li><b>Accepted the recommendation</b> in one click</li>" }),
 } satisfies ResultField<"acceptedDefault">;
 
+// No log or html of its own: the "Recommended" line names it (recommendationNote).
+const confidence = {
+  name: "confidence",
+  carries: false,
+  check: (raw) => {
+    if (!(CONFIDENCE_LEVELS as readonly unknown[]).includes(raw)) throw new Error("confidence must be high, medium or low");
+    return raw as Confidence;
+  },
+} satisfies ResultField<"confidence">;
+
 /** Every optional field, in the order renderers list them. */
-export const RESULT_FIELDS = [mix, mixSeen, verdict, drawings, scores, edits, tokens, viewport, theme, acceptedDefault] as const;
+export const RESULT_FIELDS = [mix, mixSeen, verdict, drawings, scores, edits, tokens, viewport, theme, acceptedDefault, confidence] as const;
 
 type AnyField = { [K in ResultFieldName]: ResultField<K> }[ResultFieldName];
 const fields = RESULT_FIELDS as readonly AnyField[];

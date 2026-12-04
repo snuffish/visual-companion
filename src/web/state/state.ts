@@ -112,9 +112,13 @@ export type Action =
   /** The user opened an inbox screen in the pane. */
   | { type: "view-screen"; id: string };
 
-/** Inbox order: oldest first. */
+/** Where a screen's confidence puts it in the inbox: unsure first, unmarked between medium and high. */
+const CONFIDENCE_RANK: Record<string, number> = { low: 0, medium: 1, high: 3 };
+const confidenceRank = (c: ScreenCard) => (c.confidence ? CONFIDENCE_RANK[c.confidence]! : 2);
+
+/** Inbox order: low, medium, unmarked, high confidence; ties oldest first. */
 export function inboxOrder(list: ScreenCard[]): ScreenCard[] {
-  return [...list].sort((a, b) => (a.openedAt ?? 0) - (b.openedAt ?? 0));
+  return [...list].sort((a, b) => confidenceRank(a) - confidenceRank(b) || (a.openedAt ?? 0) - (b.openedAt ?? 0));
 }
 
 export function reduce(s: State, a: Action): State {

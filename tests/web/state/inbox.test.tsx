@@ -118,3 +118,12 @@ describe("Inbox in the pane (D4)", () => {
     expect(container.querySelector("iframe.screen-frame")?.getAttribute("src")).toContain("/b");
   });
 });
+
+describe("inbox order with confidence (D6)", () => {
+  it("low, medium, unmarked, high; ties oldest first", async () => {
+    const { inboxOrder } = await import("../../../src/web/state/state");
+    const c = (id: string, t: number, confidence?: ScreenCard["confidence"]) => ({ ...card(id, t), ...(confidence ? { confidence } : {}) });
+    const order = inboxOrder([c("h", 1, "high"), c("u", 2), c("m", 3, "medium"), c("l2", 5, "low"), c("l1", 4, "low")]);
+    expect(order.map((x) => x.id)).toEqual(["l1", "l2", "m", "u", "h"]);
+  });
+});

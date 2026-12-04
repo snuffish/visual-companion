@@ -41,3 +41,15 @@ describe("Accept recommended in the frame (D4)", () => {
     expect(posted).toContainEqual({ vc: "screen", type: "accept", available: false });
   });
 });
+
+describe("confidence in the frame (D6)", () => {
+  it("reads data-confidence off the recommendation, lowest first; none without a recommendation", () => {
+    document.body.innerHTML = `<main id="vc-screen"><div class="options">
+      <div class="option" data-choice="a" data-confidence="medium"><h3>A <span class="recommended">Recommended</span></h3></div>
+      <div class="option" data-choice="b"><h3>B <span class="recommended" data-confidence="high">Recommended</span></h3></div>
+    </div></main>`;
+    expect(install(document, () => {}).state().confidence).toBe("medium");
+    document.body.innerHTML = `<main id="vc-screen"><div class="options"><div class="option" data-choice="a" data-confidence="low"><h3>A</h3></div></div></main>`;
+    expect(install(document, () => {}).state()).not.toHaveProperty("confidence");
+  });
+});

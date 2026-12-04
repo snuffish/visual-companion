@@ -59,6 +59,14 @@ When a screen asks the user to choose, put your recommendation at the top with t
 `<div class="recommend"><b>My recommendation: B.</b> Why, in two or three sentences, and what it costs.</div>`
 and mark that option's title with `<span class="recommended">Recommended</span>`.
 
+Say how sure you are: add `data-confidence="high"`, `"medium"` or `"low"` to that `.recommended` tag (`<span class="recommended" data-confidence="medium">Recommended</span>`). The user's inbox puts unsure questions first, and the result carries it back as `confidence`.
+
+### Ask only where you are unsure
+
+- Show a screen for a choice only when your confidence in the recommendation is medium or low.
+- At high confidence, don't ask: go ahead with it, and list the choice in chat as a default the user can override ("Defaults I took: … say if you want another").
+- A subagent follows the same rule.
+
 ## Mockups that will be built
 
 When a pick will become code, the build must look like the mockup, not like a paraphrase of it. Prose descriptions lose details, and a builder's design-system default quietly replaces them.

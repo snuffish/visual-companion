@@ -63,6 +63,11 @@ export function InboxButton(props: { items: ScreenCard[]; current: string | null
                 }}
               >
                 <span className="inbox-file">{c.file}</span>
+                {c.confidence && c.confidence !== "high" && (
+                  <span className={`inbox-conf ${c.confidence}`} title={`Claude is ${c.confidence === "low" ? "unsure" : "fairly sure"} of its recommendation`}>
+                    {c.confidence}
+                  </span>
+                )}
                 <span className={`inbox-tag ${c.asker?.kind ?? "main"}`}>{askerTag(c.asker)}</span>
                 <span className="inbox-age">{age(c.openedAt, now)}</span>
               </button>

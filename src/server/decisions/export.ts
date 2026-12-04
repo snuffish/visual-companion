@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import type { Contract } from "./contract.js";
 import type { PickLine } from "./decisions.js";
-import { htmlParts } from "../../shared/result-fields.js";
+import { htmlParts, recommendationNote } from "../../shared/result-fields.js";
 import { CODE_CSS, readCode, renderCode } from "../screens/compare-code.js";
 
 type LogLine = Record<string, unknown>;
@@ -71,10 +71,7 @@ function answer(p: PickLine & LogLine, contentRoot: string): string {
   const out: string[] = [];
   const choices = p.choices ?? [];
   out.push(`<li><b>Picked:</b> ${choices.length ? choices.map((c) => named(c, p.labels)).join(", ") : "no option"}</li>`);
-  if (p.recommended?.length) {
-    const verdict = p.followedRecommendation === true ? "followed" : p.followedRecommendation === false ? "<b>overridden</b>" : "no option picked";
-    out.push(`<li><b>Recommended:</b> ${p.recommended.map((c) => named(c, p.labels)).join(", ")} (${verdict})</li>`);
-  }
+  if (p.recommended?.length) out.push(`<li><b>Recommended:</b> ${p.recommended.map((c) => named(c, p.labels)).join(", ")} (${recommendationNote(p.followedRecommendation, p.confidence, "<b>overridden</b>")})</li>`);
   const extra = htmlParts(p, { esc, named: (v) => named(v, p.labels), image: (path) => inlineImage(contentRoot, path) });
   out.push(...extra.items);
   if (p.head) out.push(`<li><b>Code at:</b> <code>${esc(p.head.slice(0, 12))}</code></li>`);

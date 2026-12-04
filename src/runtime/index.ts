@@ -101,6 +101,7 @@ export function install(doc: Document, post: Post): Runtime {
     const tokens = view.changed();
     const viewport = view.viewport();
     const theme = view.theme();
+    const confidence = rec.length ? inputs.confidence() : undefined;
     const extra = {
       ...(m ? { mix: m } : {}),
       ...(shapes.length ? { drawings: shapes } : {}),
@@ -110,6 +111,7 @@ export function install(doc: Document, post: Post): Runtime {
       ...(tokens ? { tokens } : {}),
       ...(viewport ? { viewport } : {}),
       ...(theme ? { theme } : {}),
+      ...(confidence ? { confidence } : {}),
     };
     const named = [...picked, ...rec, ...notes.flatMap((n) => (n.choice ? [n.choice] : [])), ...namedChoices(extra)];
     return {

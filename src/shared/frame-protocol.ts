@@ -51,6 +51,8 @@ export type ScreenState = {
   theme?: "dark";
   /** Sent with Accept recommended: the recommended choices, as they were, in one click. */
   acceptedDefault?: true;
+  /** The lowest `data-confidence` on the screen's recommendation. */
+  confidence?: "high" | "medium" | "low";
 };
 
 /** The tools of Draw mode. */

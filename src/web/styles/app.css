@@ -450,3 +450,6 @@ button .kbd { margin: 0; padding: 0 4px; border-color: currentColor; border-bott
 .sfoot .accept + .send { margin-left: 0; }
 .sfoot .accept:hover:not(:disabled) { background: #e8f1fc; }
 .sfoot .accept:disabled { opacity: .45; }
+.inbox-conf { flex: none; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.inbox-conf.low { background: #fde8e7; color: #b3261e; }
+.inbox-conf.medium { background: #fff3d6; color: #8a5a00; }

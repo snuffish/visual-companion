@@ -1,3 +1,4 @@
+import { recommendationNote, type Confidence } from "../../shared/result-fields.js";
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { activeRecords, findRecord, loadRecords, RECORDS_DIR, type DecisionRecord, type FoundRecord, type JsonRecord } from "./records.js";
@@ -20,6 +21,8 @@ export type WhyEntry = {
   recommended: string[];
   /** true followed, false overridden, null no recommendation or nothing picked. */
   followed: boolean | null;
+  /** How sure Claude said it was of the recommendation, when it marked it (D6). */
+  confidence: Confidence | null;
   message: string | null;
   scores: Record<string, Record<string, number>> | null;
   comments: { selector: string; note: string }[];
@@ -82,6 +85,7 @@ export function whyEntry(f: JsonRecord, match: WhyEntry["match"], text: string |
     picked: pick?.choices.map((c) => (pick.labels?.[c] ? `${pick.labels[c]} (${c})` : c)) ?? [],
     recommended: pick?.recommended?.map((c) => (pick.labels?.[c] ? `${pick.labels[c]} (${c})` : c)) ?? [],
     followed: pick?.followedRecommendation ?? null,
+    confidence: pick?.fields.confidence ?? null,
     message: pick?.message ?? null,
     scores: pick?.fields.scores ?? null,
     comments: pick?.comments ?? [],
@@ -179,7 +183,7 @@ export function formatEntry(e: WhyEntry): string[] {
   const out = [`${e.id}  ${e.topic}  ${e.status}${e.supersededBy ? ` by ${e.supersededBy}` : ""}  ${e.date}${e.match === "line" ? "  (wrote this line)" : ""}`];
   out.push(`  Record:      ${e.record}`);
   if (e.picked.length || e.recommended.length) out.push(`  Picked:      ${e.picked.join(", ") || "no option"}`);
-  if (e.recommended.length) out.push(`  Recommended: ${e.recommended.join(", ")} (${e.followed === true ? "followed" : e.followed === false ? "overridden" : "no option picked"})`);
+  if (e.recommended.length) out.push(`  Recommended: ${e.recommended.join(", ")} (${recommendationNote(e.followed, e.confidence ?? undefined)})`);
   if (e.message) out.push(`  Message:     ${e.message.replace(/\s+/g, " ").slice(0, 300)}`);
   if (e.scores) {
     const totals = Object.entries(e.scores).map(([opt, s]) => `${opt} ${Object.values(s).reduce((a, b) => a + b, 0)}`);
