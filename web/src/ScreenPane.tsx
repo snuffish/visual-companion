@@ -194,7 +194,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   };
   const TOOL_BUTTONS: { tool: DrawTool; label: string; title: string }[] = [
     { tool: "box", label: "▭ Box (B)", title: "Drag a box over an area" },
-    { tool: "pen", label: "〰 Pen (P)", title: "Draw freehand: circle or underline something; strokes share one note until you type it" },
+    { tool: "pen", label: "〰 Pen (W)", title: "Draw freehand: circle or underline something; strokes share one note until you type it" },
     { tool: "arrow", label: "↗ Arrow (A)", title: "Drag from one thing to another; Claude reads it as from → to" },
   ];
 

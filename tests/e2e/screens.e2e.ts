@@ -130,7 +130,7 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     const html = `<div style="padding:60px;display:flex;gap:160px"><div id="a" style="width:120px;height:80px;background:rgb(0,128,255)"></div><div id="b" style="width:120px;height:80px;background:rgb(0,200,0)"></div></div>`;
     const outcome = hub.screens.show("mark.html", html);
     await page.getByRole("button", { name: "▭ Draw (D)" }).click();
-    await page.getByRole("radio", { name: "〰 Pen (P)" }).click();
+    await page.getByRole("radio", { name: "〰 Pen (W)" }).click();
     const a = (await frame(page).locator("#a").boundingBox())!;
     const b = (await frame(page).locator("#b").boundingBox())!;
     const [cx, cy] = [a.x + a.width / 2, a.y + a.height / 2];

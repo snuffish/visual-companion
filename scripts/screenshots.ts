@@ -215,7 +215,7 @@ const STAGES: Stage[] = [
       await page.mouse.up();
       await frame.locator(".vc-box-note textarea").fill("Tabs feel cramped next to the title");
       // A pen mark: a loop around option A's header and an arrow from it to option B's.
-      await page.getByRole("radio", { name: "〰 Pen (P)" }).click();
+      await page.getByRole("radio", { name: "〰 Pen (W)" }).click();
       const headA = (await frame.locator('[data-choice="a"] .wf-head').boundingBox())!;
       const headB = (await frame.locator('[data-choice="b"] .wf-head').boundingBox())!;
       const [cx, cy, rx, ry] = [headA.x + headA.width / 2, headA.y + headA.height / 2, headA.width / 2 + 10, headA.height / 2 + 10];

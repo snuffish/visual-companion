@@ -665,7 +665,7 @@ export function install(doc: Document, post: Post): Runtime {
     }
   };
 
-  // ---- Drawings in draw mode (pane button or key D), each with a note. Tools (B/P/A in draw mode):
+  // ---- Drawings in draw mode (pane button or key D), each with a note. Tools (B/W/A in draw mode):
   // Box drags a box; Pen and Arrow add strokes and arrows to the open mark, which shares one note.
   const SVG = "http://www.w3.org/2000/svg";
   /** `frame`: the box's div, or the mark's SVG. A mark stays open for more strokes until `closed`. */
@@ -1004,8 +1004,8 @@ export function install(doc: Document, post: Post): Runtime {
     } else if (e.key === "Escape" && drawing) {
       setDrawMode(false);
       postDrawMode();
-    } else if (drawing && !e.altKey && /^[bpa]$/i.test(e.key)) {
-      setTool(({ b: "box", p: "pen", a: "arrow" } as const)[e.key.toLowerCase() as "b" | "p" | "a"]);
+    } else if (drawing && !e.altKey && /^[bwa]$/i.test(e.key)) {
+      setTool(({ b: "box", w: "pen", a: "arrow" } as const)[e.key.toLowerCase() as "b" | "w" | "a"]);
       postDrawMode();
     } else if (drawing && !e.altKey && /^z$/i.test(e.key)) {
       undoPart();

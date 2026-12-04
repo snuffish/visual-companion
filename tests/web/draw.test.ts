@@ -139,12 +139,12 @@ function fresh() {
 }
 
 describe("web/src/screen-runtime/runtime.ts pen and arrow", () => {
-  it("B, P and A switch the tool in draw mode; D keeps the last tool; outside draw mode B is forwarded", () => {
+  it("B, W and A switch the tool in draw mode; D keeps the last tool; outside draw mode B is forwarded", () => {
     const { rt, doc, sent, key } = fresh();
     key("b");
     expect(sent).toContainEqual({ vc: "screen", type: "key", key: "b", code: "", shift: false, alt: false });
     key("d");
-    key("p");
+    key("w");
     expect(sent.at(-1)).toEqual({ vc: "screen", type: "draw-mode", on: true, tool: "pen" });
     expect(doc.body.classList.contains("vc-tool-pen")).toBe(true);
     key("a");
@@ -190,7 +190,7 @@ describe("web/src/screen-runtime/runtime.ts pen and arrow", () => {
     key("Enter");
     stroke([20, 245], [100, 245]);
     key("b");
-    key("p");
+    key("w");
     stroke([20, 405], [100, 405]);
     expect(rt.state().drawings).toHaveLength(3);
   });
@@ -243,7 +243,7 @@ describe("web/src/screen-runtime/runtime.ts pen and arrow", () => {
     const { rt, stroke, key } = fresh();
     rt.setDrawMode(true);
     for (let i = 0; i < 6; i++) stroke([i * 20, 600], [i * 20 + 15, 615]);
-    key("p");
+    key("w");
     for (let i = 0; i < 6; i++) {
       stroke([i * 20, 700], [i * 20 + 15, 700]);
       key("Enter");
