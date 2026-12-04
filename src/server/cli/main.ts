@@ -7,7 +7,7 @@ import { Agent, editTarget, hasPluginCommands } from "../agent/agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
-import { allDecisions, latestDecisions, revokeRecord, runWhy } from "./decisions.js";
+import { allDecisions, listRecords, latestDecisions, revokeRecord, runWhy } from "./decisions.js";
 import { repoRoot } from "../decisions/decision-record.js";
 import { repoPath, why } from "../decisions/why.js";
 import { annotations, formatReport } from "../decisions/check.js";
@@ -125,6 +125,7 @@ async function main(): Promise<number> {
     try {
       const rv = args.decisions.revoke;
       if (rv) process.stdout.write(revokeRecord(await repoRoot(process.cwd()), rv.id, rv.reason));
+      else if (args.decisions.records) process.stdout.write(listRecords(await repoRoot(process.cwd())));
       else process.stdout.write(args.decisions.all ? allDecisions(at) : latestDecisions(at));
     } catch (e) {
       process.stderr.write(`vc: ${(e as Error).message}\n`);

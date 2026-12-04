@@ -1,9 +1,10 @@
 import type { UIMessage } from "@tanstack/ai";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SEARCH_MIN, type SessionMatch, type SessionSummary } from "../../shared/protocol";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { SEARCH_MIN, type RecordSummary, type SessionMatch, type SessionSummary } from "../../shared/protocol";
 import { ChatItem } from "../chat/ChatItem";
 import { Kbd, OverlayScope } from "../chrome/Hotkeys";
+import { DecisionsBody } from "./DecisionsTab";
 
 export type HistoryProps = {
   sessions: SessionSummary[] | null;
@@ -21,7 +22,14 @@ export type HistoryProps = {
   onContinue: (sessionId: string) => void;
   onNew: () => void;
   onClose: () => void;
+  /** The Decisions tab: the repository's decision records, and the one opened last. */
+  records?: { root: string; list: RecordSummary[] } | null;
+  record?: { id: string; md: string; mockupUrl: string | null } | null;
+  onListRecords?: () => void;
+  onOpenRecord?: (id: string) => void;
 };
+
+export type HistoryTab = "sessions" | "decisions";
 
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
@@ -73,11 +81,31 @@ export function talkOnly(messages: UIMessage[]): UIMessage[] {
   });
 }
 
-/** Past sessions across projects: search, a read-only preview, and Fork and continue. */
+/** Past sessions across projects (search, a read-only preview, Fork and continue), and the repository's decision records. */
 export function HistoryPanel(props: HistoryProps) {
+  const [tab, setTab] = useState<HistoryTab>("sessions");
+  const { onListRecords } = props;
+  const show = (t: HistoryTab) => {
+    setTab(t);
+    if (t === "decisions") onListRecords?.();
+  };
+  const tabs = (
+    <div className="history-tabs" role="tablist" aria-label="History">
+      <button role="tab" aria-selected={tab === "sessions"} onClick={() => show("sessions")}>
+        Sessions
+      </button>
+      <button role="tab" aria-selected={tab === "decisions"} onClick={() => show("decisions")}>
+        Decisions
+      </button>
+    </div>
+  );
   return (
     <OverlayScope scope="history">
-      <HistoryBody {...props} />
+      {tab === "sessions" ? (
+        <HistoryBody {...props} tabs={tabs} />
+      ) : (
+        <DecisionsBody records={props.records ?? null} record={props.record ?? null} onOpen={(id) => props.onOpenRecord?.(id)} onClose={props.onClose} tabs={tabs} />
+      )}
     </OverlayScope>
   );
 }
@@ -131,7 +159,7 @@ const groupSelector = (key: string) => `.history-group-toggle[data-group="${key}
 /** Focus is on a session or a group header: arrow moves take it along. */
 const focusInList = () => document.activeElement instanceof HTMLElement && Boolean(document.activeElement.closest(".history-item, .history-group-toggle"));
 
-function HistoryBody(props: HistoryProps) {
+function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   /** The group header the arrow keys are on; null while they are on the selected session. */
@@ -287,6 +315,7 @@ function HistoryBody(props: HistoryProps) {
     <div className="history" role="dialog" aria-modal="true" aria-label="Session history">
       <div className="history-list">
         <div className="history-top">
+          {props.tabs}
           <div className="history-head">
             <input
               ref={searchBox}

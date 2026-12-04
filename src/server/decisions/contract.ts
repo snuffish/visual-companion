@@ -70,6 +70,8 @@ const ORDER: ContractState[] = ["proposed", "agreed", "built", "compared", "appr
 export class ContractStore {
   private byScreen = new Map<string, Contract>();
   private active: string | null = null;
+  /** The decision record a save of an approved contract would supersede (set by the Hub). */
+  supersedeHint: (c: Contract) => string | null = () => null;
 
   constructor(
     private files: SessionFiles,
@@ -95,6 +97,8 @@ export class ContractStore {
     if (!c) return null;
     const status: ContractStatus = { screen: c.screen, state: c.state, rows: c.rows.length, open: c.rows.filter((r) => !r.agreed).length };
     if (c.recorded) status.recorded = c.recorded;
+    const supersedes = c.state === "approved" && !c.recorded ? this.supersedeHint(c) : null;
+    if (supersedes) status.supersedes = supersedes;
     return status;
   }
 

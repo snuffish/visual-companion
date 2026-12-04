@@ -77,6 +77,7 @@ body.resizing iframe { pointer-events: none; }
 .contract-step.open { color: #ff9f0a; margin-right: 4px; }
 .contract-save { margin-left: 6px; font-size: 11px; padding: 1px 8px; border-radius: 8px; border: 1px solid #5ad27a; background: transparent; color: #5ad27a; cursor: pointer; }
 .contract-save:hover { background: #5ad27a22; }
+.contract-step.supersedes { color: #ff9f0a; white-space: nowrap; }
 .contract-arrow { color: #636366; margin-right: 4px; }
 /* Alerts bell (top bar), same popover as the meter */
 .alerts-pop { width: 280px; }
@@ -359,6 +360,23 @@ button .kbd { margin: 0; padding: 0 4px; border-color: currentColor; border-bott
 .history-note { padding: 6px 12px; font-size: 11px; color: #a1a1a6; border-bottom: 1px solid #2c2c2e; }
 .history-chat { flex: 1; }
 .history-empty { padding: 16px 12px; font-size: 12px; color: #8e8e93; }
+
+/* History: Sessions | Decisions tabs, and the decision records */
+.history-tabs { display: flex; gap: 2px; padding: 10px 10px 0; }
+.history-tabs button { flex: 1; background: none; border: 1px solid #3a3a3c; color: #a1a1a6; font-size: 12px; padding: 4px 8px; border-radius: 6px; }
+.history-tabs button[aria-selected="true"] { background: #3a3a3c; color: #fff; border-color: #48484a; }
+.record-status { flex-shrink: 0; font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 8px; border: 1px solid; text-transform: lowercase; }
+.record-status.active { color: #30d158; border-color: #30d15866; background: #30d1581a; }
+.record-status.superseded { color: #ff9f0a; border-color: #ff9f0a66; background: #ff9f0a1a; }
+.record-status.revoked, .record-status.invalid { color: #ff453a; border-color: #ff453a66; background: #ff453a1a; }
+.record-status.legacy { color: #8e8e93; border-color: #48484a; }
+.record-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; font-size: 11px; color: #a1a1a6; border-bottom: 1px solid #2c2c2e; }
+.record-links button { font-size: 11px; padding: 1px 8px; border-radius: 8px; border: 1px solid #0a84ff; background: transparent; color: #64d2ff; cursor: pointer; }
+.record-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+.record-mockup { flex-shrink: 0; width: 100%; height: 360px; border: 1px solid #3a3a3c; border-radius: 8px; background: #fff; }
+.record-md { font-size: 13px; line-height: 1.5; }
+.record-md table { border-collapse: collapse; font-size: 12px; }
+.record-md th, .record-md td { border: 1px solid #3a3a3c; padding: 3px 6px; text-align: left; }
 .slash-menu { position: absolute; left: 12px; right: 12px; bottom: 100%; margin: 0 0 4px; padding: 4px; list-style: none; max-height: 260px; overflow-y: auto; background: #2d2d2f; border: 1px solid #424245; border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); z-index: 20; }
 .slash-menu li { display: flex; gap: 8px; align-items: baseline; padding: 5px 8px; border-radius: 5px; cursor: pointer; min-width: 0; }
 .slash-menu li.on { background: #0a84ff; color: #fff; }

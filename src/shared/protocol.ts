@@ -73,7 +73,28 @@ export type SessionSettings = { model: string | null; effort: EffortLevel | null
 export type ContractState = "proposed" | "agreed" | "built" | "compared" | "approved";
 /** What the header chip shows of the current contract. */
 /** `recorded`: the decision record "Save to repo" wrote, relative to the repository root. */
-export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number; recorded?: string };
+/** `supersedes`: the decision record Save to repo would mark superseded (approved and not saved yet). */
+export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number; recorded?: string; supersedes?: string };
+
+/** One decision record in `docs/decisions`, for the History panel's Decisions tab. */
+export type RecordSummary = {
+  id: string;
+  /** "legacy": a `.md` with no JSON (not checked); "invalid": the JSON does not read. */
+  status: "active" | "superseded" | "revoked" | "legacy" | "invalid";
+  title: string;
+  topic: string | null;
+  date: string | null;
+  /** The mockup's file name. */
+  screen: string | null;
+  files: string[];
+  /** One line: what was picked. */
+  pick: string | null;
+  supersedes: string | null;
+  supersededBy: string | null;
+  revoked: string | null;
+  hasMockup: boolean;
+  error?: string;
+};
 
 export type SessionContext = {
   cwd: string;
@@ -182,6 +203,10 @@ export type ServerMsg =
   | { type: "session-preview"; sessionId: string; cwd: string; messages: unknown[] }
   /** Answer to search-sessions: listed sessions whose conversation mentions `query`, newest first. */
   | { type: "session-matches"; query: string; matches: SessionMatch[] }
+  /** Answer to list-records: the repository's decision records, newest first. */
+  | { type: "records"; root: string; records: RecordSummary[] }
+  /** Answer to open-record: its Markdown, and where the frame shows its mockup copy (null when there is none). */
+  | { type: "record"; id: string; md: string; mockupUrl: string | null }
   | {
       type: "hello";
       context: SessionContext;
@@ -257,6 +282,9 @@ export type ClientMsg =
   | { type: "preview-session"; sessionId: string }
   /** Search the conversations of the sessions list-sessions returned last. */
   | { type: "search-sessions"; query: string }
+  /** The decision records of the session folder's repository (read-only). */
+  | { type: "list-records" }
+  | { type: "open-record"; id: string }
   /** Continue a past session here, as a fork: the original transcript is left as it was. */
   | { type: "switch-session"; sessionId: string }
   /** Start a fresh session in the current folder. */

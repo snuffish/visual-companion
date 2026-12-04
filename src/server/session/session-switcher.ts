@@ -8,6 +8,8 @@ import type { Client } from "./hub-types.js";
 
 /** Messages that still work after the agent stopped: they are how the user moves on. */
 export const HISTORY_TYPES = new Set(["list-sessions", "preview-session", "search-sessions", "switch-session", "new-session", "resume-session"]);
+/** The Decisions tab's messages: read-only, answered while stopped too. */
+export const RECORD_TYPES = new Set(["list-records", "open-record"]);
 
 /** Back to the terminal: the command that resumes the session there, or starts Claude Code in the folder. */
 export function handoverFor(context: SessionContext, agentSession: string | null, resultPath: string): Handover {

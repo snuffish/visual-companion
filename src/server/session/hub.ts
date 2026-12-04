@@ -13,7 +13,8 @@ import type { EditInput } from "../agent/agent.js";
 import type { HubCore } from "./hub-core.js";
 import { ScreenController } from "./screen-controller.js";
 import { SettingsController } from "./settings-controller.js";
-import { handoverFor, HISTORY_TYPES, SessionSwitcher } from "./session-switcher.js";
+import { handoverFor, HISTORY_TYPES, RECORD_TYPES, SessionSwitcher } from "./session-switcher.js";
+import { RecordsView } from "./records-view.js";
 import { ChatController } from "./chat-controller.js";
 import { Tabs } from "./tabs.js";
 import { AgentStatus } from "./agent-status.js";
@@ -53,6 +54,8 @@ export class Hub {
   private settings: SettingsController;
   private switcher: SessionSwitcher;
   private chat: ChatController;
+  /** The Decisions tab and the chip's "supersedes NNNN". */
+  readonly records: RecordsView;
 
   constructor(private opts: HubOptions) {
     this.clock = opts.clock ?? realClock;
@@ -97,6 +100,17 @@ export class Hub {
     this.settings = new SettingsController(core, opts.settings);
     this.switcher = new SessionSwitcher(core, this.screens);
     this.chat = new ChatController(core);
+    this.records = new RecordsView(core);
+    this.contracts.supersedeHint = (c) => this.records.supersedes(c);
+    this.refreshRecordsRoot();
+  }
+
+  /** Finds the session folder's repository for the records view, then refreshes the chip. */
+  private refreshRecordsRoot(): void {
+    this.records.refreshRoot().then(
+      () => this.contracts.current() && this.broadcast({ type: "contract", contract: this.contracts.status() }),
+      () => undefined,
+    );
   }
 
   /** The agent's Stop hook: the contract reminder, only while a tab is open to compare in. */
@@ -183,6 +197,7 @@ export class Hub {
       this.opts.onBusyChanged?.(false);
     }
     this.broadcast(this.hello());
+    this.refreshRecordsRoot();
   }
 
   /** History and switching are wired after construction: they need the agent launcher in main. */
@@ -262,6 +277,7 @@ export class Hub {
     if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
     if (this.handover) return client.send({ type: "error", message: "This session has stopped." });
     if (HISTORY_TYPES.has(msg.type)) return void this.switcher.answer(client, msg);
+    if (RECORD_TYPES.has(msg.type)) return void this.records.answer(client, msg);
     if (this.stopped) return client.send({ type: "error", message: "This session has stopped." });
     switch (msg.type) {
       case "send":

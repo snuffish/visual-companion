@@ -25,7 +25,7 @@ export type VcArgs = {
   /** `vc show <file>`: send one screen to the running vc and print the answer. */
   show: { file: string; port: number | null; timeoutSec: number | null } | null;
   /** `vc decisions [--all]`: print this repo's decision log; `revoke`: mark a record revoked. */
-  decisions: { all: boolean; revoke?: { id: string; reason: string } } | null;
+  decisions: { all: boolean; records?: boolean; revoke?: { id: string; reason: string } } | null;
   /** `vc why <path[:line] | NNNN> [--json]`: the decision records behind a file, a line or a number. */
   why: { target: string; json: boolean } | null;
   /** `vc check`: decision records against the code, for CI. */
@@ -44,7 +44,7 @@ export type CheckArgs = {
 
 export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>] [--dev]
        vc show <file.html> [--port <n>] [--timeout <seconds>]
-       vc decisions [--all]
+       vc decisions [--all | --records]
        vc decisions revoke <NNNN> --reason <text>
        vc why <path[:line] | NNNN> [--json]
        vc check [--base <ref>] [--url <http://localhost:PORT>] [--tolerance <points>] [--only <NNNN,…>] [--fail-on warn] [--json]
@@ -54,7 +54,8 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
                   and print show_screen's JSON. --port picks a vc when several run; --timeout gives up after
                   that many seconds. Exit 0 sent, 3 not sent (superseded, cancelled, timed out), 1 error.
   decisions       Print the decision log of this repository's last vc session as markdown;
-                  --all prints every vc session of the repository, oldest first.
+                  --all prints every vc session of the repository, oldest first; --records lists the decision
+                  records in docs/decisions instead (active, superseded, revoked, legacy).
                   revoke marks decision record NNNN in docs/decisions revoked, with the reason.
   why             Print the active decision records that own a file, newest first; with :line, the ones
                   whose build wrote that line (git blame); with a record number, that record.
@@ -106,8 +107,8 @@ export function parseArgs(argv: string[]): VcArgs {
   }
   if (argv[0] === "decisions") {
     const rest = argv.slice(1);
-    if (rest.some((a) => a !== "--all")) throw new UsageError("vc decisions takes only --all");
-    out.decisions = { all: rest.length > 0 };
+    if (rest.length > 1 || rest.some((a) => a !== "--all" && a !== "--records")) throw new UsageError("vc decisions takes only --all or --records");
+    out.decisions = rest[0] === "--records" ? { all: false, records: true } : { all: rest.length > 0 };
     return out;
   }
   if (argv[0] === "doctor") {

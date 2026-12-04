@@ -2,7 +2,8 @@ import { readResultsLog, renderDecisions } from "../decisions/decisions.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { repoRoot } from "../decisions/decision-record.js";
-import { findRecord, setRecordStatus } from "../decisions/records.js";
+import { findRecord, loadRecords, setRecordStatus } from "../decisions/records.js";
+import { summarize } from "../session/records-view.js";
 import { formatEntry, formatWhy, parseWhyTarget, repoPath, why, whyRecord, type WhyResult } from "../decisions/why.js";
 import { appSessionDirs } from "../screens/screen-log.js";
 import { readLastSession } from "../session/last-session.js";
@@ -80,4 +81,20 @@ export async function runWhy(cwd: string, target: string): Promise<WhyResult & {
   if (!rel) throw new Error(`${path} is not inside the repository at ${root}.`);
   const res = await why(root, rel, line);
   return { ...res, text: formatWhy(res) };
+}
+
+/** `vc decisions --records`: the decision records in `<root>/docs/decisions`, newest first. */
+export function listRecords(root: string): string {
+  const all = loadRecords(root).map(summarize).reverse();
+  if (!all.length) return `No decision records in ${root}/docs/decisions yet. Save to repo on an approved build writes one.\n`;
+  const out = [`Decision records in ${root}/docs/decisions, newest first:`, ""];
+  for (const r of all) {
+    const status =
+      r.status === "superseded" ? `superseded by ${r.supersededBy}` : r.status === "revoked" ? `revoked: ${r.revoked}` : r.status === "legacy" ? "legacy, not checked" : r.status === "invalid" ? `invalid: ${r.error}` : "active";
+    out.push(`${r.id}  ${r.topic ?? r.title}  ${status}${r.date ? `  ${r.date}` : ""}`);
+    if (r.pick) out.push(`      picked ${r.pick}${r.supersedes ? `; supersedes ${r.supersedes}` : ""}`);
+    else if (r.supersedes) out.push(`      supersedes ${r.supersedes}`);
+    if (r.files.length) out.push(`      ${r.files.slice(0, 5).join(", ")}${r.files.length > 5 ? ` +${r.files.length - 5}` : ""}`);
+  }
+  return out.join("\n") + "\n";
 }
