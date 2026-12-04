@@ -27,6 +27,8 @@ export type HistoryProps = {
   record?: { id: string; md: string; mockupUrl: string | null } | null;
   onListRecords?: () => void;
   onOpenRecord?: (id: string) => void;
+  /** Open on the Decisions tab with this record selected (the Live pane's "why" card). */
+  openRecord?: string | null;
 };
 
 export type HistoryTab = "sessions" | "decisions";
@@ -83,7 +85,7 @@ export function talkOnly(messages: UIMessage[]): UIMessage[] {
 
 /** Past sessions across projects (search, a read-only preview, Fork and continue), and the repository's decision records. */
 export function HistoryPanel(props: HistoryProps) {
-  const [tab, setTab] = useState<HistoryTab>("sessions");
+  const [tab, setTab] = useState<HistoryTab>(props.openRecord ? "decisions" : "sessions");
   const { onListRecords } = props;
   const show = (t: HistoryTab) => {
     setTab(t);
@@ -104,7 +106,7 @@ export function HistoryPanel(props: HistoryProps) {
       {tab === "sessions" ? (
         <HistoryBody {...props} tabs={tabs} />
       ) : (
-        <DecisionsBody records={props.records ?? null} record={props.record ?? null} onOpen={(id) => props.onOpenRecord?.(id)} onClose={props.onClose} tabs={tabs} />
+        <DecisionsBody records={props.records ?? null} record={props.record ?? null} onOpen={(id) => props.onOpenRecord?.(id)} onClose={props.onClose} tabs={tabs} initial={props.openRecord ?? undefined} />
       )}
     </OverlayScope>
   );

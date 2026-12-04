@@ -340,6 +340,7 @@ export class Hub {
       case "open-live":
       case "close-live":
       case "live-submit":
+      case "live-why":
         return this.live.handle(client, msg);
       case "stop-subagent":
       case "subagent-note":

@@ -13,6 +13,8 @@ export type DecisionsProps = {
   onClose: () => void;
   /** The Sessions | Decisions switch, shown at the top of the list. */
   tabs: ReactNode;
+  /** The record to select first instead of the newest (the caller has asked for it already). */
+  initial?: string;
 };
 
 const STATUS_LABEL: Record<RecordSummary["status"], string> = { active: "active", superseded: "superseded", revoked: "revoked", legacy: "legacy", invalid: "invalid" };
@@ -34,7 +36,7 @@ function StatusBadge({ status }: { status: RecordSummary["status"] }) {
 /** History's Decisions tab: the repository's decision records, filtered by file or topic, each read-only with its mockup copy. */
 export function DecisionsBody(props: DecisionsProps) {
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(props.initial ?? null);
   const filterBox = useRef<HTMLInputElement>(null);
   const { onOpen } = props;
 

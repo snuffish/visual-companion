@@ -293,9 +293,18 @@ function AppBody({ connect }: { connect: boolean }) {
   const inboxItems = useMemo(() => inboxOrder(state.inbox), [state.inbox]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** The record the History panel opens on (Decisions tab), from the Live pane's "why" card. */
+  const [historyRecord, setHistoryRecord] = useState<string | null>(null);
   const openHistory = () => {
+    setHistoryRecord(null);
     setHistoryOpen(true);
     send({ type: "list-sessions" });
+  };
+  const openRecord = (id: string) => {
+    setHistoryRecord(id);
+    setHistoryOpen(true);
+    send({ type: "list-records" });
+    send({ type: "open-record", id });
   };
   // A switch (or a new session) arrives as a hello with a new thread id: that ends the panel's job.
   useEffect(() => setHistoryOpen(false), [state.threadId]);
@@ -625,6 +634,9 @@ function AppBody({ connect }: { connect: boolean }) {
               onFrameKey={onFrameKey}
               onMaximize={() => setMaximized((m) => !m)}
               maximized={maximized}
+              onWhy={state.connected ? (pick, load, source) => send({ type: "live-why", pick, load, ...(source ? { source } : {}) }) : undefined}
+              why={state.liveWhy}
+              onOpenRecord={openRecord}
             />
           )}
           {previewed && !inCompare && !liveOpen && (
@@ -699,6 +711,7 @@ function AppBody({ connect }: { connect: boolean }) {
           record={state.record}
           onListRecords={() => send({ type: "list-records" })}
           onOpenRecord={(id) => send({ type: "open-record", id })}
+          openRecord={historyRecord}
         />
       )}
       {state.error && (

@@ -1,6 +1,6 @@
 # vc phase D4–D7: question inbox, steerable subagents, confidence, why from the live app
 
-**Status:** plan only, nothing built. User accepted every Rec. Branch `claude/visual-companion-phase-d4-d7` off `f18c8bd`, PR base main. D0–D3 and phase C are in PR #19 (roadmap branch into main, CI green).
+**Status:** D4–D7 built on branch `claude/visual-companion-phase-d4-d7`, draft PR #20 (base main). User accepted every Rec. Each item's changes from the text are under "Built (Dn)". Not run here: a real Claude session (no vc token in the build container); the checks it would settle are listed under D5's "Open".
 **Inputs:** `implementation_plan-vc-phase-d.md` (D0 spike answers); code read at `f18c8bd`.
 
 ## Goal
@@ -138,6 +138,14 @@
 - LivePane: a card beside the queue item lists them. A record opens in the Decisions tab with its mockup copy.
 - Cost: one blame at a time, cached by file and line for the page load. A source outside the repo answers "outside the repository".
 - No record found: the card says so. A Pick is never blocked on it.
+
+**Built (D7), with these changes from the text above:**
+- The pane asks once per pick (the annotation id), sending the page load id; the server caches answers by load, file and line, at most 200, and runs one lookup at a time. The session folder's repository comes from `HubOptions.repoRoot` (as the Decisions tab), so a folder outside git answers "not in a git repository".
+- A source hint resolves against the session folder (relative) or as it is (absolute, React's debug source); a `file://` prefix and a query are dropped. A hint outside the repository says "<file> is outside the repository".
+- Without a hint, the server sends every active record's rows that carry a selector (at most 200 rows). The frame tests `document.querySelector(<pick's selector>).closest(<row selector>)` and answers with the hit row keys; the pane keeps the records with a hit, each with only the rows it hit. A pick on an earlier page of the queue is not matched again (its frame is gone) and keeps "Looking…".
+- The card lists per record: number and topic (a button that opens History on the Decisions tab with that record and its mockup), what was picked, followed or overrode the recommendation with its confidence, "mockup" when the record has a copy, and the rows hit. With a source hint the rows are those whose label or selector shows up in the file (`why`'s own rule).
+- The card sits under the pick in the queue, not beside it: the queue runs the pane's full width.
+- "Update the roadmap page" (step 9): there is no roadmap page in the repository; the user guide gained the inbox, Accept recommended, confidence, the subagent Stop and note, and the Live pane's records instead.
 
 ## Security notes
 

@@ -1,7 +1,7 @@
 import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Kbd } from "../chrome/Hotkeys";
-import { CAPS, type LiveCard } from "../../shared/protocol";
+import { CAPS, type LiveCard, type LiveWhyRecord } from "../../shared/protocol";
 import { LIVE_MAX_ANNOTATIONS, VIEWPORTS, frameKeyEvent, liveMessage, type DrawTool, type LiveAnnotation, type LiveMode, type LiveParentMsg } from "../../shared/frame-protocol";
 
 /** The pane's key for Live (the pane's hotkey scope, not an app hotkey). */
@@ -26,7 +26,53 @@ type Props = {
   maximized?: boolean;
   /** Set to the pane's Send while it is mounted, for the app's Send hotkey. */
   sendRef?: { current: (() => void) | null };
+  /** D7: ask the server which decision records are behind a picked element; absent turns the cards off. */
+  onWhy?: (pick: string, load: string, source?: { file: string; line?: number }) => void;
+  /** The server's answers, by pick. */
+  why?: Record<string, LiveWhyAnswer>;
+  /** Opens a record in History's Decisions tab. */
+  onOpenRecord?: (id: string) => void;
 };
+
+export type LiveWhyAnswer = { via: "source" | "selector"; records: LiveWhyRecord[]; note: string | null };
+
+/**
+ * The records to show for a pick: by source, as the server sent them; by selector, those with a row the
+ * frame matched, each with only the rows it hit. `hits` is undefined until the frame answers.
+ */
+export function whyRecords(answer: LiveWhyAnswer, hits: string[] | undefined): LiveWhyRecord[] | null {
+  if (answer.via === "source") return answer.records;
+  if (!hits) return null;
+  const hit = new Set(hits);
+  return answer.records.flatMap((r) => {
+    const rows = r.rows.filter((row) => hit.has(`${r.id}:${row.id}`));
+    return rows.length ? [{ ...r, rows }] : [];
+  });
+}
+
+/** The card beside a picked element: the decision records that put it there, or why there are none. */
+function WhyCard({ answer, hits, onOpenRecord }: { answer: LiveWhyAnswer | undefined; hits: string[] | undefined; onOpenRecord?: (id: string) => void }) {
+  const records = answer ? whyRecords(answer, hits) : null;
+  if (!answer || !records) return <div className="live-why muted">Looking for the decision behind it…</div>;
+  if (!records.length) return <div className="live-why muted">{answer.note ?? "No decision record is behind this element."}</div>;
+  return (
+    <div className="live-why">
+      {records.map((r) => (
+        <div key={r.id} className="live-why-record">
+          <button className="live-why-open" title="Open this record in History's Decisions tab, with its mockup" onClick={() => onOpenRecord?.(r.id)}>
+            Decision {r.id} · {r.topic}
+          </button>
+          <span className="live-why-pick">
+            {r.picked.length ? `Picked ${r.picked.join(", ")}` : "Agreed as shown"}
+            {r.recommended.length ? ` · ${r.followed === false ? "overrode" : "followed"} the recommendation${r.confidence ? ` (confidence ${r.confidence})` : ""}` : ""}
+            {r.mockup ? " · mockup" : ""}
+          </span>
+          {r.rows.length > 0 && <span className="live-why-rows">{r.rows.map((row) => row.label).join(" · ")}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** The page the frame shows, as the app's own URL: the live port's origin swapped for the app's. */
 export function appUrl(frameUrl: string, live: LiveCard): string {
@@ -76,7 +122,7 @@ const TOOLS: { tool: DrawTool; label: string; key: Hotkey }[] = [
 ];
 
 /** The Live pane: the user's running app, framed through vc's live port, with Comment, Draw and Pick. */
-export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, sentSignal, disabled, onFrameKey, onMaximize, maximized, sendRef }: Props) {
+export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, sentSignal, disabled, onFrameKey, onMaximize, maximized, sendRef, onWhy, why, onOpenRecord }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const hotkeys = useAppHotkeys();
   const frameKey = useRef(onFrameKey);
@@ -92,6 +138,10 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
   const [note, setNote] = useState("");
   const liveOrigin = live ? new URL(live.url).origin : null;
   const items = queueItems(queue);
+  /** Picks already asked about (live-why), and the row keys the frame matched per pick. */
+  const asked = useRef(new Set<string>());
+  const matchAsked = useRef(new Set<string>());
+  const [hits, setHits] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
     setTyped(live?.target ?? "");
@@ -134,11 +184,37 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
       } else if (m.type === "key") {
         const ev = frameKeyEvent(m);
         if (ev) frameKey.current?.(ev);
+      } else if (m.type === "match") {
+        setHits((h) => ({ ...h, [m.pick]: m.hits }));
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [live, liveOrigin, viewWidth, dark, mode, tool]);
+
+  // D7: each new pick asks for the records behind it; a pick with no source hint is matched in the frame.
+  useEffect(() => {
+    if (!onWhy) return;
+    for (const { load, item } of items) {
+      if (item.kind !== "pick" || asked.current.has(item.id)) continue;
+      asked.current.add(item.id);
+      const src = item.element.source;
+      onWhy(item.id, load, src ? { file: src.file, ...(src.line ? { line: src.line } : {}) } : undefined);
+    }
+  }, [items, onWhy]);
+  useEffect(() => {
+    if (!why) return;
+    for (const { load, item } of items) {
+      const a = why[item.id];
+      if (item.kind !== "pick" || !a || a.via !== "selector" || matchAsked.current.has(item.id)) continue;
+      // Only this load's frame has the element; a pick on an earlier page keeps "looking" until it is gone.
+      if (load !== queue.current) continue;
+      matchAsked.current.add(item.id);
+      const rows = a.records.flatMap((r) => r.rows.flatMap((row) => (row.selector ? [{ key: `${r.id}:${row.id}`, selector: row.selector }] : [])));
+      if (!rows.length) setHits((h) => ({ ...h, [item.id]: [] }));
+      else post({ vc: "parent", type: "live-match", pick: item.id, selector: item.element.selector, rows });
+    }
+  }, [why, items, queue.current]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -265,6 +341,7 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
               <button aria-label={`Remove note ${i + 1}`} title="Remove" onClick={() => remove(load, item)}>
                 ×
               </button>
+              {item.kind === "pick" && onWhy && <WhyCard answer={why?.[item.id]} hits={hits[item.id]} onOpenRecord={onOpenRecord} />}
             </li>
           ))}
         </ol>

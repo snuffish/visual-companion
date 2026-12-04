@@ -118,10 +118,10 @@ describe("Live pane: the notes queue and Send", () => {
     await fromFrame(container, { vc: "live", type: "annotations", load: "c", items: [{ kind: "pick", id: "pick-9", url: "/", note: "", element: EL }] }, "https://evil.example");
     await fromFrame(container, { vc: "live", type: "annotations", load: "d", items: [{ kind: "pick", id: "pick-9", url: "/", note: "", element: { ...EL, html: 7 } }] });
     const rows = () => Array.from(container.querySelectorAll(".live-queue li")).map((li) => li.textContent);
-    expect(rows()).toEqual(["✎1“Welcome back”: friendlierHome.tsx×", "⌖2“Save”×"]);
+    expect(rows()).toEqual(["✎1“Welcome back”: friendlierHome.tsx×", "⌖2“Save”×Looking for the decision behind it…"]);
     // × on an earlier load's note is the pane's own; on the current load it asks the frame.
     fireEvent.click(screen.getByLabelText("Remove note 1"));
-    expect(rows()).toEqual(["⌖1“Save”×"]);
+    expect(rows()).toEqual(["⌖1“Save”×Looking for the decision behind it…"]);
     fireEvent.change(screen.getByLabelText("Message about the app"), { target: { value: "Tidy it" } });
     fireEvent.click(screen.getByText("Send to Claude"));
     expect(sent.filter((m) => m.type === "live-submit")).toEqual([

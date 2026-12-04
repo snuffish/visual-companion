@@ -169,7 +169,12 @@ export type LiveMsg =
   /** Every annotation of this load of the page, after each change. */
   | { vc: "live"; type: "annotations"; load: string; items: LiveAnnotation[] }
   | { vc: "live"; type: "mode"; mode: LiveMode | null; tool?: DrawTool }
-  | { vc: "live"; type: "key"; key: string; code: string; shift: boolean; alt: boolean };
+  | { vc: "live"; type: "key"; key: string; code: string; shift: boolean; alt: boolean }
+  /** Answer to live-match: the keys of the rows whose selector the picked element sits in (`el.closest`). */
+  | { vc: "live"; type: "match"; pick: string; hits: string[] };
+
+/** Rows a live-match may carry. */
+export const LIVE_MATCH_MAX = 200;
 
 export type LiveParentMsg =
   | { vc: "parent"; type: "live-mode"; mode: LiveMode | null; tool?: DrawTool }
@@ -177,7 +182,9 @@ export type LiveParentMsg =
   /** Drop one annotation of this load (its × in the pane's queue). */
   | { vc: "parent"; type: "live-remove"; id: string }
   /** Sent: the frame clears its pins, boxes and picks. */
-  | { vc: "parent"; type: "live-clear" };
+  | { vc: "parent"; type: "live-clear" }
+  /** D7: test the element at `selector` against each row's selector, on the real DOM; the frame answers with `match`. */
+  | { vc: "parent"; type: "live-match"; pick: string; selector: string; rows: { key: string; selector: string }[] };
 
 /**
  * A message from the live frame, checked against the protocol: its window must be the live frame's,
@@ -195,6 +202,10 @@ export function liveMessage(e: MessageEvent, frame: Window | null | undefined, l
       const items = d.items.map(checkAnnotation);
       return items.every(Boolean) ? { vc: "live", type: "annotations", load: d.load, items: items as LiveAnnotation[] } : null;
     }
+    case "match":
+      return str(d.pick, 100) && Array.isArray(d.hits) && d.hits.length <= LIVE_MATCH_MAX && d.hits.every((h) => str(h, 200))
+        ? { vc: "live", type: "match", pick: d.pick, hits: d.hits as string[] }
+        : null;
     case "mode": {
       const mode = d.mode === null || (LIVE_MODES as readonly unknown[]).includes(d.mode) ? (d.mode as LiveMode | null) : undefined;
       if (mode === undefined) return null;

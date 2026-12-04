@@ -4,7 +4,7 @@
 // of the page, and the pane keeps the queue. It posts only to the parent and only `vc: "live"`
 // messages. Its styles go in through a constructed sheet, which the app's CSP style-src does not govern.
 import overlayCss from "./overlay.css?inline";
-import { DRAW_TOOLS, LIVE_MAX_ANNOTATIONS, type DrawTool, type FrameMsg, type LiveAnnotation, type LiveMode, type LiveMsg, type LiveParentMsg } from "../shared/frame-protocol";
+import { DRAW_TOOLS, LIVE_MATCH_MAX, LIVE_MAX_ANNOTATIONS, type DrawTool, type FrameMsg, type LiveAnnotation, type LiveMode, type LiveMsg, type LiveParentMsg } from "../shared/frame-protocol";
 import { installComments } from "./comments";
 import { installDraw } from "./draw";
 import type { RuntimeCtx } from "./dom";
@@ -275,6 +275,28 @@ export function installLive(doc: Document, post: LivePost, load = Math.random().
       postMode();
     } else if (m.type === "live-remove" && typeof m.id === "string") remove(m.id);
     else if (m.type === "live-clear") clear();
+    else if (m.type === "live-match") match(m);
+  };
+
+  /** D7: which rows' selectors the picked element sits in. A selector that does not parse is skipped. */
+  const match = (m: Extract<LiveParentMsg, { type: "live-match" }>) => {
+    if (typeof m.pick !== "string" || typeof m.selector !== "string" || !Array.isArray(m.rows)) return;
+    let el: Element | null = null;
+    try {
+      el = doc.querySelector(m.selector);
+    } catch {
+      el = null;
+    }
+    const hits: string[] = [];
+    for (const r of m.rows.slice(0, LIVE_MATCH_MAX)) {
+      if (!el || typeof r?.key !== "string" || typeof r.selector !== "string") continue;
+      try {
+        if (el.closest(r.selector)) hits.push(r.key);
+      } catch {
+        // a bad selector from a record: skipped
+      }
+    }
+    post({ vc: "live", type: "match", pick: m.pick.slice(0, 100), hits });
   };
 
   win.addEventListener("message", (e: MessageEvent) => {

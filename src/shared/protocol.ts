@@ -130,6 +130,21 @@ export type Handover = {
   originalId: string | null;
 };
 
+/**
+ * A decision record behind an element picked in the Live pane (D7): what was picked and recommended,
+ * whether it has a mockup copy, and the contract rows that hit the element.
+ */
+export type LiveWhyRecord = {
+  id: string;
+  topic: string;
+  picked: string[];
+  recommended: string[];
+  followed: boolean | null;
+  confidence?: Confidence;
+  mockup: boolean;
+  rows: { id: string; label: string; selector?: string }[];
+};
+
 /** A plan rate-limit window (claude.ai subscription), from the SDK's rate_limit_event. */
 export type RateLimit = { window: string; utilization: number | null; resetsAt: number | null; status: "allowed" | "allowed_warning" | "rejected" };
 
@@ -263,6 +278,11 @@ export type ServerMsg =
   | { type: "live-sent"; count: number }
   /** The compare view's notes reached Claude: the tab that sent them reloads the newer screen clean. */
   | { type: "compare-sent"; after: string }
+  /**
+   * Answer to live-why for the pick `pick`. `via: "source"`: records from the source hint's file and line.
+   * `via: "selector"`: candidates whose rows carry a selector; the pane keeps those the live frame matches.
+   */
+  | { type: "live-why-result"; pick: string; via: "source" | "selector"; records: LiveWhyRecord[]; note: string | null }
   /** The viewer's note about subagent `id` reached Claude: the tab that sent it clears the box and pins. */
   | { type: "subagent-note-sent"; id: string }
   /** One subagent started or changed: replaces the entry with its id, or adds it. */
@@ -354,6 +374,11 @@ export type ClientMsg =
    * (a screen state, checked like a screen result), compared with `before`. Goes as a chat message.
    */
   | { type: "compare-submit"; before: string; after: string; result: unknown; message: string; images?: ImageInput[] }
+  /**
+   * "Why is this here?" for an element picked in the Live pane (`pick` is its annotation id, `load` the
+   * page load it was picked in): by its source hint, or the rows to test its selector against.
+   */
+  | { type: "live-why"; pick: string; load: string; source?: { file: string; line?: number } }
   /** Stop one running subagent (its task id), not the turn. */
   | { type: "stop-subagent"; id: string }
   /**

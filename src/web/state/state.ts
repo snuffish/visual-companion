@@ -1,4 +1,4 @@
-import { EMPTY_USAGE, type LiveCard, type RecordSummary, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
+import { EMPTY_USAGE, type LiveCard, type LiveWhyRecord, type RecordSummary, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
 
 /** A pixel diff of two screens in the compare view, keyed `before|after`. */
 export type DiffEntry = { loading: true } | { diff: ScreenDiffResult } | { error: string };
@@ -60,6 +60,8 @@ export type State = {
   liveRaised: number;
   /** The compare view's notes reached Claude: how many times, so the newer screen reloads clean. */
   compareSent: number;
+  /** live-why answers by pick (annotation id): the records behind elements picked in the Live pane (D7). */
+  liveWhy: Record<string, { via: "source" | "selector"; records: LiveWhyRecord[]; note: string | null }>;
   /** A subagent note reached Claude: which subagent, bumped each time, so the viewer clears its box and pins. */
   noteSent: { id: string; n: number } | null;
 };
@@ -100,6 +102,7 @@ export const initialState: State = {
   liveRaised: 0,
   compareSent: 0,
   noteSent: null,
+  liveWhy: {},
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -228,6 +231,8 @@ export function reduce(s: State, a: Action): State {
       return { ...s, contract: a.contract };
     case "live":
       return { ...s, live: a.live, liveRaised: a.live?.by === "claude" ? s.liveRaised + 1 : s.liveRaised };
+    case "live-why-result":
+      return { ...s, liveWhy: { ...s.liveWhy, [a.pick]: { via: a.via, records: a.records, note: a.note } } };
     case "subagent-note-sent":
       return { ...s, noteSent: { id: a.id, n: (s.noteSent?.n ?? 0) + 1 } };
     case "compare-sent":

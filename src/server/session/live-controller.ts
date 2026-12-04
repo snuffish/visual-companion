@@ -1,4 +1,6 @@
-import { CAPS, type ClientMsg, type ImageInput, type LiveCard } from "../../shared/protocol.js";
+import { CAPS, type ClientMsg, type ImageInput, type LiveCard, type LiveWhyRecord } from "../../shared/protocol.js";
+import { repoRoot } from "../decisions/decision-record.js";
+import { liveWhyBySource, liveWhyCandidates } from "../decisions/live-why.js";
 import { checkAnnotation, LIVE_MAX_ANNOTATIONS, type LiveAnnotation, type LiveDrawing } from "../../shared/live-protocol.js";
 import { checkLiveUrl, loopbackKey } from "../live/live-proxy.js";
 import { LIVE_MAX_CROPS, liveNotesText } from "../live/live-notes.js";
@@ -71,7 +73,55 @@ export class LiveController {
     this.hub.broadcast({ type: "live", live: null });
   }
 
-  handle(client: Client, msg: Extract<ClientMsg, { type: "open-live" | "close-live" | "live-submit" }>): void {
+  /** live-why answers by page load, file and line: a page load asks each once. */
+  private whyCache = new Map<string, Promise<{ records: LiveWhyRecord[]; note: string | null }>>();
+  /** One blame at a time. */
+  private whyTail: Promise<unknown> = Promise.resolve();
+
+  /**
+   * "Why is this here?" for a picked element (D7): by its source hint, or the rows with a selector for
+   * the frame to test. Never blocks the pick: an error answers with no records and a note.
+   */
+  private async why(client: Client, msg: Extract<ClientMsg, { type: "live-why" }>): Promise<void> {
+    const pick = typeof msg.pick === "string" ? msg.pick.slice(0, 100) : "";
+    const load = typeof msg.load === "string" ? msg.load.slice(0, 100) : "";
+    if (!pick) return;
+    const reply = (via: "source" | "selector", records: LiveWhyRecord[], note: string | null) => client.send({ type: "live-why-result", pick, via, records, note });
+    const { repoRoot: find, context } = this.hub.opts;
+    let root: string;
+    try {
+      root = await (find ?? repoRoot)(context.cwd);
+    } catch {
+      return reply("source", [], "The session folder is not in a git repository, so it has no decision records.");
+    }
+    const src = msg.source;
+    if (src && typeof src.file === "string" && src.file && src.file.length <= 500) {
+      const line = typeof src.line === "number" && Number.isInteger(src.line) && src.line > 0 ? src.line : undefined;
+      const key = `${load}\n${src.file}\n${line ?? ""}`;
+      let answer = this.whyCache.get(key);
+      if (!answer) {
+        answer = this.whyTail.then(() => liveWhyBySource(root, context.cwd, { file: src.file, ...(line ? { line } : {}) }));
+        this.whyTail = answer.catch(() => undefined);
+        this.whyCache.set(key, answer);
+        if (this.whyCache.size > 200) this.whyCache.delete(this.whyCache.keys().next().value!);
+      }
+      try {
+        const r = await answer;
+        return reply("source", r.records, r.note);
+      } catch (e) {
+        this.whyCache.delete(key);
+        return reply("source", [], `Could not look up the records: ${(e as Error).message}`);
+      }
+    }
+    try {
+      reply("selector", liveWhyCandidates(root), null);
+    } catch (e) {
+      reply("selector", [], `Could not read the records: ${(e as Error).message}`);
+    }
+  }
+
+  handle(client: Client, msg: Extract<ClientMsg, { type: "open-live" | "close-live" | "live-submit" | "live-why" }>): void {
+    if (msg.type === "live-why") return void this.why(client, msg);
     if (msg.type === "close-live") return this.close();
     if (msg.type === "live-submit") return void this.submit(client, msg).catch((e) => replyError(client, e));
     this.open(msg.url, "user").catch((e) => replyError(client, e));
