@@ -1,15 +1,15 @@
 # Triage card markup
 
-The card a triage page shows per review thread (`t<k>`) and per top-level PR comment (`c<k>`). `/vc:triage` writes its pages with it; another skill that shows PR threads in vc can point here instead of defining its own.
+The card a triage page shows per review thread (`t<k>`) and per top-level PR comment (`c<k>`). `/vc:triage` writes its pages with it; another skill that shows PR threads in vc can point here instead of defining its own. The item-card rules all skills share (ids kept across versions, one `.options` per card, flat choice values, 15 cards per page) are in `../_shared/cards.md`; this file adds triage's own.
 
 Screens are static fragments: no scripts, no `onclick` (vc's app prompt, section Markup). Escape `<`, `>` and `&` in every quoted body and code line.
 
 ## Ids
 
-- `<k>` is the item's place in the PR's own order, from 1: review threads in the order the fetch returns them (resolved ones included), top-level comments likewise. It never changes between versions of a page (`-v2`), so picks and comments carried over land on the same card.
+- `<k>` is the item's place in the PR's own order, from 1: review threads in the order the fetch returns them (resolved ones included), top-level comments likewise (`../_shared/cards.md`, Ids).
 - Card: `id="t<k>"` or `id="c<k>"`. Code line: `id="t<k>-L<n>"`, `<n>` the line number in the file at the PR head (or in the diff hunk, for an outdated thread).
-- Choices: `t<k>-fix`, `t<k>-reply`, `t<k>-skip`; a comment card has `c<k>-reply` and `c<k>-skip`. vc returns the picks of a page as one flat list, so every value names its card.
-- Reply field: `<textarea name="t<k>-text">` or `name="c<k>-text"`.
+- Choices: `t<k>-fix`, `t<k>-reply`, `t<k>-skip`; a comment card has `c<k>-reply` and `c<k>-skip`.
+- Reply field, in place of the note field: `<textarea name="t<k>-text">` or `name="c<k>-text"`.
 
 A comment the user drops on a code line comes back with the selector `#t<k>-L<n>`; on any other part of a card, a selector that starts with `#t<k>` or `#c<k>`.
 
@@ -70,7 +70,7 @@ A top-level PR comment: the same card without the code block and without **Fix**
 
 ## Page
 
-- At most 15 cards per page: 15 choice groups and 15 fields stay under vc's 50 entries per list (`CAPS.entries`).
+- At most 15 cards per page (`../_shared/cards.md`).
 - Order: Blocking threads first, then the other threads by file path and line, then comment cards.
 - Top of each page: the recommendation block (section Every option screen carries a recommendation), naming the cards you would fix, and one line: "Pick per card, edit the reply, comment on a code line to change the reply."
 - Styles: your own classes start with `wf-`. Colour every `wf-` element with the frame's tokens (`src/runtime/frame.css`, `:root`): `.wf-card` gets `background: var(--bg-secondary)`, `color: var(--text-primary)` and `var(--border)`, tags `var(--bg-tertiary)`. Add no `prefers-color-scheme` rule: the frame has one light theme, so a dark card puts inherited light text on vc's white `.option` boxes. Give `.wf-card` a border and padding; `.wf-code` a monospace font, `white-space: pre` and horizontal scroll, and `.wf-code span{display:block}`; `.wf-hit` a highlight; `.wf-reply textarea` full width. Put a card's options side by side: `.wf-card .options{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}` (two columns on a comment card), or each card is three option rows tall.

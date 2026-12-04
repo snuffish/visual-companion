@@ -1,6 +1,6 @@
 # vc phase E1: a shared skill framework, then /vc:debug
 
-**Status:** being built (E1.0 to E1.2 done). User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
+**Status:** built. On main (#22, squash `ce3d7e8`, merged at `d3c4fc1`): E1.0, E1.1, E1.2, and E1.3 `suggest`, `redesign`, `explain`. In #25: E1.3 `triage`, E1.4 `/vc:debug`, docs. The checks under "Still open" need a real model session. User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
 **Inputs:** roadmap theme 6 and the skills ranking; the four skills in `src/plugin/skills/` read at `ce6599a`.
 
 ## Goal
@@ -107,6 +107,22 @@ Short reference files a skill points to by name. Each says what it covers and ad
   - the existing e2e and runtime tests (`tests/runtime/runtime.test.ts` "triage card");
   - one scripted run per skill against the stand-in CLI, which shows its first screen with the same file name and markup as before.
 
+### Built (E1.3), with these changes
+
+- One commit per skill: `suggest`, `redesign`, `explain`, `triage` (with `card.md`). Each removed sentence is in a part, as the skill had it (the diff of each commit shows it go). What each skill keeps is its own text, with a pointer and its own names: the file-name prefix, the `<slug>`, the card prefix and verdicts, the record's skill and slug.
+- Two skills did not fit the parts as E1.1 wrote them, so the parts changed, not the skills:
+  - File names: `suggest` uses `suggest-<slug>.html` and `redesign` the page's slug (`settings-pains.html`), not `<skill>-<slug>-<step>.html`. `screens.md` now says "the skill's prefix", and each skill names its own. No screen file name changes.
+  - `triage` cards have a reply field `t<k>-text`, not `t<k>-note`: `cards.md` takes "unless the skill names its own field".
+  - `resume.md` calls `why` only when the skill names the files it touches (`triage` does not know them before its fetch).
+- Changes in behaviour that the move brings, on purpose (the plan's):
+  - `explain` saves its plan with `save_skill_record` as `explain-<slug>.md`, not `refactor-<slug>.md` written with the Write tool. `triage` saves `triage-<pr>.md` the same way (same name).
+  - `redesign` and `triage` resume through `read_skill_record`, so they also find a record an earlier run of a continued session saved. `redesign` saves no record yet, so it finds none.
+  - Rules a part holds now reach the skills that lacked them: "do not stack two steps on one screen" (was `redesign`'s only); `explain`'s move cards get the 15-cards cap and "no pick takes the recommended one" (were `triage`'s).
+  - `redesign`'s how-to now reads as `suggest`'s ("take a part from another option with its "Use this …" button" for "mix by hovering a part … and pressing its "Use this …" button"): the same steps.
+- `suggest` keeps its own Frame step (`decisions.md` only): it does not take `resume.md`, which would add `read_skill_record` and `why` calls it does not make today.
+- Checks: the existing e2e and runtime tests ("triage card" included) pass unchanged. `plugin.test.ts` now checks that each skill names the parts it relies on, and that every `../_shared/` name in any of a skill's `.md` files exists.
+- **Not done: the scripted run per skill against the stand-in CLI.** The stand-in plays a fixed script and never reads `SKILL.md`, so its first screen would be whatever the script says: it cannot show that a skill behaves as before. That check needs a model session; it is open (see E1.0).
+
 ## E1.4 `/vc:debug`
 
 Evidence board, hypotheses scored on likelihood and the cost of testing them, a probe plan, a results board that loops, then fix options. It edits no project file except approved probes, which are removed again.
@@ -137,6 +153,34 @@ Evidence board, hypotheses scored on likelihood and the cost of testing them, a 
 
 - Uses: `show_screen`, `update_screen`, `why` (a cause in code a decision record owns is named on its card), `save_skill_record`, `read_skill_record`.
 - Never: run a probe that was not on the sent probe screen; leave a `vc-debug` line in the tree; edit a project file before step 5's pick.
+
+### Built (E1.4), with these changes
+
+- `src/plugin/skills/debug/SKILL.md`, on `screens.md`, `resume.md`, `cards.md`, `mix.md` and `record.md`, with the steps above.
+- **Scores are two sliders per card, not `data-criteria`.** `data-criteria` on a card's `.options` gives each *verdict* a rating row ("Likelihood for Rule out"), which says nothing about the hypothesis. Each card has `h<k>-likelihood` and `h<k>-cost` (1 to 5), set to Claude's estimate; they come back in `sliders`. Six cards stay under the 50 entries: six picks, six notes, twelve sliders.
+- Verdict values are `h<k>-probe`, `h<k>-ruleout`, `h<k>-unsure`; probes `p<k>-run`, `p<k>-change`, `p<k>-skip`, a probe keeping its hypothesis's number. Step 4's ask is one `.options` with `results-fix` and `results-again`.
+- The evidence screen has a `facts` field and fact boxes `<div class="wf-fact" id="e<k>">`; a fact the user says is wrong leaves the evidence.
+- Fixture: `tests/fixtures/debug-bug/` (an off-by-one in `cart.js`, `cart.test.mjs` fails). `tests/e2e/debug.e2e.ts` puts it in a fresh repository with the bug in its last commit, runs the step 1 read-only commands, shows the evidence screen in the skill's markup (`tests/e2e/debug-screens.ts`), comments on `e2` and adds a fact, then the hypotheses screen (picks, a note, a slider), then saves and reads the record. It checks the project is unchanged throughout.
+- **The e2e plays Claude's part from a script.** There is no model here, so it shows that the skill's markup works in the real pane (ids, comments, fields, per-card picks, sliders, confidence) and that the record round-trips, not that Claude follows the steps.
+- `plugin.test.ts`: `debug` in the `USES` table, and every skill folder must be in it. `plugin-load.test.ts` also expects `vc:debug`; the E1.0 spike script, run on `src/plugin`, lists `vc:debug`, `vc:explain`, `vc:redesign`, `vc:suggest`, `vc:triage` and no `_shared`.
+
+### Built (docs)
+
+- `docs/skills.md`: the `/vc:debug` row and section (two screenshots), records and resume in "How the skills work", the record files in the table (`explain-<area>.md` for `refactor-<area>.md`).
+- `docs/writing-skills.md`: the parts, the record tools and the checks; linked from the README and the skills page.
+- `docs/guide.md`: `/vc:debug` in the skills list, the Records list in `decisions.md`, skill records in the Decisions tab.
+- `scripts/screenshots.ts`: stages `skill-debug` and `skill-debug-hypotheses`; the `decisions` stage now has a skill record, so `docs/images/decisions.png` shows the new group. Only those three images were regenerated (`ONLY=…`); the others are unchanged.
+- The roadmap page is not in this repository (the plan's input "roadmap theme 6" lives outside it), so it is not updated here.
+
+## Still open (needs a real model session)
+
+No API token in the container this was built in, so these were not run:
+
+1. Claude reads `../_shared/<part>.md` when a skill points to it, and follows it (E1.0).
+2. Whether that Read of the plugin folder shows an approval card in vc (as `triage/card.md` may today).
+3. Each moved skill behaves as before: first screen, file name and markup (E1.3's scripted-run check, replaced by text checks).
+4. `/vc:debug` end to end: Claude runs only read-only commands before the evidence screen, runs only the sent probes, removes every `vc-debug` line, and saves the record.
+5. `VC_PLUGIN_SMOKE=1` `plugin-load.test.ts` with the token file (the same listing was checked here with a placeholder token, which is enough for `supportedCommands`).
 
 ## Security notes
 

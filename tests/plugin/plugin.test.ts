@@ -57,6 +57,27 @@ describe("bundled plugin", () => {
     for (const part of sharedRefs(md)) expect(sharedParts, `skills/_shared/${part}`).toContain(part);
   });
 
+  // The repeated rules moved into _shared/ in E1.3: a skill that stops naming its part loses them.
+  const USES: Record<string, string[]> = {
+    suggest: ["screens.md", "mix.md"],
+    redesign: ["screens.md", "resume.md", "mix.md"],
+    explain: ["screens.md", "cards.md", "record.md"],
+    triage: ["screens.md", "resume.md", "cards.md", "record.md"],
+    debug: ["screens.md", "resume.md", "cards.md", "mix.md", "record.md"],
+  };
+
+  it("every skill folder is in USES, so a new skill states the parts it is built on", () => {
+    expect([...skills].sort()).toEqual(Object.keys(USES).sort());
+  });
+  it.each(Object.entries(USES))("skill %s names the shared parts it relies on", (skill, parts) => {
+    const text = readdirSync(join(PLUGIN, "skills", skill))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => readFileSync(join(PLUGIN, "skills", skill, f), "utf8"))
+      .join("\n");
+    for (const part of parts) expect(sharedRefs(text), `${skill} names ../_shared/${part}`).toContain(part);
+    for (const part of sharedRefs(text)) expect(sharedParts).toContain(part);
+  });
+
   it("_shared is not a skill: no SKILL.md, only Markdown parts", () => {
     expect(existsSync(join(PLUGIN, "skills", SHARED, "SKILL.md"))).toBe(false);
     expect(sharedParts.length).toBeGreaterThan(0);
