@@ -30,6 +30,8 @@ export type State = {
   /** History panel data: the session list (null until asked) and the last preview loaded. */
   sessions: { list: SessionSummary[]; current: string | null } | null;
   preview: { sessionId: string; cwd: string; messages: unknown[] } | null;
+  /** The preview asked for last until it arrives, with the error that came instead, if one did. */
+  previewRequest: { sessionId: string; error: string | null } | null;
   /** The last content search answered, with the words it was for. */
   sessionMatches: { query: string; matches: SessionMatch[] } | null;
   /** Hellos received so far (first connect, reconnects, session switches): alerts reseed on each. */
@@ -61,6 +63,7 @@ export const initialState: State = {
   error: null,
   sessions: null,
   preview: null,
+  previewRequest: null,
   sessionMatches: null,
   hellos: 0,
   contract: null,
@@ -77,7 +80,8 @@ export type Action =
   | { type: "connected"; connected: boolean; failures?: number }
   | { type: "dismiss-error" }
   | { type: "diff-requested"; before: string; after: string }
-  | { type: "export-requested" };
+  | { type: "export-requested" }
+  | { type: "preview-requested"; sessionId: string };
 
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
@@ -134,7 +138,10 @@ export function reduce(s: State, a: Action): State {
     case "server-stopped":
       return { ...s, stopped: true, cards: [], screen: null, sentScreen: null, busy: false, resumable: a.resumable ?? false };
     case "error":
-      return { ...s, error: a.message };
+      // The server's error carries no request id: one that arrives while a preview is pending is that preview's.
+      return { ...s, error: a.message, previewRequest: s.previewRequest && !s.previewRequest.error ? { ...s.previewRequest, error: a.message } : s.previewRequest };
+    case "preview-requested":
+      return { ...s, previewRequest: { sessionId: a.sessionId, error: null } };
     case "dev-reload":
       // The connection reloads the page before this arrives here; nothing to keep.
       return s;
@@ -155,7 +162,7 @@ export function reduce(s: State, a: Action): State {
     case "session-settings":
       return { ...s, settings: a.settings };
     case "session-preview":
-      return { ...s, preview: { sessionId: a.sessionId, cwd: a.cwd, messages: a.messages } };
+      return { ...s, preview: { sessionId: a.sessionId, cwd: a.cwd, messages: a.messages }, previewRequest: s.previewRequest?.sessionId === a.sessionId ? null : s.previewRequest };
     case "session-matches":
       return { ...s, sessionMatches: { query: a.query, matches: a.matches } };
   }

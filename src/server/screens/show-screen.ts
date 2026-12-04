@@ -9,6 +9,7 @@ import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract,
 import type { ImageInput, ScreenCard, ScreenResult, ScreenStatus } from "../../shared/protocol.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { earlierVersion } from "../../shared/screen-versions.js";
+import { MIX_WAIVED } from "../decisions/mix-gate.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
 
 /** `images`: what the user pasted in the composer with Send; kept out of results.jsonl. */
@@ -144,11 +145,13 @@ export class ScreenBroker {
     if (!this.waiting || this.waiting.card.id !== id) return { ok: false, error: "that screen is no longer waiting" };
     const checked = checkScreenResult(raw);
     if (!checked.ok) return checked;
-    const { file } = this.waiting.card;
+    const { file, replaces } = this.waiting.card;
     const v = checked.value;
     // The log line is written before the tool call resolves, so Claude never acts on a pick that is not on disk.
     this.files.writeResult({
       screen: file,
+      // The mixed-pick gate follows versions through it (decisions/mix-gate.ts).
+      ...(replaces ? { replaces } : {}),
       ...v,
       followedRecommendation: followedRecommendation(v.choices, v.recommended),
       head: this.heads.get(id) ?? null,
@@ -232,9 +235,31 @@ const COMPARE_DESCRIPTION = [
   "rows[{id, ok, why}], message, choices}. approved is true only when the user picked Approve on that screen.",
 ].join(" ");
 
+const SKIP_MIX_DESCRIPTION = [
+  "Ask the user to let you build a mixed pick without showing the combined screen first.",
+  "Use it only when an edit was denied because a mixed pick is waiting, and the user said they want to skip that screen",
+  "(or a deferred pick blocks the build). screen: the mixed screen's file name. reason: one line on why, shown to the user.",
+  "Returns {waived: true} when the user allowed it; edits then go through. {waived: false}: keep the gate and show the combined screen.",
+].join(" ");
+
+/** The waiver card's handler: the user's own approval card, then a `mix-waived` line on Allow. */
+export async function skipCombinedMockup(
+  deps: { files: SessionFiles; confirm: (tool: string, detail: string) => Promise<boolean> },
+  input: { screen: string; reason: string },
+): Promise<{ waived: boolean; message: string }> {
+  const screen = input.screen.slice(0, 200);
+  const reason = input.reason.replace(/\s+/g, " ").trim().slice(0, 500);
+  const ok = await deps.confirm("Build without the combined mockup", `${screen}: ${reason || "no reason given"}`);
+  if (!ok) return { waived: false, message: "The user wants the combined screen: show it as a new version of the mixed screen, then build." };
+  deps.files.appendLog({ type: MIX_WAIVED, screen, reason, timestamp: Date.now() });
+  return { waived: true, message: `The user let you build ${screen} without the combined screen.` };
+}
+
 export type ToolDeps = {
   contracts?: ContractStore;
   files?: SessionFiles;
+  /** The app's own approval card (CardBroker.confirm): the waiver tool is left out without it. */
+  confirm?: (tool: string, detail: string) => Promise<boolean>;
   /** compare_screen's handler; the tool is left out without it. */
   compare?: (input: unknown) => Promise<unknown>;
   /** Crops the boxes a user drew out of a screenshot of the screen; without it they come back as text only. */
@@ -262,7 +287,7 @@ export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolD
 }
 
 export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
-  const { contracts, files, compare, drawings } = deps;
+  const { contracts, files, compare, drawings, confirm } = deps;
   return createSdkMcpServer({
     name: "vc",
     version: "0.1.0",
@@ -322,6 +347,25 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
               async (input) => {
                 try {
                   return { content: [{ type: "text" as const, text: JSON.stringify(await compare(input)) }] };
+                } catch (e) {
+                  return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
+                }
+              },
+            ),
+          ]
+        : []),
+      ...(files && confirm
+        ? [
+            tool(
+              "skip_combined_mockup",
+              SKIP_MIX_DESCRIPTION,
+              {
+                screen: z.string().describe("The mixed screen's file name, e.g. \"layout.html\""),
+                reason: z.string().describe("One line on why the build skips the combined screen"),
+              },
+              async (input) => {
+                try {
+                  return { content: [{ type: "text" as const, text: JSON.stringify(await skipCombinedMockup({ files, confirm }, input)) }] };
                 } catch (e) {
                   return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
                 }

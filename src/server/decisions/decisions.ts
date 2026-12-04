@@ -4,6 +4,8 @@ import { join } from "node:path";
 /** A pick line in `results.jsonl`, as ScreenBroker.submit writes it. Lines with a `type` are other events. */
 export type PickLine = {
   screen: string;
+  /** The earlier screen this one is a new version of, when it is one. */
+  replaces?: string;
   choices?: string[];
   labels?: Record<string, string>;
   recommended?: string[];

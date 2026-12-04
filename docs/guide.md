@@ -73,6 +73,20 @@ The chip in the top bar follows the contract: **Agreed → Built → Compared �
 
 Once a build is approved, the chip offers **Save to repo**. It writes a short decision record into the project, for example `docs/decisions/0007-layout.md`: the mockup, the date, the commit the build was approved at, what you picked against Claude's recommendation, your message, and the contract rows. Records are numbered after the highest one in `docs/decisions/` (at the top of the git repository) and never overwrite one. Nothing is written until you click it, and the first save in a repository shows an approval card naming the folder; vc remembers your answer in `.visual-companion/decision-records.json`. vc never commits the record: commit it with the build. After saving, the chip shows **Saved** and its tooltip names the file. The chip with **Save to repo** is in the top bar of the version 2 image above.
 
+## Skills
+
+vc loads its own plugin, `vc`, into every session it starts, so these commands exist only in vc. Type `/vc:` in the composer to see them.
+
+- **`/vc:redesign <page>`** takes one page, route or component through a redesign, one screen per step: what hurts today, two to four directions to score and mix, the combined pick, the open details, the empty, loading, error and first-visit states, the build contract, the build and the compare. Each step waits for your **Send**. A **Defer** or **Ask someone else** answer leaves that question open: Claude lists it, builds nothing that depends on it and goes on with the rest. Run it again and it picks up from `decisions.md` and the page's records in `docs/decisions/`.
+
+If the plugin does not load, vc prints a warning in the terminal it was started from, and the `/vc:` commands are missing.
+
+### Mixed picks are shown before they are built
+
+When you take a part from another option (**Use this header**), you have not seen that combination yet. Until you have, vc refuses Claude's edits to files in the project folder, in every session and every permission mode, and tells Claude to show the combined screen first. Send that new version of the screen as a plain pick (no new mix, not **Defer** or **Ask someone else**) and edits go through again. A screen with a new mix moves the check to that screen.
+
+To build without the combined screen, tell Claude so. It then asks on a **Build without the combined mockup** card; **Allow** lets edits through for that screen, **Deny** keeps the check. The check covers Edit, Write, MultiEdit and NotebookEdit only. A file Claude writes with a shell command (`sed`, a heredoc) is not checked: that rule lives in Claude's instructions only. Files in vc's own artifact folder are never checked.
+
 ## Questions
 
 When Claude asks a question with `AskUserQuestion`, the options and their HTML previews appear side by side in the pane. Pick one, or type your own answer under **Other**.

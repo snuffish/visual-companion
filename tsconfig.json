@@ -12,6 +12,6 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/server/**/*.ts", "src/shared/**/*.ts", "tests/server/**/*.ts", "tests/e2e/**/*.ts", "scripts/**/*.ts"],
+  "include": ["src/server/**/*.ts", "src/shared/**/*.ts", "tests/server/**/*.ts", "tests/plugin/**/*.ts", "tests/e2e/**/*.ts", "scripts/**/*.ts"],
   "exclude": ["dist", "src/shared/frame-protocol.ts"]
 }
