@@ -10,7 +10,7 @@ describe("shared/result-fields.ts", () => {
   it("lists each optional field once", () => {
     const names = RESULT_FIELDS.map((f) => f.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toEqual(["mix", "mixSeen", "verdict", "drawings", "scores"]);
+    expect(names).toEqual(["mix", "mixSeen", "verdict", "drawings", "scores", "edits"]);
   });
 
   it("checks only the fields present and drops empty ones", () => {
@@ -20,10 +20,10 @@ describe("shared/result-fields.ts", () => {
     expect(() => checkResultFields({ verdict: "maybe" })).toThrow(/verdict/);
   });
 
-  it("carries mix and scores, not verdict or drawings", () => {
+  it("carries mix, scores and edits, not verdict or drawings", () => {
     const v = { mix: { header: "b" }, scores: { a: { speed: 3 } }, verdict: "defer" as const, drawings: [] };
     expect(carriedFields(v)).toEqual({ mix: { header: "b" }, scores: { a: { speed: 3 } } });
-    expect(RESULT_FIELDS.filter((f) => f.carries).map((f) => f.name)).toEqual(["mix", "scores"]);
+    expect(RESULT_FIELDS.filter((f) => f.carries).map((f) => f.name)).toEqual(["mix", "scores", "edits"]);
   });
 
   it("names the options a mix or a score mentions, so labels may title them", () => {
@@ -58,5 +58,20 @@ describe("shared/result-fields.ts", () => {
     expect(h.items).toEqual(["<li><b>Mixed in:</b> header from <code>c</code></li>"]);
     expect(h.blocks[0]).toContain('<table class="scores">');
     expect(h.tails[0]).toContain("&lt;b>");
+  });
+
+  it("checks edits, titles their options, and renders them in every output", () => {
+    const edit = { selector: "#save", choice: "b", before: "Save", after: "Save changes" };
+    expect(checkResultFields({ edits: [edit] })).toEqual({ edits: [edit] });
+    expect(checkResultFields({ edits: [] })).toEqual({});
+    expect(() => checkResultFields({ edits: [{ selector: "#x", before: "a" }] })).toThrow(/edit 1 after/);
+    expect(() => checkResultFields({ edits: Array.from({ length: 51 }, () => edit) })).toThrow(/more than 50/);
+    const r = checkScreenResult({ choices: [], edits: [edit], labels: { b: "Split" } });
+    expect(r.ok && r.value.labels).toEqual({ b: "Split" });
+    expect(summaryParts({ edits: [edit, edit] }, "end", (c) => c)).toEqual(["2 edits"]);
+    const md = renderDecisions([{ screen: "s.html", choices: ["b"], edits: [edit] }]);
+    expect(md).toContain("- “Save” → “Save changes” (`#save`, option `b`)");
+    expect(htmlParts({ edits: [{ ...edit, after: "<b>" }] }, kit).blocks[0]).toContain("<s>Save</s> → <b>&lt;b></b>");
+    expect(carriedFields({ edits: [edit] })).toEqual({ edits: [edit] });
   });
 });

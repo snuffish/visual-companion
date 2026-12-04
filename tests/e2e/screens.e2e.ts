@@ -101,6 +101,39 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     expect(pendingMix(readResultsLog(files.dir))).toBeNull();
   });
 
+  it("Edit mode: typed text comes back as exact before → after, and carries to the next version", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const EDITABLE = (v = "") => `<h2 id="title" data-editable>Account settings${v}</h2><div class="options"><div class="option" data-choice="a"><h3>Plain</h3><button id="save" data-editable>Save</button></div></div>`;
+    const v1 = hub.screens.show("copy.html", EDITABLE());
+    const f = frame(page);
+    await page.getByRole("button", { name: "✏ Edit", exact: true }).click();
+    await f.locator("#save").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" changes");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("1 edit");
+    // Leaving Edit mode with Esc from the frame updates the pane's button.
+    await f.locator("body").press("Escape");
+    await expect.poll(() => page.getByRole("button", { name: "✏ Edit", exact: true }).isVisible()).toBe(true);
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(v1)).toMatchObject({ edits: [{ selector: "#save", choice: "a", before: "Save", after: "Save changes" }], labels: { a: "Plain" } });
+
+    const v2 = hub.screens.show("copy-v2.html", EDITABLE(" v2"));
+    await expect.poll(() => frame(page).locator("#save").innerText()).toBe("Save changes");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(v2)).toMatchObject({ edits: [{ selector: "#save", before: "Save", after: "Save changes" }] });
+  });
+
+  it("no Edit button on a screen without editable text", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    void hub.screens.show("plain.html", OPTIONS());
+    await expect.poll(() => frame(page).locator('[data-choice="a"]').count()).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await page.getByRole("button", { name: "✏ Edit", exact: true }).count()).toBe(0);
+  });
+
   it("a new version starts from the earlier answer; compare and pixel diff work", async () => {
     app = await openApp();
     const { hub, page } = app;

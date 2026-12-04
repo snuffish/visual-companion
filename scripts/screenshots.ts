@@ -33,6 +33,12 @@ const HEADERS = `
 <div class="section"><div class="label">Header height</div><input type="range" name="header_height" min="48" max="96" value="64" data-unit="px"></div>
 <div class="section"><div class="label">Anything else?</div><textarea name="notes" placeholder="Optional note for Claude"></textarea></div>`;
 
+/** The headers screen with its copy marked editable: titles and the Save label. */
+const HEADERS_EDITABLE = HEADERS.replace(
+  '<span style="background:#2b6cb0;color:#fff;padding:4px 10px;border-radius:4px">Save</span>',
+  '<span id="b-save" data-editable style="background:#2b6cb0;color:#fff;padding:4px 10px;border-radius:4px">Save</span>',
+).replace(/<div style="font-size:18px;font-weight:600">Account<\/div>/g, '<div data-editable style="font-size:18px;font-weight:600">Account</div>');
+
 const RANK = `
 <h2>Which widgets matter most on the dashboard?</h2>
 <p class="subtitle">Drag to reorder. The mockup on the right follows the order.</p>
@@ -400,6 +406,24 @@ const STAGES: Stage[] = [
       await tabs.hover();
       await tabs.locator(".vc-part-use").click();
       await frame.getByRole("button", { name: "Show combined" }).click();
+    },
+  },
+  {
+    name: "edit",
+    setup: (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "On screen: three header styles. The titles and the Save label are editable: press Edit and reword them.");
+      void hub.screens.show("headers.html", HEADERS_EDITABLE);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="b"] h3').click();
+      await page.getByRole("button", { name: "✏ Edit", exact: true }).click();
+      await frame.locator("#b-save").click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" changes");
+      await frame.locator('[data-choice="b"] [data-editable]').first().click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" & security");
     },
   },
   {

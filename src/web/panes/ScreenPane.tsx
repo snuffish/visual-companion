@@ -81,6 +81,9 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const [summary, setSummary] = useState("Nothing picked yet");
   const [commentMode, setCommentMode] = useState(false);
   const [drawMode, setDrawMode] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  /** The screen marks text `data-editable`: the frame says so once it is loaded. */
+  const [editable, setEditable] = useState(false);
   /** The Draw mode tool; kept when Draw mode ends, as the frame keeps it. */
   const [drawTool, setDrawTool] = useState<DrawTool>("box");
   /** Decide now (the default), defer the decision, or ask someone else to make it. */
@@ -104,6 +107,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     setSummary("Nothing picked yet");
     setCommentMode(false);
     setDrawMode(false);
+    setEditMode(false);
+    setEditable(false);
     setDrawTool("box");
     setVerdict("decide");
     setNote("");
@@ -148,7 +153,14 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         setDrawMode(m.on === true);
         if ((DRAW_TOOLS as readonly unknown[]).includes(m.tool)) setDrawTool(m.tool!);
       }
-      else if (m.type === "key") {
+      else if (m.type === "edit-mode") {
+        setEditMode(m.on === true);
+        if (typeof m.available === "boolean") setEditable(m.available);
+        if (m.on) {
+          setCommentMode(false);
+          setDrawMode(false);
+        }
+      } else if (m.type === "key") {
         const ev = frameKeyEvent(m);
         if (ev) frameKey.current?.(ev);
       } else if (m.type === "event") {
@@ -187,14 +199,29 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const toggleComments = () => {
     const on = !commentMode;
     setCommentMode(on);
-    if (on) setDrawMode(false);
+    if (on) {
+      setDrawMode(false);
+      setEditMode(false);
+    }
     post({ vc: "parent", type: "comment-mode", on });
   };
   const toggleDraw = () => {
     const on = !drawMode;
     setDrawMode(on);
-    if (on) setCommentMode(false);
+    if (on) {
+      setCommentMode(false);
+      setEditMode(false);
+    }
     post({ vc: "parent", type: "draw-mode", on, tool: drawTool });
+  };
+  const toggleEdit = () => {
+    const on = !editMode;
+    setEditMode(on);
+    if (on) {
+      setCommentMode(false);
+      setDrawMode(false);
+    }
+    post({ vc: "parent", type: "edit-mode", on });
   };
   const pickTool = (tool: DrawTool) => {
     setDrawTool(tool);
@@ -226,6 +253,16 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             >
               {drawMode ? "▭ Drawing (Esc to stop)" : "▭ Draw"}
               <Kbd hotkey="D" />
+            </button>
+          )}
+          {!sent && !preview && editable && (
+            <button
+              className={editMode ? "mode-on" : "mode-off"}
+              title="Change the text Claude marked editable, in place; Claude gets the exact words"
+              onClick={toggleEdit}
+            >
+              {editMode ? "✏ Editing (Esc to stop)" : "✏ Edit"}
+              <Kbd hotkey="E" />
             </button>
           )}
           {!sent && !preview && drawMode && (

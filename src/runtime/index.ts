@@ -3,11 +3,12 @@
 import "./frame.css";
 import { DOUBLE_ESC_MS, DRAW_TOOLS, type DrawTool, type ParentMsg, type ScreenState } from "../shared/frame-protocol";
 import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "../shared/limits";
-import { summaryParts } from "../shared/result-fields";
+import { namedChoices, summaryParts } from "../shared/result-fields";
 import { installComments } from "./comments";
 import { isRecord, selectorFor, type Post, type RuntimeCtx } from "./dom";
 import { arrowHead, elementsIn, installDraw, simplify } from "./draw";
 import { installCombined, type CombinedHandle } from "./combined";
+import { installEdits } from "./edits";
 import { installInputs } from "./inputs";
 import { installQuote } from "./quote";
 
@@ -47,6 +48,8 @@ export type Runtime = {
   commentMode: () => boolean;
   setDrawMode: (on: boolean) => void;
   drawMode: () => boolean;
+  setEditMode: (on: boolean) => void;
+  editMode: () => boolean;
   handle: (m: ParentMsg) => void;
   /** Puts saved picks back: choices, fields, rank order, sliders and comments. */
   apply: (s: unknown, opts?: { from?: string; carried?: boolean }) => void;
@@ -81,6 +84,7 @@ export function install(doc: Document, post: Post): Runtime {
   const comments = installComments(ctx);
   const draw = installDraw(ctx);
   installQuote(ctx);
+  const edits = installEdits(ctx);
   combined = installCombined(ctx, pristine, title);
 
   const state = (): ScreenState => {
@@ -90,7 +94,15 @@ export function install(doc: Document, post: Post): Runtime {
     const notes = comments.state();
     const sc = inputs.scores();
     const shapes = draw.state();
-    const named = [...picked, ...rec, ...Object.values(m ?? {}), ...Object.keys(sc ?? {}), ...notes.flatMap((n) => (n.choice ? [n.choice] : []))];
+    const changed = edits.state();
+    const extra = {
+      ...(m ? { mix: m } : {}),
+      ...(shapes.length ? { drawings: shapes } : {}),
+      ...(sc ? { scores: sc } : {}),
+      ...(combined?.seen() ? { mixSeen: true as const } : {}),
+      ...(changed.length ? { edits: changed } : {}),
+    };
+    const named = [...picked, ...rec, ...notes.flatMap((n) => (n.choice ? [n.choice] : [])), ...namedChoices(extra)];
     return {
       choices: picked,
       fields: inputs.fields(),
@@ -100,16 +112,22 @@ export function install(doc: Document, post: Post): Runtime {
       // Titles of every option the result names, so the decision log reads as words, not values.
       labels: Object.fromEntries([...new Set(named)].map((v) => [v, title(v)])),
       recommended: rec,
-      ...(m ? { mix: m } : {}),
-      ...(shapes.length ? { drawings: shapes } : {}),
-      ...(sc ? { scores: sc } : {}),
-      ...(combined?.seen() ? { mixSeen: true } : {}),
+      ...extra,
     };
+  };
+
+  const postEditMode = () => post({ vc: "screen", type: "edit-mode", on: edits.active(), available: edits.count() > 0 });
+  /** One mode at a time: turning one on turns the others off, and the pane hears of it. */
+  const leaveEditMode = () => {
+    if (!edits.active()) return;
+    edits.setActive(false);
+    postEditMode();
   };
 
   const setCommentMode = (on: boolean) => {
     commenting = on;
     doc.body.classList.toggle("vc-commenting", on);
+    if (on) leaveEditMode();
     if (on && draw.active()) {
       setDrawMode(false);
       post({ vc: "screen", type: "draw-mode", on: false });
@@ -118,9 +136,24 @@ export function install(doc: Document, post: Post): Runtime {
 
   const setDrawMode = (on: boolean, nextTool?: DrawTool) => {
     draw.setActive(on, nextTool);
+    if (on) leaveEditMode();
     if (on && commenting) {
       setCommentMode(false);
       post({ vc: "screen", type: "comment-mode", on: false });
+    }
+  };
+
+  const setEditMode = (on: boolean) => {
+    edits.setActive(on);
+    if (edits.active()) {
+      if (commenting) {
+        setCommentMode(false);
+        post({ vc: "screen", type: "comment-mode", on: false });
+      }
+      if (draw.active()) {
+        setDrawMode(false);
+        draw.postMode();
+      }
     }
   };
 
@@ -136,6 +169,11 @@ export function install(doc: Document, post: Post): Runtime {
           e.preventDefault();
           e.stopPropagation();
         }
+        return;
+      }
+      // Edit mode: clicks place the caret (on mousedown) and pick, press or follow nothing.
+      if (edits.active()) {
+        e.preventDefault();
         return;
       }
       if (commenting) {
@@ -168,6 +206,12 @@ export function install(doc: Document, post: Post): Runtime {
     if (!e.altKey && (e.key === "c" || e.key === "C")) {
       setCommentMode(!commenting);
       post({ vc: "screen", type: "comment-mode", on: commenting });
+    } else if (!e.altKey && (e.key === "e" || e.key === "E") && edits.count() > 0) {
+      setEditMode(!edits.active());
+      postEditMode();
+    } else if (e.key === "Escape" && edits.active()) {
+      setEditMode(false);
+      postEditMode();
     } else if (!e.altKey && (e.key === "d" || e.key === "D")) {
       setDrawMode(!draw.active());
       draw.postMode();
@@ -193,6 +237,7 @@ export function install(doc: Document, post: Post): Runtime {
   const apply = (raw: unknown, opts: { from?: string; carried?: boolean } = {}) => {
     if (!isRecord(raw)) return;
     inputs.apply(raw);
+    edits.apply(raw);
     combined?.setOn(raw.mixSeen === true);
     draw.apply(raw);
     comments.apply(raw, opts);
@@ -206,7 +251,10 @@ export function install(doc: Document, post: Post): Runtime {
       post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title), ...(html !== null ? { combined: html } : {}) });
     } else if (m.type === "comment-mode") setCommentMode(Boolean(m.on));
     else if (m.type === "draw-mode") setDrawMode(Boolean(m.on), (DRAW_TOOLS as readonly unknown[]).includes(m.tool) ? m.tool : undefined);
-    else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });
+    else if (m.type === "edit-mode") {
+      setEditMode(Boolean(m.on));
+      postEditMode();
+    } else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });
   };
 
   win.addEventListener("message", (e: MessageEvent) => {
@@ -216,7 +264,8 @@ export function install(doc: Document, post: Post): Runtime {
   });
 
   report();
-  return { state, setCommentMode, commentMode: () => commenting, setDrawMode, drawMode: () => draw.active(), handle, apply };
+  postEditMode();
+  return { state, setCommentMode, commentMode: () => commenting, setDrawMode, drawMode: () => draw.active(), setEditMode, editMode: () => edits.active(), handle, apply };
 }
 
 if (typeof window !== "undefined" && window.parent !== window) {

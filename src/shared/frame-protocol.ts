@@ -33,6 +33,8 @@ export type ScreenState = {
   recommended?: string[];
   /** The user looked at the mixed pick combined (Show combined) and sent it that way. */
   mixSeen?: boolean;
+  /** Text the user changed in Edit mode: exact copy, with the text Claude wrote before it. */
+  edits?: { selector: string; choice?: string; before: string; after: string }[];
 };
 
 /** The tools of Draw mode. */
@@ -68,6 +70,8 @@ export type FrameMsg =
   | { vc: "screen"; type: "event"; event: { type: string; [k: string]: unknown } }
   | { vc: "screen"; type: "comment-mode"; on: boolean }
   | { vc: "screen"; type: "draw-mode"; on: boolean; tool?: DrawTool }
+  /** Edit mode on or off; `available`: the screen marks text `data-editable`, so Edit is offered. */
+  | { vc: "screen"; type: "edit-mode"; on: boolean; available?: boolean }
   /**
    * A key pressed in the frame that the frame did not use itself; never one held with Ctrl or Cmd.
    * The app lets only its view hotkeys act on it (see `frameKeyEvent`).
@@ -80,13 +84,14 @@ export type ParentMsg =
   | { vc: "parent"; type: "collect" }
   | { vc: "parent"; type: "comment-mode"; on: boolean }
   | { vc: "parent"; type: "draw-mode"; on: boolean; tool?: DrawTool }
+  | { vc: "parent"; type: "edit-mode"; on: boolean }
   /**
    * Picks to put back: saved before a reload, or (`carried`) sent on the earlier version `from`,
    * whose comments come back marked as carried over.
    */
   | { vc: "parent"; type: "restore"; state: ScreenState; from?: string; carried?: boolean };
 
-const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "key", "selection"]);
+const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "key", "selection"]);
 
 /** The keydown a frame `key` message stands for, or null when a field is malformed. It carries no Ctrl or Cmd. */
 export function frameKeyEvent(m: { key?: unknown; code?: unknown; shift?: unknown; alt?: unknown }): KeyboardEvent | null {

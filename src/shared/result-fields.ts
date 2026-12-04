@@ -40,7 +40,11 @@ export type ResultFieldValues = {
   scores?: Record<string, Record<string, number>>;
   /** The user looked at the mixed pick combined in the screen (Show combined) and sent it so. */
   mixSeen?: true;
+  /** Text the user changed in Edit mode (`data-editable`): exact copy, and the text it replaced. */
+  edits?: TextEdit[];
 };
+
+export type TextEdit = { selector: string; choice?: string; before: string; after: string };
 
 export type ResultFieldName = keyof ResultFieldValues;
 
@@ -290,8 +294,40 @@ const mixSeen = {
   html: () => ({ item: "<li><b>Combined:</b> seen in the screen before sending</li>" }),
 } satisfies ResultField<"mixSeen">;
 
+const edits = {
+  name: "edits",
+  carries: true,
+  check: (raw) => {
+    const list = checkList(raw, "edits").map((e, i): TextEdit => {
+      if (!isObj(e)) throw new Error(`edit ${i + 1} must be an object`);
+      const edit: TextEdit = {
+        selector: checkStr(e.selector, CAPS.value, `edit ${i + 1} selector`),
+        before: checkStr(e.before, CAPS.value, `edit ${i + 1} before`),
+        after: checkStr(e.after, CAPS.value, `edit ${i + 1} after`),
+      };
+      if (e.choice !== undefined) edit.choice = checkStr(e.choice, CAPS.label, `edit ${i + 1} choice`);
+      return edit;
+    });
+    return list.length ? list : undefined;
+  },
+  names: (v) => v.flatMap((e) => (e.choice ? [e.choice] : [])),
+  summary: { slot: "end", text: (v) => (v.length ? plural(v.length, "edit") : "") },
+  log: (v) => {
+    const quote = (s: string) => `“${oneLine(s)}”`;
+    const lines = v.map((e) => `- ${quote(e.before)} → ${quote(e.after)} (\`${e.selector}\`${e.choice ? `, option \`${e.choice}\`` : ""})`);
+    return lines.length ? { table: { heading: "Edits", lines } } : {};
+  },
+  html: (v, _p, kit) => {
+    if (!Array.isArray(v) || !v.length) return {};
+    const rows = v
+      .map((e) => `<li><s>${kit.esc(e.before)}</s> → <b>${kit.esc(e.after)}</b> <span class="muted">on <code>${kit.esc(e.selector)}</code>${e.choice ? ` in option <code>${kit.esc(e.choice)}</code>` : ""}</span></li>`)
+      .join("");
+    return { block: `<p class="h">Edits</p><ol>${rows}</ol>` };
+  },
+} satisfies ResultField<"edits">;
+
 /** Every optional field, in the order renderers list them. */
-export const RESULT_FIELDS = [mix, mixSeen, verdict, drawings, scores] as const;
+export const RESULT_FIELDS = [mix, mixSeen, verdict, drawings, scores, edits] as const;
 
 type AnyField = { [K in ResultFieldName]: ResultField<K> }[ResultFieldName];
 const fields = RESULT_FIELDS as readonly AnyField[];
