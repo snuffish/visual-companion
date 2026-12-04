@@ -16,6 +16,9 @@ vc --no-open --port 4321             # print the URL instead of opening a browse
 vc doctor                            # check Node, the build, the token, Claude Code, Chrome, folders and ports
 vc show layout.html                  # from a terminal: one screen to the running vc; prints the answer as JSON
 vc decisions                         # print the decision log of this repo's last vc session (--all: every session)
+vc decisions --records               # list the decision records in docs/decisions
+vc why src/settings/Page.tsx:42      # the decision records behind a file or a line
+vc check --base origin/main          # check decision records against the code (CI); --url re-compares live
 ```
 
 If vc won't start, or Compare and Diff fail, run `vc doctor` first. ✗ marks something vc can't run without, and ! marks something that only limits a feature, such as Chrome for Compare. Each problem comes with the fix.
@@ -44,7 +47,7 @@ Claude shows a screen with the `show_screen` tool: an HTML fragment with options
 - **Scores:** when Claude adds criteria to a set of options, each option gets a row of rating buttons per criterion (1–5 by default), with a total. Rating never picks the option, so you can score all of them and still pick one, or none. Click a score again to clear it. Claude gets every score, and `decisions.md` shows them as a table, best total first.
 - **Decide, Defer or Ask someone else:** the menu next to **Send** says whether this is your decision. **Defer** tells Claude to leave the question open for now; say why and until when in the message. **Ask someone else** tells Claude that another person decides; name them in the message. Both are noted in `decisions.md`.
 - **Draw** <kbd>D</kbd>: turn on draw mode and drag a box over any area, then say what's wrong with it. This is for feedback about a whole region rather than a single element ("this corner feels empty"). Claude gets the note, the elements the box covers, and a cropped image of the area with the box outlined. The crop is taken from the screen as Claude wrote it, so your picks and slider positions don't show in it. Crops are saved in `drawings/` next to `results.jsonl`, and need Chrome, like Compare. Without Chrome, Claude still gets the note and the elements. Up to 10 drawings per screen; × removes one, and <kbd>Esc</kbd> leaves draw mode.
-- **Pen and Arrow (in draw mode):** the pane header shows three tools, ▭ Box <kbd>B</kbd>, 〰 Pen <kbd>W</kbd> and ↗ Arrow <kbd>A</kbd>. <kbd>D</kbd> keeps the tool you used last. Pen draws freehand, so you can circle or underline something. Arrow drags from one thing to another, and Claude reads it as "from X to Y" with the element under each end. Strokes and arrows join one *mark* with one note until you type in the note, press <kbd>Enter</kbd>, switch to Box or leave draw mode. <kbd>Z</kbd> takes back the last stroke or arrow of that mark. Claude gets the note, the elements, each arrow's from and to, and a crop with the strokes painted on.
+- **Pen and Arrow (in draw mode):** the row under the pane header shows three tools, ▭ Box <kbd>B</kbd>, 〰 Pen <kbd>W</kbd> and ↗ Arrow <kbd>A</kbd>. <kbd>D</kbd> keeps the tool you used last. Pen draws freehand, so you can circle or underline something. Arrow drags from one thing to another, and Claude reads it as "from X to Y" with the element under each end. Strokes and arrows join one *mark* with one note until you type in the note, press <kbd>Enter</kbd>, switch to Box or leave draw mode. <kbd>Z</kbd> takes back the last stroke or arrow of that mark. Claude gets the note, the elements, each arrow's from and to, and a crop with the strokes painted on.
 - **Width and Dark:** the row under the pane header shows the screen to fit the pane, or 360, 768 or 1280 px wide (a phone, a tablet, a desktop), and **☾ Dark** switches it to its dark theme, if Claude drew one. Both stay as you set them from screen to screen. Claude is told the width and theme you were looking at when you sent, so a comment or drawing about the phone layout reads as one.
 - **Tokens:** when Claude writes a screen's colours, sizes and fonts as design tokens, **◆ Tokens** opens a panel with one control per token: a colour picker, a number with its unit, a list of fonts. The screen restyles as you change them, **↺** puts one back and **Reset all** all of them. Claude gets the values you changed and builds with them; they carry over to the next version of the screen.
 - The footer sums up what you picked. Your typed note counts as much as a chat message.
@@ -89,7 +92,63 @@ When the build is done, Claude calls `compare_screen` with the page's local URL.
 
 The chip in the top bar follows the contract: **Agreed → Built → Compared → Approved**. It moves to Built when Claude edits files after the agreement. If Claude ends a turn while the contract is agreed or built but not compared, vc sends it back once with a reminder to compare (only while a tab is open). The contract is saved as `contract-<mockup>.json` next to `results.jsonl`. Contracts outlast the vc run: after Resume, `vc --continue` or a fork, the chip shows the latest contract of that session again, and the reminder to compare still applies.
 
-Once a build is approved, the chip offers **Save to repo**. It writes a short decision record into the project, for example `docs/decisions/0007-layout.md`: the mockup, the date, the commit the build was approved at, what you picked against Claude's recommendation, your message, and the contract rows. Records are numbered after the highest one in `docs/decisions/` (at the top of the git repository) and never overwrite one. Nothing is written until you click it, and the first save in a repository shows an approval card naming the folder; vc remembers your answer in `.visual-companion/decision-records.json`. vc never commits the record: commit it with the build. After saving, the chip shows **Saved** and its tooltip names the file. The chip with **Save to repo** is in the top bar of the version 2 image above.
+Once a build is approved, the chip offers **Save to repo**. It writes a decision record into the project (see [Decision records](#decision-records)): `docs/decisions/0007-layout.md` for people, `0007-layout.json` beside it for tools, and the mockup copied to `0007-layout/mockup.html`. Records are numbered after the highest one in `docs/decisions/` (at the top of the git repository) and never overwrite one. Nothing is written until you click it, and the first save in a repository shows an approval card naming the folder; vc remembers your answer in `.visual-companion/decision-records.json`. vc never commits the record: commit it with the build. After saving, the chip shows **Saved** and its tooltip names the file. The chip with **Save to repo** is in the top bar of the version 2 image above.
+
+## Decision records
+
+A decision record keeps an approved build's decision true after the session: what you picked and why, the mockup it was built against, and the files it produced. vc reads records back when Claude works on those files, when you ask why code is the way it is, and in CI.
+
+![History, Decisions tab: the records of the repository, the active one open with its mockup copy and Markdown; the chip says Save to repo supersedes 0003](images/decisions.png)
+
+**What Save to repo writes.** Three things with one number and one name, in `docs/decisions/`:
+
+- `NNNN-<mockup>.md`: the record for people, as before.
+- `NNNN-<mockup>.json`: the same record for tools. Both are written from one object, so they never disagree. Fields: `id`, `topic` (the mockup name without `-vN`, unless Claude names one), `status` (`active`, `superseded` or `revoked`), `supersedes` and `supersededBy`, `pick` (choices, labels, the recommendation and whether you followed it, your message, comments, scores and the other result fields), `rows` (the contract rows, with their selectors), `compare` (the page path without its origin, widths, themes and the match per width and theme when you approved), and `code` (the commit the contract was agreed at, the commit the build was approved at, and the files the build changed: git's diff since the agreed commit plus the files Claude's edit tools wrote).
+- `NNNN-<mockup>/mockup.html` and the `files/` it uses: the mockup exactly as Claude wrote it. Above 2 MB it is left out and the record says so.
+
+A `.md` with no `.json` beside it is a record from before vc wrote JSON. vc lists it as **legacy** and never checks it.
+
+**Supersede and revoke.** A new build of the same topic replaces the earlier decision. When you press **Save to repo** and an active record has the same topic, or Claude passed `supersedes: "NNNN"` to `submit_contract`, the chip already says **supersedes NNNN**, and a card asks before anything changes. Allow, and the new record says `supersedes: NNNN` while the older one becomes `superseded` by it: only its status changes (its JSON status fields and its `.md` status line), nothing else in either file. Deny, and the new record is saved without touching the older one. To withdraw a decision without a replacement, run `vc decisions revoke NNNN --reason "…"`. Commit `docs/decisions/` with the change.
+
+**Seeing them.** **History** has a **Decisions** tab: the repository's records newest first, with their status, filtered by file, topic or number. A record opens read-only with its mockup copy and its Markdown, and **Replaced by** and **Replaces** step through a supersede chain. `vc decisions --records` prints the same list in a terminal.
+
+**Why is this here?** `vc why <path>` prints the active records that own a file, newest first: the pick, the recommendation and whether you followed it, scores, comments, the mockup copy and the contract rows whose label or selector shows up in the file. `vc why <path>:<line>` keeps only records whose build wrote that line: git blame's commit for the line must come after the record's agreed commit and no later than the commit that added the record (or the line and the record are both not committed yet). `vc why NNNN` prints one record. `--json` prints the same as JSON. In a session Claude has the same as `mcp__vc__why`, a read-only tool that needs no approval.
+
+**Claude knows them.** A new session starts with an index of the repository's active records in its prompt (number, topic, files and the pick; up to 40, newest first). The first time Claude edits a file an active record owns in a session, vc adds a note to that edit: the file implements decision NNNN, keep to it or say the change supersedes it. The note never blocks the edit. `/vc:redesign` and `/vc:suggest` read the records too.
+
+### vc check
+
+`vc check` compares the decision records with the code. It needs no Claude session and no token, so it runs in CI. It exits 0 when everything is fine, 1 on drift, and 2 when it could not run (an unknown `--base`, no Chrome for `--url`, an address that is not on this machine).
+
+- **Always:** every record's JSON is valid, its mockup copy is there, and supersede links point both ways. A broken record is an error.
+- **`--base <ref>`:** files changed since the merge base with that ref (commits and uncommitted changes) that an active record owns. Each is a warning naming the record and what to do: compare the change against the mockup, or save a new record that supersedes it. A record added or changed in the same diff is its own build, so its files are not warned about. Because it reads the git diff, it also catches changes made with shell commands that vc's edit hooks never saw.
+- **`--url http://localhost:PORT`:** for each active record, vc serves the committed mockup the way the app shows it and screenshots it and the record's page path on that origin, at the recorded widths and themes. Drift is a contract row with a selector that fails (label text, dark or light), or a match more than `--tolerance` points (default 2) below the match you approved. The address must be on this machine (`localhost`, `127.0.0.1` or `[::1]`), as for Compare. Chrome comes from `VC_CHROME`, `CHROME` or the usual install paths.
+- `--only 0003,0007` checks only those records, `--fail-on warn` turns warnings into failures, and `--json` prints the report as JSON. On GitHub Actions each finding is also printed as a `::warning` or `::error` annotation on the file.
+
+A GitHub Actions job that builds the app, serves it on localhost and checks the records against it:
+
+```yaml
+decisions:
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0 # vc check --base needs the base branch's history
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - run: npm ci && npm run build
+    # vc itself, built once (it is not on npm).
+    - run: git clone --depth 1 https://github.com/<owner>/visual-companion ../vc && npm --prefix ../vc ci && npm --prefix ../vc run build
+    # Serve the built app on localhost in the background, then wait for it.
+    - run: npx vite preview --port 4173 --strictPort &
+    - run: for i in $(seq 30); do curl -sf http://localhost:4173 >/dev/null && break; sleep 1; done
+    # On a pull_request event: static checks against the PR's base, then the live re-compare. The runner image has Chrome.
+    - run: node ../vc/bin/vc check --base origin/${{ github.base_ref }}
+    - run: node ../vc/bin/vc check --url http://localhost:4173
+```
+
+The static step only warns by default; add `--fail-on warn` to make it fail the job.
 
 ## Skills
 

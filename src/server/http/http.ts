@@ -9,6 +9,7 @@ import { MIME_TYPES, safeFile } from "./files.js";
 import type { Client, Hub } from "../session/hub.js";
 import { LiveProxy } from "../live/live-proxy.js";
 import { CAPS } from "../../shared/protocol.js";
+import { RECORD_SCREEN } from "../session/records-view.js";
 
 export const HOST = "127.0.0.1";
 
@@ -296,6 +297,26 @@ export class AppServer {
   /** `file` set: that file from the screen's folder; unset: the screen itself. */
   private capRoute(res: ServerResponse, cap: string, id: string, file?: string): void {
     if (!safeEqual(cap, this.opts.screenCap)) return this.send(res, 403, plainHeaders(), "Forbidden");
+    // A decision record's mockup copy (History, Decisions tab): the frame CSS around it, no runtime, read-only.
+    if (RECORD_SCREEN.test(id)) {
+      const rec = this.opts.hub.records.mockup(id);
+      if (!rec) return this.send(res, 404, plainHeaders(), "Not found");
+      if (file !== undefined) {
+        const path = safeFile(rec.dir, file);
+        if (!path) return this.send(res, 404, plainHeaders(), "Not found");
+        const headers = plainHeaders(MIME_TYPES[extname(path).toLowerCase()] ?? "application/octet-stream");
+        delete headers["X-Frame-Options"];
+        return this.send(res, 200, headers, readFileSync(path));
+      }
+      let css: string;
+      try {
+        css = this.loadRuntime().css;
+      } catch {
+        return this.send(res, 500, plainHeaders(), "dist/runtime is missing: run `npm run build`.");
+      }
+      const n = nonce();
+      return this.send(res, 200, screenHeaders(n, this.appOrigins), screenDocument(rec.html, css, "", n));
+    }
     if (file !== undefined) {
       const dir = this.opts.hub.screens.filesDir(id);
       const path = dir ? safeFile(dir, file) : null;

@@ -151,7 +151,13 @@ export class ScreenController {
     this.recording.add(screen);
     try {
       const { files, context, repoRoot } = this.hub.opts;
-      const path = await saveDecision({ contracts: this.contracts, files, cwd: context.cwd, confirm: (t, d) => this.cards.confirm(t, d), repoRoot }, screen);
+      const mockup = (file: string) => {
+        const id = this.screens.idOf(file);
+        const html = id ? this.screens.html(id) : null;
+        const dir = id ? this.screens.filesDir(id) : null;
+        return html !== null && dir ? { html, dir } : null;
+      };
+      const path = await saveDecision({ contracts: this.contracts, files, cwd: context.cwd, confirm: (t, d) => this.cards.confirm(t, d), mockup, repoRoot }, screen);
       this.hub.notice(`Saved the decision for ${screen} to ${path}. vc does not commit it: commit it with the build.`);
     } catch (e) {
       replyError(client, e);

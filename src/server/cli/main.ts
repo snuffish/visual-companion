@@ -1,13 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, hasPluginCommands } from "../agent/agent.js";
+import { Agent, editTarget, hasPluginCommands } from "../agent/agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
-import { allDecisions, latestDecisions } from "./decisions.js";
+import { allDecisions, listRecords, latestDecisions, revokeRecord, runWhy } from "./decisions.js";
+import { repoRoot } from "../decisions/decision-record.js";
+import { repoPath, why } from "../decisions/why.js";
+import { annotations, formatReport } from "../decisions/check.js";
+import { runCheck } from "./check.js";
+import { formatLive } from "../decisions/check-live.js";
+import { DecisionHints, recordsIndex } from "../decisions/context.js";
 import { writeRunFile, type RunFile } from "./running.js";
 import { runShow } from "./show.js";
 import { cliShow } from "../screens/cli-show.js";
@@ -117,7 +123,27 @@ async function main(): Promise<number> {
   if (args.decisions) {
     const at = artifactRoot(process.cwd());
     try {
-      process.stdout.write(args.decisions.all ? allDecisions(at) : latestDecisions(at));
+      const rv = args.decisions.revoke;
+      if (rv) process.stdout.write(revokeRecord(await repoRoot(process.cwd()), rv.id, rv.reason));
+      else if (args.decisions.records) process.stdout.write(listRecords(await repoRoot(process.cwd())));
+      else process.stdout.write(args.decisions.all ? allDecisions(at) : latestDecisions(at));
+    } catch (e) {
+      process.stderr.write(`vc: ${(e as Error).message}\n`);
+      process.exitCode = 1;
+    }
+    return 0;
+  }
+  if (args.check) {
+    const r = await runCheck(args.check, { cwd: process.cwd(), root });
+    process.stdout.write(args.check.json ? JSON.stringify(r, null, 2) + "\n" : formatReport(r) + (r.live ? formatLive(r.live) : ""));
+    if (process.env.GITHUB_ACTIONS === "true" && !args.check.json) process.stdout.write(annotations(r.findings));
+    process.exitCode = r.code;
+    return 0;
+  }
+  if (args.why) {
+    try {
+      const r = await runWhy(process.cwd(), args.why.target);
+      process.stdout.write(args.why.json ? JSON.stringify(r, null, 2) + "\n" : r.text);
     } catch (e) {
       process.stderr.write(`vc: ${(e as Error).message}\n`);
       process.exitCode = 1;
@@ -354,6 +380,15 @@ async function main(): Promise<number> {
     // Project settings are loaded for a fork (its folder ran in the CLI) and when the user trusted the folder.
     const effectiveTrust = Boolean(target.forkOf || target.resume?.fork) || target.trusted;
     runningTrusted = effectiveTrust;
+    // The repository's active decision records: an index in the prompt, a note on the first edit of a file one owns.
+    const recordsRoot = await repoRoot(target.cwd);
+    let index = "";
+    try {
+      index = recordsIndex(recordsRoot);
+    } catch (e) {
+      process.stderr.write(`vc: could not read the decision records: ${(e as Error).message}\n`);
+    }
+    const hints = new DecisionHints();
     const a = new Agent(
       {
         claudePath: claudePath(),
@@ -363,7 +398,7 @@ async function main(): Promise<number> {
         resume: target.resume ?? null,
         resumeAt: target.resumeAt ?? null,
         trusted: target.trusted,
-        appendPrompt,
+        appendPrompt: appendPrompt + index,
         permissionMode: settings.permissionMode,
         model: settings.model,
         effort: settings.effort,
@@ -375,12 +410,29 @@ async function main(): Promise<number> {
           confirm: (tool, detail) => hub.cards.confirm(tool, detail),
           drawings,
           openLive: (url) => hub.live.open(url, "claude"),
+          head: () => headSha(hub.context.cwd),
+          why: async ({ path, line }) => {
+            const here = hub.context.cwd;
+            const top = await repoRoot(here);
+            const rel = repoPath(top, here, path);
+            if (!rel) throw new Error(`${path} is not inside the repository at ${top}.`);
+            return why(top, rel, line ?? null);
+          },
         }),
         canUseTool: hub.cards.canUseTool,
         threadId: hub.threadId,
         onStop: (input) => (live() ? hub.onStop(input) : {}),
-        onEdit: () => live() && hub.contracts.markBuilt(),
-        beforeEdit: (input) => (live() ? hub.onBeforeEdit(input) : {}),
+        onEdit: (input) => {
+          if (!live()) return;
+          const target = editTarget(input.toolName, input.toolInput);
+          hub.contracts.markBuilt(target ? resolve(hub.context.cwd, target) : null);
+        },
+        beforeEdit: (input) => {
+          if (!live()) return {};
+          const gate = hub.onBeforeEdit(input);
+          if (Object.keys(gate).length) return gate;
+          return hints.forEdit(recordsRoot, target.cwd, editTarget(input.toolName, input.toolInput));
+        },
         pluginDir,
       },
       {

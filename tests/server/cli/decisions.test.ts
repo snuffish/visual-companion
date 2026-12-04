@@ -57,3 +57,25 @@ describe("server/cli/decisions.ts", () => {
     expect(allDecisions(tempDir())).toBe("# Decisions\n\nEvery vc session of this repository, oldest first.\n\nNothing sent yet.\n");
   });
 });
+
+describe("vc decisions revoke", () => {
+  it("marks a JSON record revoked with its reason, a legacy one in its .md only, and refuses twice", async () => {
+    const { mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { revokeRecord } = await import("../../../src/server/cli/decisions.js");
+    const root = tempDir();
+    const dir = join(root, "docs", "decisions");
+    mkdirSync(dir, { recursive: true });
+    const rec = { schema: 1, id: "0002", topic: "t", status: "active", date: "d", session: null, mockup: { screen: "t.html", contractVersion: 1, path: null }, pick: null, rows: [], compare: null, code: { agreedHead: null, approvedHead: null, files: [] } };
+    writeFileSync(join(dir, "0002-t.json"), JSON.stringify(rec));
+    writeFileSync(join(dir, "0002-t.md"), "# 0002. t\n\n- **Status:** Approved\n");
+    writeFileSync(join(dir, "0001-old.md"), "# 0001. old\n\n- **Status:** Approved\n");
+    const when = new Date("2026-12-04T00:00:00Z");
+    expect(revokeRecord(root, "2", "dropped", when)).toContain("Revoked decision record 0002");
+    expect(JSON.parse(readFileSync(join(dir, "0002-t.json"), "utf8"))).toMatchObject({ status: "revoked", revoked: { reason: "dropped", date: "2026-12-04" } });
+    expect(readFileSync(join(dir, "0002-t.md"), "utf8")).toContain("- **Status:** Revoked on 2026-12-04: dropped");
+    expect(() => revokeRecord(root, "0002", "again", when)).toThrow(/already revoked/);
+    expect(revokeRecord(root, "0001", "old", when)).toContain("legacy");
+    expect(() => revokeRecord(root, "0009", "x", when)).toThrow(/no decision record 0009/);
+  });
+});

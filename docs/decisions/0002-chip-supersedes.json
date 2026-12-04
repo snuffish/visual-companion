@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "id": "0002",
+  "topic": "contract-chip",
+  "status": "active",
+  "date": "2026-12-04",
+  "session": null,
+  "mockup": {
+    "screen": "chip-supersedes.html",
+    "contractVersion": 1,
+    "path": "0002-chip-supersedes/mockup.html"
+  },
+  "pick": {
+    "choices": [],
+    "message": "The chip should say which record a save replaces, before Save to repo.",
+    "fields": {}
+  },
+  "rows": [
+    {
+      "id": "sup",
+      "region": "Top bar",
+      "label": "supersedes 0003",
+      "look": "dark, orange text",
+      "content": "· supersedes NNNN after Approved",
+      "lines": 1,
+      "replaces": "nothing",
+      "selector": ".contract-step.supersedes"
+    },
+    {
+      "id": "save",
+      "region": "Top bar",
+      "label": "Save to repo",
+      "look": "dark, green outline",
+      "content": "Save to repo button",
+      "lines": 1,
+      "replaces": "nothing",
+      "selector": ".contract-save"
+    }
+  ],
+  "compare": {
+    "path": "/",
+    "widths": [
+      1280
+    ],
+    "themes": [
+      "light"
+    ],
+    "pairs": [
+      {
+        "width": 1280,
+        "theme": "light",
+        "percent": 67.7
+      }
+    ],
+    "screen": "compare-chip-supersedes-1.html"
+  },
+  "code": {
+    "agreedHead": "6eb3fb61275b4bc12027719ef8e190fd006b11c0",
+    "approvedHead": "24d27a5c9ab7365f84374e35860ec203d9e33911",
+    "files": [
+      "README.md",
+      "docs/architecture.md",
+      "docs/guide.md",
+      "docs/images/decisions.png",
+      "docs/plans/implementation_plan-vc-phase-c.md",
+      "scripts/screenshots.ts",
+      "src/server/agent/prompt.md",
+      "src/server/cli/args.ts",
+      "src/server/cli/decisions.ts",
+      "src/server/cli/main.ts",
+      "src/server/decisions/contract.ts",
+      "src/server/http/http.ts",
+      "src/server/session/hub.ts",
+      "src/server/session/records-view.ts",
+      "src/server/session/session-switcher.ts",
+      "src/server/util/git.ts",
+      "src/shared/protocol.ts",
+      "src/web/App.tsx",
+      "src/web/chrome/ContractChip.tsx",
+      "src/web/panes/DecisionsTab.tsx",
+      "src/web/panes/HistoryPanel.tsx",
+      "src/web/state/state.ts",
+      "src/web/styles/app.css",
+      "tests/e2e/decisions.e2e.ts",
+      "tests/server/cli/args.test.ts",
+      "tests/server/decisions/decision-record.test.ts",
+      "tests/server/session/records-view.test.ts",
+      "tests/web/panes/decisions-tab.test.tsx"
+    ]
+  }
+}

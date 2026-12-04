@@ -371,9 +371,19 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     hub.contracts.save(contract);
     await page.getByRole("button", { name: "Save to repo" }).click();
     await page.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect.poll(() => (existsSync(join(repo, "docs", "decisions")) ? readdirSync(join(repo, "docs", "decisions")) : [])).toEqual(["0001-headers.md"]);
+    await expect.poll(() => (existsSync(join(repo, "docs", "decisions")) ? readdirSync(join(repo, "docs", "decisions")).sort() : [])).toEqual(["0001-headers.json", "0001-headers.md"]);
     expect(readFileSync(join(repo, "docs", "decisions", "0001-headers.md"), "utf8")).toContain("# 0001. headers");
+    // The mockup was never shown in this run, so the record says it was not copied.
+    expect(JSON.parse(readFileSync(join(repo, "docs", "decisions", "0001-headers.json"), "utf8"))).toMatchObject({ id: "0001", topic: "headers", status: "active", mockup: { path: null } });
     await expect.poll(() => page.locator(".contract-chip").innerText()).toContain("Saved");
     await expect(page.getByRole("button", { name: "Save to repo" }).count()).resolves.toBe(0);
+    // A new version of the same topic: one card asks before 0001 is marked superseded.
+    hub.contracts.save({ ...contract, screen: "headers-v2.html", file: "contract-headers-v2-1.html", updatedAt: Date.now() });
+    await page.getByRole("button", { name: "Save to repo" }).click();
+    await expect.poll(() => page.getByText(/0001 \(headers, headers\.html\) becomes superseded/).count()).toBe(1);
+    await page.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect.poll(() => existsSync(join(repo, "docs", "decisions", "0002-headers-v2.json"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(repo, "docs", "decisions", "0001-headers.json"), "utf8"))).toMatchObject({ status: "superseded", supersededBy: "0002" });
+    expect(readFileSync(join(repo, "docs", "decisions", "0001-headers.md"), "utf8")).toContain("- **Status:** Superseded by 0002");
   });
 });

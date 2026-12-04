@@ -263,8 +263,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   return (
     <div className={preview ? "pane preview" : sent ? "pane sent" : "pane"} hidden={hidden}>
       <div className="pane-h">
-        <span>{screen.file}</span>
-        <span className="row" style={{ alignItems: "center", gap: 10 }}>
+        <span className="pane-file">{screen.file}</span>
+        <span className="row pane-actions" style={{ alignItems: "center", gap: 10 }}>
           {!sent && !preview && (
             <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
               {commentMode ? "✎ Comment mode on" : "✎ Comment"}
@@ -290,17 +290,6 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               {editMode ? "✏ Editing (Esc to stop)" : "✏ Edit"}
               <Kbd hotkey="E" />
             </button>
-          )}
-          {!sent && !preview && drawMode && (
-            <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool" style={{ gap: 4 }}>
-              {TOOL_BUTTONS.map((b) => (
-                <button key={b.tool} role="radio" aria-checked={drawTool === b.tool} className={drawTool === b.tool ? "mode-on" : "mode-off"} title={b.title} onClick={() => pickTool(b.tool)}>
-                  {b.label}
-                  <Kbd hotkey={b.key} />
-                </button>
-              ))}
-              <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
-            </span>
           )}
           {carriedFrom && !preview && !sent && (
             <span className="carried" title="Your picks and comments on the earlier version were put back here; change or remove what no longer applies">
@@ -340,6 +329,18 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
       </div>
       {!preview && (
         <div className="pane-view" role="toolbar" aria-label="View">
+          {!sent && !preview && drawMode && (
+            <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool" style={{ gap: 4 }}>
+              {TOOL_BUTTONS.map((b) => (
+                <button key={b.tool} role="radio" aria-checked={drawTool === b.tool} className={drawTool === b.tool ? "mode-on" : "mode-off"} title={b.title} onClick={() => pickTool(b.tool)}>
+                  {b.label}
+                  <Kbd hotkey={b.key} />
+                </button>
+              ))}
+              <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
+            </span>
+          )}
+          <span className="spacer" />
           <span className="row view-widths" role="radiogroup" aria-label="Viewport width">
             {VIEWPORTS.map((w) => (
               <button key={String(w)} role="radio" aria-checked={viewWidth === w} className={viewWidth === w ? "mode-on" : "mode-off"} title={w ? `Show the screen ${w} px wide` : "Fit the screen to the pane"} onClick={() => setViewWidth(w)}>

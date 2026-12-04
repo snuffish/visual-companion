@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { checkScreenResult } from "../../../src/server/session/caps.js";
 import { renderDecisions } from "../../../src/server/decisions/decisions.js";
-import { renderDecisionRecord } from "../../../src/server/decisions/decision-record.js";
-import { carriedFields, checkResultFields, htmlParts, logParts, namedChoices, RESULT_FIELDS, summaryParts } from "../../../src/shared/result-fields.js";
+import { buildRecord } from "../../../src/server/decisions/decision-record.js";
+import { renderRecordMd } from "../../../src/server/decisions/records.js";
+import { carriedFields, checkResultFields, FIELD_VIEWS, htmlParts, logParts, namedChoices, RESULT_FIELDS, summaryParts } from "../../../src/shared/result-fields.js";
 
 const kit = { esc: (s: string) => s.replace(/</g, "&lt;"), named: (v: string) => v, image: () => null };
 
@@ -11,6 +12,10 @@ describe("shared/result-fields.ts", () => {
     const names = RESULT_FIELDS.map((f) => f.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual(["mix", "mixSeen", "verdict", "drawings", "scores", "edits", "tokens", "viewport", "theme"]);
+  });
+
+  it("the runtime's views list the same fields in the same order", () => {
+    expect(Object.keys(FIELD_VIEWS)).toEqual(RESULT_FIELDS.map((f) => f.name));
   });
 
   it("checks only the fields present and drops empty ones", () => {
@@ -49,7 +54,8 @@ describe("shared/result-fields.ts", () => {
     const md = renderDecisions([pick]);
     expect(md.indexOf("> why")).toBeLessThan(md.indexOf("| Option | speed | Total |"));
     const contract = { screen: "s.html", version: 1, state: "approved" as const, reminded: false, file: "c.html", rows: [], updatedAt: 1, session: null };
-    const rec = renderDecisionRecord({ number: 1, contract, pick, approved: null, session: null, date: new Date(0) });
+    const mockup = { screen: "s.html", contractVersion: 1, path: null };
+    const rec = renderRecordMd(buildRecord({ id: "0001", contract, pick, approved: null, session: null, date: new Date(0), files: [], mockup }), "0001-s.json");
     expect(rec).toContain("### Scores\n\n| Option | speed | Total |");
   });
 

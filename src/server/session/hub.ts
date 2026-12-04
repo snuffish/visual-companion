@@ -13,7 +13,8 @@ import type { EditInput } from "../agent/agent.js";
 import type { HubCore } from "./hub-core.js";
 import { ScreenController } from "./screen-controller.js";
 import { SettingsController } from "./settings-controller.js";
-import { handoverFor, HISTORY_TYPES, SessionSwitcher } from "./session-switcher.js";
+import { handoverFor, HISTORY_TYPES, RECORD_TYPES, SessionSwitcher } from "./session-switcher.js";
+import { RecordsView } from "./records-view.js";
 import { ChatController } from "./chat-controller.js";
 import { LiveController } from "./live-controller.js";
 import { Tabs } from "./tabs.js";
@@ -56,6 +57,8 @@ export class Hub {
   private chat: ChatController;
   /** The Live pane's app (open_live, or a URL the user typed). */
   readonly live: LiveController;
+  /** The Decisions tab and the chip's "supersedes NNNN". */
+  readonly records: RecordsView;
 
   constructor(private opts: HubOptions) {
     this.clock = opts.clock ?? realClock;
@@ -78,7 +81,11 @@ export class Hub {
       onScreen: (screen) => this.broadcast({ type: "screen", screen }),
       onClosed: (id, status) => this.broadcast({ type: "screen-closed", id, status }),
     }, opts.screenUrl, undefined, () => (this.opts.headSha ?? headSha)(this.opts.context.cwd));
-    this.contracts = new ContractStore(opts.files, (contract) => this.broadcast({ type: "contract", contract }));
+    this.contracts = new ContractStore(opts.files, (contract) => {
+      this.broadcast({ type: "contract", contract });
+      // An approved build not saved yet: find the repository once, so the chip can say what a save supersedes.
+      if (contract?.state === "approved" && !contract.recorded && !this.records.hasRoot()) this.refreshRecordsRoot();
+    });
     const core: HubCore = {
       opts: this.opts,
       clock: this.clock,
@@ -101,6 +108,19 @@ export class Hub {
     this.switcher = new SessionSwitcher(core, this.screens);
     this.chat = new ChatController(core);
     this.live = new LiveController(core);
+    this.records = new RecordsView(core);
+    this.contracts.supersedeHint = (c) => this.records.supersedes(c);
+  }
+
+  /** Finds the session folder's repository for the records view, then refreshes the chip. */
+  private refreshRecordsRoot(): void {
+    this.records.refreshRoot().then(
+      () => {
+        const status = this.contracts.status();
+        if (status?.supersedes) this.broadcast({ type: "contract", contract: status });
+      },
+      () => undefined,
+    );
   }
 
   /** The agent's Stop hook: the contract reminder, only while a tab is open to compare in. */
@@ -187,6 +207,7 @@ export class Hub {
       this.busy = false;
       this.opts.onBusyChanged?.(false);
     }
+    this.records.forgetRoot();
     this.broadcast(this.hello());
   }
 
@@ -267,6 +288,7 @@ export class Hub {
     if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
     if (this.handover) return client.send({ type: "error", message: "This session has stopped." });
     if (HISTORY_TYPES.has(msg.type)) return void this.switcher.answer(client, msg);
+    if (RECORD_TYPES.has(msg.type)) return void this.records.answer(client, msg);
     if (this.stopped) return client.send({ type: "error", message: "This session has stopped." });
     switch (msg.type) {
       case "send":

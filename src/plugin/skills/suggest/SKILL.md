@@ -23,7 +23,7 @@ For the look of one page, use `/vc:redesign`. To map or move code, use `/vc:expl
 1. **Evidence.** Read only what the decision touches:
    - the existing code that already solves a similar problem, cited as `path:line`;
    - the project's rules (`CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`) on the topic;
-   - earlier decisions on it in `decisions.md` and `docs/decisions/`. When an option goes against one, say so on its card.
+   - earlier decisions on it: picks in `decisions.md`, and the records in `docs/decisions/`. Read the records' `.json` files (`status`, `topic`, `pick`, `code.files`), not their `.md`; only `active` ones bind, and `mcp__vc__why` on a file the decision touches names them (*Decision records*). When an option goes against an active record, say so on its card and that picking it supersedes that record.
 2. **Options.**
    - Two to four approaches. Drop any that breaks a hard constraint. Include the user's own approach when they gave one.
    - Rank them: an existing pattern in the code first, then the project's documented convention, then the simplest, then the easiest to undo. Recommend the first, unless a fact you can cite rules it out.
@@ -49,8 +49,9 @@ For the look of one page, use `/vc:redesign`. To map or move code, use `/vc:expl
 
 ## Sources
 
-- Tools: `mcp__vc__show_screen`, `mcp__vc__skip_combined_mockup` (vc's MCP server, `src/server/screens/show-screen.ts`).
-- App prompt sections: *show_screen*, *Markup*, *Every option screen carries a recommendation*, *Ending a visual step* (`src/server/agent/prompt.md`).
+- Tools: `mcp__vc__show_screen`, `mcp__vc__skip_combined_mockup`, `mcp__vc__why` (vc's MCP server, `src/server/screens/show-screen.ts`).
+- App prompt sections: *show_screen*, *Markup*, *Every option screen carries a recommendation*, *Ending a visual step*, *Decision records* (`src/server/agent/prompt.md`).
+- Record fields: `src/server/decisions/records.ts` (`DecisionRecord`).
 - Scores and parts in one container: `src/runtime/inputs.ts` (scoring matrix, mix and match). Pinned in `tests/runtime/mix.test.ts`, "scores and a mix come back together".
 - Choices as one flat list: `src/runtime/inputs.ts`, `choices`.
 - Mixed-pick gate: `src/server/decisions/mix-gate.ts`.

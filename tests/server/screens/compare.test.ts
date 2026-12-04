@@ -159,7 +159,16 @@ describe("server/compare.ts compare_screen", () => {
     expect(r.status === "sent" && r.pairs[0]!.percent).toBeCloseTo(66.7, 1);
     expect(hub.contracts.status()).toMatchObject({ state: "approved" });
     const log = readFileSync(files.dir + "/results.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l));
-    expect(log.at(-1)).toMatchObject({ type: "compare-approved", screen: "layout.html", compare: "compare-layout-1.html", head: "abcdef0123456789abcdef0123456789abcdef01" });
+    expect(log.at(-1)).toMatchObject({
+      type: "compare-approved",
+      screen: "layout.html",
+      compare: "compare-layout-1.html",
+      head: "abcdef0123456789abcdef0123456789abcdef01",
+      path: "/settings",
+      widths: [1280],
+      themes: ["light", "dark"],
+      pairs: [{ width: 1280, theme: "light" }, { width: 1280, theme: "dark" }],
+    });
     expect(readFileSync(files.dir + "/decisions.md", "utf8")).toContain("- **Build approved:** at `abcdef012345` (compare-layout-1.html)");
   });
 
