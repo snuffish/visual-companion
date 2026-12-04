@@ -1,0 +1,7 @@
+# /vc:triage: resolve a review thread (Fix items only, after the fix is at the PR head).
+# gh api graphql -F id=<thread id> -F query=@<this file>
+mutation ($id: ID!) {
+  resolveReviewThread(input: { threadId: $id }) {
+    thread { id isResolved }
+  }
+}

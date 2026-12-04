@@ -1,0 +1,54 @@
+# /vc:triage fetch: the PR head, its reviews, top-level comments and review threads.
+# gh api graphql -F owner=<o> -F name=<r> -F number=<n> -F query=@<this file>
+# Past 100 threads: run it again with -F after=<reviewThreads.pageInfo.endCursor>.
+query ($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      number
+      title
+      url
+      state
+      isDraft
+      author { login }
+      baseRefName
+      headRefName
+      headRefOid
+      headRepository { nameWithOwner }
+      reviewDecision
+      reviews(last: 50) {
+        nodes { author { login } state submittedAt url }
+      }
+      comments(last: 100) {
+        totalCount
+        nodes { id databaseId url author { login } body createdAt }
+      }
+      reviewThreads(first: 100, after: $after) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id
+          isResolved
+          isOutdated
+          path
+          line
+          originalLine
+          startLine
+          diffSide
+          comments(last: 20) {
+            totalCount
+            nodes {
+              id
+              databaseId
+              url
+              author { login }
+              body
+              createdAt
+              diffHunk
+              originalCommit { oid }
+            }
+          }
+        }
+      }
+    }
+  }
+}

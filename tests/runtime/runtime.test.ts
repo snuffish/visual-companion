@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import type { FrameMsg } from "../../src/shared/frame-protocol";
+import { CAPS } from "../../src/shared/protocol";
 import { install, selectorFor, summarize } from "../../src/runtime/index";
 
 const SCREEN = `
@@ -399,5 +400,56 @@ describe("web/src/screen-runtime/runtime.ts restore after a reload", () => {
     again.handle({ vc: "parent", type: "comment-mode", on: true });
     click($("section"));
     expect(again.state().comments.map((c) => c.carried ?? false)).toEqual([true, false]);
+  });
+});
+
+describe("triage card (the /vc:triage markup, src/plugin/skills/triage/card.md)", () => {
+  /** One thread card as card.md writes it: header, quote, code lines with ids, three choices, a reply field. */
+  const card = (k: number) => `
+  <section class="wf-card" id="t${k}">
+    <div class="wf-head"><a href="#">src/a.ts:${k + 15}</a><span class="wf-who">reviewer</span><span class="wf-tag">Bug</span></div>
+    <blockquote class="wf-quote"><b>reviewer:</b> comment ${k}</blockquote>
+    <pre class="wf-code">${[k + 14, k + 15, k + 16].map((n) => `<span id="t${k}-L${n}">${n}  line ${n}</span>`).join("")}</pre>
+    <p class="wf-rec"><b>Recommendation:</b> fix it.</p>
+    <div class="options">
+      <div class="option" data-choice="t${k}-fix"><div class="letter">F</div><div class="content"><h3>Fix <span class="recommended">Recommended</span></h3></div></div>
+      <div class="option" data-choice="t${k}-reply"><div class="letter">R</div><div class="content"><h3>Reply only</h3></div></div>
+      <div class="option" data-choice="t${k}-skip"><div class="letter">S</div><div class="content"><h3>Skip</h3></div></div>
+    </div>
+    <label class="wf-reply">Reply (max 2000 characters)<textarea name="t${k}-text">Draft ${k}</textarea></label>
+  </section>`;
+
+  beforeEach(() => {
+    document.body.innerHTML = `<main id="vc-screen">${Array.from({ length: 15 }, (_, i) => card(i + 1)).join("")}</main>`;
+  });
+
+  it("a full page of 15 cards stays under the entry caps: one pick and one field per card", () => {
+    const rt = install(document, (m) => posted.push(m));
+    for (let k = 1; k <= 15; k++) click($(`[data-choice="t${k}-${k % 3 === 0 ? "skip" : "fix"}"]`));
+    const s = rt.state();
+    expect(s.choices).toHaveLength(15);
+    expect(Object.keys(s.fields)).toHaveLength(15);
+    expect(s.recommended).toHaveLength(15);
+    expect(s.choices.length).toBeLessThanOrEqual(CAPS.entries);
+    expect(Object.keys(s.fields).length).toBeLessThanOrEqual(CAPS.entries);
+    expect(s.fields["t4-text"]).toBe("Draft 4");
+  });
+
+  it("picks in two cards both survive: each card's .options is its own group", () => {
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="t1-reply"]'));
+    click($('[data-choice="t2-skip"]'));
+    click($('[data-choice="t1-fix"]'));
+    expect(rt.state().choices).toEqual(["t1-fix", "t2-skip"]);
+  });
+
+  it("a comment on a code line names the line: #t<k>-L<n>", () => {
+    const rt = install(document, (m) => posted.push(m));
+    rt.handle({ vc: "parent", type: "comment-mode", on: true });
+    click($("#t3-L17"));
+    const note = $(".vc-comment textarea") as HTMLTextAreaElement;
+    note.value = "say why this line moved";
+    note.dispatchEvent(new Event("input"));
+    expect(rt.state().comments).toEqual([{ selector: "#t3-L17", note: "say why this line moved" }]);
   });
 });
