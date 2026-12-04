@@ -6,14 +6,15 @@
  *
  * Set CHROME to the browser binary when it is not /usr/bin/google-chrome-stable.
  */
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright-core";
 import { newSecret } from "../src/server/http/auth.js";
 import { AppServer } from "../src/server/http/http.js";
-import { Hub } from "../src/server/session/hub.js";
+import { Hub, type HubOptions } from "../src/server/session/hub.js";
+import type { DecisionRecord } from "../src/server/decisions/records.js";
 import { SessionFiles } from "../src/server/session/session-files.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -298,6 +299,8 @@ const QUESTION = {
 
 type Stage = {
   name: string;
+  /** Extra Hub options, such as the repository whose decision records the stage shows. */
+  hub?: () => Partial<HubOptions>;
   setup: (hub: Hub) => void | Promise<void>;
   after?: (page: Page, files: SessionFiles) => Promise<void>;
   clip?: { x: number; y: number; width: number; height: number };
@@ -326,6 +329,67 @@ const intro = (hub: Hub, brief: string, reply: string, tools: string[] = []) => 
 };
 
 const signal = () => new AbortController().signal;
+
+const SETTINGS_MOCKUP = `<style>.wf-bar{display:flex;gap:12px;align-items:center;padding:14px 18px;background:#fff;color:#222;border:1px solid #ccc;border-radius:6px;font:15px system-ui}.wf-bar span{border:1px solid #999;padding:4px 10px;border-radius:4px}.wf-bar .wf-save{margin-left:auto;background:#2b6cb0;color:#fff;border-color:#2b6cb0}</style>
+<div class="section"><div class="wf-bar"><b style="font-size:18px">Account</b><span class="wf-save" id="save">Save</span><span id="cancel">Cancel</span></div>
+<h2>Profile</h2><p class="subtitle">Name, photo and the e-mail address other people see.</p></div>`;
+
+/** A repository with three decision records for the account settings page: one legacy, one superseded, one active. */
+function recordsRepo(): string {
+  const repo = join(mkdtempSync(join(tmpdir(), "vc-shots-repo-")), "shop-web");
+  const dir = join(repo, "docs", "decisions");
+  mkdirSync(join(dir, "0003-account-header-v3"), { recursive: true });
+  const rec = (id: string, over: Partial<DecisionRecord>): DecisionRecord => ({
+    schema: 1,
+    id,
+    topic: "account-header",
+    status: "active",
+    date: "2026-12-04",
+    session: null,
+    mockup: { screen: "account-header.html", contractVersion: 1, path: null },
+    pick: { choices: ["b"], labels: { b: "Split header" }, recommended: ["b"], followedRecommendation: true, fields: {} },
+    rows: [],
+    compare: null,
+    code: { agreedHead: null, approvedHead: null, files: ["web/src/settings/AccountPage.tsx", "web/src/settings/account.css"] },
+    ...over,
+  });
+  writeFileSync(join(dir, "0001-checkout-steps.md"), "# 0001. checkout-steps\n\n- **Status:** Approved\n");
+  writeFileSync(join(dir, "0002-account-header-v2.json"), JSON.stringify(rec("0002", { status: "superseded", supersededBy: "0003", date: "2026-11-20", mockup: { screen: "account-header-v2.html", contractVersion: 1, path: null } })));
+  writeFileSync(join(dir, "0002-account-header-v2.md"), "# 0002. account-header-v2\n\n- **Status:** Superseded by 0003\n");
+  writeFileSync(
+    join(dir, "0003-account-header-v3.json"),
+    JSON.stringify(rec("0003", { supersedes: "0002", mockup: { screen: "account-header-v3.html", contractVersion: 2, path: "0003-account-header-v3/mockup.html" } })),
+  );
+  writeFileSync(
+    join(dir, "0003-account-header-v3.md"),
+    [
+      "# 0003. account-header-v3",
+      "",
+      "- **Status:** Approved",
+      "- **Date:** 2026-12-04",
+      "- **Topic:** `account-header`",
+      "- **Supersedes:** 0002",
+      "- **Build approved at:** `4f2a9c1e7b30`",
+      "",
+      "## Decision",
+      "",
+      "- **Picked:** Split header (`b`)",
+      "- **Recommended:** Split header (`b`) (followed)",
+      "",
+      "> Save stays in reach on long forms.",
+      "",
+      "## What was built",
+      "",
+      "| Region | Label | Look | Selector |",
+      "| --- | --- | --- | --- |",
+      "| Header | Save | light, filled, text | `#save` |",
+      "| Header | Cancel | light, outline, text | `#cancel` |",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(join(dir, "0003-account-header-v3", "mockup.html"), SETTINGS_MOCKUP);
+  return repo;
+}
 
 /** Two subagents started by one turn: one done with its result, one still reading files. */
 function subagents(hub: Hub): void {
@@ -642,6 +706,24 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "decisions",
+    hub: () => {
+      const repo = recordsRepo();
+      return { repoRoot: async () => repo };
+    },
+    setup: async (hub) => {
+      intro(hub, "Redesign the account header", "The new header is approved. Save to repo writes its decision record; it supersedes 0003.");
+      hub.configure({ history: { list: async () => [], preview: async () => ({ cwd: "", messages: [] }) } });
+      await new Promise((r) => setTimeout(r, 100));
+      hub.contracts.save({ screen: "account-header-v4.html", version: 1, state: "approved", reminded: false, file: "contract-account-header-v4-1.html", rows: [], updatedAt: Date.now() });
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: /History/ }).click();
+      await page.getByRole("tab", { name: "Decisions" }).click();
+      await page.frameLocator("iframe.record-mockup").locator("#save").waitFor();
+    },
+  },
+  {
     name: "approval",
     clip: { x: 0, y: 40, width: 380, height: 270 },
     setup: (hub) => {
@@ -668,7 +750,7 @@ async function main(): Promise<void> {
     for (const stage of STAGES.filter((s) => !process.env.ONLY || process.env.ONLY.split(",").includes(s.name))) {
       const files = new SessionFiles(scratch, stage.name);
       let server: AppServer | null = null;
-      const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id) });
+      const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id), ...stage.hub?.() });
       server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "dist", "web"), runtimeDist: join(root, "dist", "runtime") });
       hub.configure({ frameCss: () => server!.frameCss() });
       await server.listen(0);
