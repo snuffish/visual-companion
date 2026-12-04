@@ -22,6 +22,7 @@ import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
 import { BOXES, GAPS, GAPS_WHY, gapsPage, MAP_LANES, MAP_TOP, mapScreen } from "../tests/e2e/testgap-screens.js";
+import { CHANGES, CHANGES_WHY, changesScreen, LANES as SCHEMA_LANES, MAP_WHY as SCHEMA_WHY, mapScreen as schemaMap, TABLES } from "../tests/e2e/schema-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "docs", "images");
@@ -852,6 +853,50 @@ const STAGES: Stage[] = [
       await frame.locator('[data-choice="g2-later"]').click();
       await frame.locator('textarea[name="g2-note"]').fill("Discounts are being rewritten next sprint");
       await frame.locator("#g1 pre").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-schema",
+    setup: (hub) => {
+      intro(hub, "/vc:schema", "The data model is on screen: one lane per schema, one box per table with its columns and keys, relations as lines. Comment on a column, or draw an arrow to move it.", [
+        "Bash git ls-files | rg '\\.prisma$|migrations/.+\\.sql$'",
+        "Read prisma/schema.prisma",
+        "Read migrations/001_reporting.sql",
+      ]);
+      void hub.screens.show("schema-all-map.html", schemaMap("The data model of tiny-shop-db", SCHEMA_LANES, TABLES, SCHEMA_WHY));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await frame.locator("#n-daily-sales--revenue-cents").click();
+      await frame.locator(".vc-comment textarea").fill("Can this overflow?");
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
+      await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
+      const from = (await frame.locator("#n-order--shipping-street").boundingBox())!;
+      const session = (await frame.locator("#n-session").boundingBox())!;
+      await page.mouse.move(from.x + 40, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(session.x + session.width / 2, session.y + session.height + 70, { steps: 8 });
+      await page.mouse.up();
+      await frame.locator(".vc-box-note textarea").fill("The address belongs with the user");
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-schema-changes",
+    setup: (hub) => {
+      intro(hub, "/vc:schema", "Three changes are on screen, each with its draft migration, the code that reads the columns and the risk. Nothing runs: the SQL goes in the record.");
+      void hub.screens.show("schema-all-changes.html", changesScreen(CHANGES_WHY, CHANGES));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="c1-do"]').click();
+      await frame.locator('[data-choice="c2-do"]').click();
+      await frame.locator('[data-choice="c3-drop"]').click();
+      await frame.locator('textarea[name="c3-note"]').fill("Revenue per day stays far below that");
+      await frame.locator("#c1 .wf-title").scrollIntoViewIfNeeded();
       await page.mouse.move(100, 500);
     },
   },

@@ -1,0 +1,11 @@
+{
+  "name": "tiny-shop-db",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "migrate": "prisma migrate deploy"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.0.0"
+  }
+}
