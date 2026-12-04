@@ -6,6 +6,7 @@ import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@
 import { z } from "zod";
 import { checkScreenResult } from "../session/caps.js";
 import { followedRecommendation, VIA_VC_SHOW, writeDecisions } from "../decisions/decisions.js";
+import { readSkillRecord, saveSkillRecord } from "../decisions/skill-records.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
 import { CAPS, type Asker, type ImageInput, type ScreenCard, type ScreenResult, type ScreenStatus } from "../../shared/protocol.js";
 import { carriedFields, lowestConfidence, type Confidence } from "../../shared/result-fields.js";
@@ -398,6 +399,17 @@ export async function skipCombinedMockup(
   return { waived: true, message: `The user let you build ${screen} without the combined screen.` };
 }
 
+const SAVE_SKILL_RECORD_DESCRIPTION = [
+  "Save a vc skill's record: a Markdown note of what was asked, decided and left open, for the user and for a later run of the skill.",
+  "Writes <skill>-<slug>.md beside decisions.md in the session folder; a later call for the same skill and slug replaces it.",
+  "skill and slug: 1 to 40 of a-z, 0-9 and -. markdown: at most 64 KB. Returns {status: \"saved\" | \"replaced\", file}.",
+].join(" ");
+
+const READ_SKILL_RECORD_DESCRIPTION = [
+  "Read the latest record a vc skill saved for this skill and slug, in this session or a session it continues.",
+  "Returns {found: true, file, saved, head, markdown} or {found: false}.",
+].join(" ");
+
 const OPEN_LIVE_DESCRIPTION = [
   "Open a page of the app on this machine in the user's Live pane, where they use it and leave notes on it.",
   "url: http(s)://localhost, 127.0.0.1 or [::1] only. Returns at once with {status: \"opened\"}; the first open of an origin asks the user.",
@@ -563,6 +575,41 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
               async (input) => {
                 try {
                   return { content: [{ type: "text" as const, text: JSON.stringify(await why(input)) }] };
+                } catch (e) {
+                  return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
+                }
+              },
+              { annotations: { readOnlyHint: true } },
+            ),
+          ]
+        : []),
+      ...(files
+        ? [
+            tool(
+              "save_skill_record",
+              SAVE_SKILL_RECORD_DESCRIPTION,
+              {
+                skill: z.string().describe('The skill\'s name, e.g. "triage"'),
+                slug: z.string().describe('What this run is about, e.g. "42" or "server"'),
+                markdown: z.string().describe("The whole record"),
+              },
+              async (input) => {
+                try {
+                  const at = head ? await head().catch(() => null) : null;
+                  const { status, file } = saveSkillRecord(files, input, at);
+                  return { content: [{ type: "text" as const, text: JSON.stringify({ status, file }) }] };
+                } catch (e) {
+                  return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
+                }
+              },
+            ),
+            tool(
+              "read_skill_record",
+              READ_SKILL_RECORD_DESCRIPTION,
+              { skill: z.string().describe('The skill\'s name, e.g. "triage"'), slug: z.string().describe("The slug it was saved under") },
+              async (input) => {
+                try {
+                  return { content: [{ type: "text" as const, text: JSON.stringify(readSkillRecord(files, input)) }] };
                 } catch (e) {
                   return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
                 }

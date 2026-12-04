@@ -377,6 +377,7 @@ button .kbd { margin: 0; padding: 0 4px; border-color: currentColor; border-bott
 .record-status.superseded { color: #ff9f0a; border-color: #ff9f0a66; background: #ff9f0a1a; }
 .record-status.revoked, .record-status.invalid { color: #ff453a; border-color: #ff453a66; background: #ff453a1a; }
 .record-status.legacy { color: #8e8e93; border-color: #48484a; }
+.record-status.skill { color: #64d2ff; border-color: #64d2ff66; background: #64d2ff1a; text-transform: none; }
 .record-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; font-size: 11px; color: #a1a1a6; border-bottom: 1px solid #2c2c2e; }
 .record-links button { font-size: 11px; padding: 1px 8px; border-radius: 8px; border: 1px solid #0a84ff; background: transparent; color: #64d2ff; cursor: pointer; }
 .record-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px; }

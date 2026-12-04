@@ -1,4 +1,4 @@
-import { EMPTY_USAGE, type LiveCard, type LiveWhyRecord, type RecordSummary, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
+import { EMPTY_USAGE, type LiveCard, type LiveWhyRecord, type RecordSummary, type SkillRecordSummary, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
 
 /** A pixel diff of two screens in the compare view, keyed `before|after`. */
 export type DiffEntry = { loading: true } | { diff: ScreenDiffResult } | { error: string };
@@ -44,7 +44,7 @@ export type State = {
   /** The current build contract, for the header chip. */
   contract: ContractStatus | null;
   /** History's Decisions tab: the repository's records (null until asked) and the record opened last. */
-  records: { root: string; list: RecordSummary[] } | null;
+  records: { root: string; list: RecordSummary[]; skills?: SkillRecordSummary[] } | null;
   record: { id: string; md: string; mockupUrl: string | null } | null;
   /** Stopped, and the session can be started again in place: the pane offers Resume. */
   resumable: boolean;
@@ -246,7 +246,7 @@ export function reduce(s: State, a: Action): State {
     case "session-matches":
       return { ...s, sessionMatches: { query: a.query, matches: a.matches } };
     case "records":
-      return { ...s, records: { root: a.root, list: a.records } };
+      return { ...s, records: { root: a.root, list: a.records, skills: a.skillRecords ?? [] } };
     case "record":
       return { ...s, record: { id: a.id, md: a.md, mockupUrl: a.mockupUrl } };
   }

@@ -1,6 +1,6 @@
 # vc phase E1: a shared skill framework, then /vc:debug
 
-**Status:** being built (E1.0, E1.1 done). User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
+**Status:** being built (E1.0 to E1.2 done). User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
 **Inputs:** roadmap theme 6 and the skills ranking; the four skills in `src/plugin/skills/` read at `ce6599a`.
 
 ## Goal
@@ -88,6 +88,16 @@ Short reference files a skill points to by name. Each says what it covers and ad
 - `mcp__vc__read_skill_record({skill, slug})`: the latest record for that pair, from this session or a session it continues (C's lineage), or `{found: false}`. This is what Resume reads.
 - `decisions.md`: a **Records** list (skill, slug, file, when). The export copies each record under its screens. History shows them in the Decisions tab beside decision records.
 - These stay apart from `docs/decisions/` records: those are repository files the user commits (phase C), while skill records are session notes.
+
+### Built (E1.2), with these changes
+
+- `src/server/decisions/skill-records.ts` (save, read, the session's records) and `skill-record-lines.ts` (the `skill-record` line, shared with `decisions.ts` without an import cycle). The tools are in `show-screen.ts` beside the others, present whenever the session has its files, and in `AUTO_ALLOWED_TOOLS`.
+- `save_skill_record` returns `{status: "saved" | "replaced", file}`; it rewrites `decisions.md` at once, so the Records list is current without a screen send. The `results.jsonl` line also carries `session` (stamped like every line), which is how a continued session finds it.
+- `read_skill_record` returns `{found: true, file, saved, head, markdown}`. It reads the lines `main.ts` already inherits from the runs this session continues (`files.inherited`) and this run's own lines of the same sessions, so a record of another session in the same folder is not read. A line whose `path` is not `<skill>-<slug>.md` directly in a `.visual-companion/<run>/` folder is ignored.
+- `decisions.md`: a `## Records` section after the picks, only when there is a record: `- **<skill>** \`<slug>\`: \`<file>\`, <ISO time>`, the file relative to the folder (`../<run>/…` for an earlier run's).
+- Export: one "Skill record" section per record after the screens and contracts, its Markdown as escaped text in a `<pre>` (nothing in it is rendered as HTML).
+- History, Decisions tab: a "Skill records in this session" group under the repository's records, with a `/vc:<skill>` badge. `open-record` takes the id `skill:<skill>/<slug>`; the `records` message gains `skillRecords`. The filter also matches skill, slug and file. When the repository has no record, the newest skill record opens.
+- The e2e for the Records list is in `tests/e2e/decisions.e2e.ts` (records saved by the server, not by a skill run); screenshot checked.
 
 ## E1.3 Move the four skills onto the parts
 

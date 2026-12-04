@@ -23,6 +23,8 @@ export type ExportInput = {
   contentDir: string;
   /** The app-session folder: drawing crops under its `drawings/` are inlined. */
   sessionDir: string;
+  /** The notes vc skills saved (`save_skill_record`), latest per skill and slug, oldest first. */
+  skillRecords?: { skill: string; slug: string; path: string; timestamp: number; markdown: string }[];
 };
 
 /** Largest image inlined into the export; larger ones are left as a broken link. */
@@ -91,6 +93,12 @@ function answer(p: PickLine & LogLine, contentRoot: string): string {
   return parts.join("\n");
 }
 
+/** A skill's record, as its Markdown text: nothing in it is rendered as HTML. */
+function skillRecordHtml(r: NonNullable<ExportInput["skillRecords"]>[number]): string {
+  const file = r.path.split(/[\\/]/).pop() ?? r.path;
+  return `<section class="record"><h3>Skill record: ${esc(file)}</h3><p class="muted">/vc:${esc(r.skill)}, <code>${esc(r.slug)}</code>, saved ${esc(new Date(r.timestamp).toISOString())}</p><pre>${esc(r.markdown)}</pre></section>`;
+}
+
 function contractHtml(c: Contract): string {
   const rows = c.rows
     .map((r) => `<tr><td>${esc(r.region)}</td><td>${esc(r.label)}</td><td>${esc(r.look)}</td><td>${esc(r.content)}</td><td>${r.lines}</td><td>${esc(r.replaces)}</td><td>${r.agreed ? "✓" : esc(r.note || "✗")}</td></tr>`)
@@ -143,7 +151,8 @@ ${build ? buildCode(build, input.contentDir, `code-s${i + 1}`) : ""}
 body{margin:0 auto;max-width:1100px;padding:32px 24px 64px;font:14px/1.5 system-ui,-apple-system,sans-serif;color:#1d1d1f;background:#fafafa}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 10px}h3{font-size:15px}
 .muted{color:#6e6e73}code{font:12px ui-monospace,Menlo,monospace;background:#eee;padding:1px 4px;border-radius:3px}
-.screen,.contract{background:#fff;border:1px solid #e5e5ea;border-radius:10px;padding:18px;margin:22px 0}
+.record pre{white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;margin:0}
+.screen,.contract,.record{background:#fff;border:1px solid #e5e5ea;border-radius:10px;padding:18px;margin:22px 0}
 iframe{width:100%;height:560px;border:1px solid #d1d1d6;border-radius:6px;background:#fff;resize:vertical}
 blockquote{margin:10px 0;padding:6px 12px;border-left:3px solid #0a84ff;background:#f2f7ff}
 table{border-collapse:collapse;margin:10px 0;font-size:13px}th,td{border-bottom:1px solid #e5e5ea;padding:4px 10px;text-align:left}
@@ -156,6 +165,7 @@ ${CODE_CSS}
 ${input.screens.length ? `<ol>${toc}</ol>` : "<p>No screens were shown in this session.</p>"}
 ${sections}
 ${input.contracts.map(contractHtml).join("\n")}
+${(input.skillRecords ?? []).map(skillRecordHtml).join("\n")}
 </body></html>
 `;
 }

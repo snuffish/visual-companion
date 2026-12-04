@@ -68,5 +68,6 @@ describe("bundled plugin", () => {
     expect(md).toMatch(/^# .+\n\nCovers: /);
     for (const c of italics(md)) expect(headings.has(c), `prompt.md has no heading "${c}"`).toBe(true);
     for (const p of sharedRefs(md)) expect(sharedParts, `skills/_shared/${p}`).toContain(p);
+    for (const t of new Set(md.match(/mcp__vc__\w+/g) ?? [])) expect(AUTO_ALLOWED_TOOLS.has(t), t).toBe(true);
   });
 });

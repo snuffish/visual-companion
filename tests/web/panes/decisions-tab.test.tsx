@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { RecordSummary } from "../../../src/shared/protocol";
-import { filterRecords, withoutTitle } from "../../../src/web/panes/DecisionsTab";
+import type { RecordSummary, SkillRecordSummary } from "../../../src/shared/protocol";
+import { filterRecords, filterSkillRecords, withoutTitle } from "../../../src/web/panes/DecisionsTab";
 import { HistoryPanel } from "../../../src/web/panes/HistoryPanel";
 import { AppHotkeysRoot } from "../../../src/web/chrome/Hotkeys";
 import { initialState, reduce } from "../../../src/web/state/state";
@@ -85,6 +85,34 @@ describe("History: Decisions tab", () => {
     expect(screen.getByText(/No record matches/)).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Sessions" }));
     expect(screen.getByLabelText("Search sessions")).toBeTruthy();
+  });
+
+  it("lists this session's skill records under the repository's, filters and opens them", () => {
+    const skills: SkillRecordSummary[] = [
+      { id: "skill:triage/42", skill: "triage", slug: "42", file: "triage-42.md", saved: "2026-12-04T10:20:00.000Z" },
+      { id: "skill:explain/server", skill: "explain", slug: "server", file: "explain-server.md", saved: "2026-12-04T09:00:00.000Z" },
+    ];
+    expect(filterSkillRecords(skills, "triage").map((x) => x.id)).toEqual(["skill:triage/42"]);
+    expect(filterSkillRecords(skills, "SERVER").map((x) => x.id)).toEqual(["skill:explain/server"]);
+    expect(reduce(initialState, { type: "records", root: "/r", records: [], skillRecords: skills }).records?.skills).toEqual(skills);
+    expect(reduce(initialState, { type: "records", root: "/r", records: [] }).records?.skills).toEqual([]);
+    const { props, rerender } = panel({ records: { root: "/r", list: [], skills } });
+    fireEvent.click(screen.getByRole("tab", { name: "Decisions" }));
+    // No repository record: the newest skill record opens on its own.
+    expect(props.onOpenRecord).toHaveBeenLastCalledWith("skill:triage/42");
+    expect(screen.getByText("Skill records in this session")).toBeTruthy();
+    rerender(
+      <AppHotkeysRoot>
+        <HistoryPanel {...props} record={{ id: "skill:triage/42", md: "# Triage 42\n\n- **t1** posted", mockupUrl: null }} />
+      </AppHotkeysRoot>,
+    );
+    expect(screen.getByText(/a session note, not in the repository/)).toBeTruthy();
+    expect(screen.getByText("Triage 42")).toBeTruthy();
+    fireEvent.click(screen.getByText("explain-server.md"));
+    expect(props.onOpenRecord).toHaveBeenLastCalledWith("skill:explain/server");
+    fireEvent.change(screen.getByLabelText("Filter decision records"), { target: { value: "triage" } });
+    expect(document.querySelector('.history-item[data-record-id="skill:explain/server"]')).toBeNull();
+    expect(document.querySelector('.history-item[data-record-id="skill:triage/42"]')).toBeTruthy();
   });
 
   it("says when the repository has no records", () => {

@@ -1,12 +1,12 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { RecordSummary } from "../../shared/protocol";
+import type { RecordSummary, SkillRecordSummary } from "../../shared/protocol";
 import { ChatMarkdown } from "../chat/ChatMarkdown";
 import { Kbd } from "../chrome/Hotkeys";
 
 export type DecisionsProps = {
-  /** The repository's records, newest first; null until they arrive. */
-  records: { root: string; list: RecordSummary[] } | null;
+  /** The repository's records, newest first, and this session's skill records; null until they arrive. */
+  records: { root: string; list: RecordSummary[]; skills?: SkillRecordSummary[] } | null;
   /** The record opened last: its Markdown and the frame URL of its mockup copy. */
   record: { id: string; md: string; mockupUrl: string | null } | null;
   onOpen: (id: string) => void;
@@ -24,6 +24,13 @@ export function filterRecords(list: RecordSummary[], query: string): RecordSumma
   const q = query.trim().toLowerCase();
   if (!q) return list;
   return list.filter((r) => r.id.includes(q) || r.title.toLowerCase().includes(q) || (r.topic ?? "").toLowerCase().includes(q) || r.files.some((f) => f.toLowerCase().includes(q)));
+}
+
+/** Skill records whose skill, slug or file name has the words. */
+export function filterSkillRecords(list: SkillRecordSummary[], query: string): SkillRecordSummary[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((r) => r.skill.includes(q) || r.slug.includes(q) || r.file.toLowerCase().includes(q));
 }
 
 /** The record's Markdown without its `# NNNN. title` line: the header above already shows it. */
@@ -44,6 +51,9 @@ export function DecisionsBody(props: DecisionsProps) {
   useHotkey("/", () => filterBox.current?.focus());
 
   const shown = useMemo(() => filterRecords(props.records?.list ?? [], query), [props.records, query]);
+  const skills = props.records?.skills ?? [];
+  const shownSkills = useMemo(() => filterSkillRecords(props.records?.skills ?? [], query), [props.records, query]);
+  const order = [...shown.map((r) => r.id), ...shownSkills.map((r) => r.id)];
   const pick = (id: string) => {
     setSelected(id);
     onOpen(id);
@@ -51,18 +61,20 @@ export function DecisionsBody(props: DecisionsProps) {
   };
   // The newest record opens on its own, so the tab never starts empty.
   useEffect(() => {
-    if (selected === null && props.records?.list[0]) pick(props.records.list[0].id);
+    const first = props.records?.list[0]?.id ?? props.records?.skills?.[0]?.id;
+    if (selected === null && first) pick(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.records]);
   const step = (by: 1 | -1) => {
-    const at = shown.findIndex((r) => r.id === selected);
-    const next = at < 0 ? (by > 0 ? shown[0] : shown.at(-1)) : shown[Math.min(shown.length - 1, Math.max(0, at + by))];
-    if (next) pick(next.id);
+    const at = order.indexOf(selected ?? "");
+    const next = at < 0 ? (by > 0 ? order[0] : order.at(-1)) : order[Math.min(order.length - 1, Math.max(0, at + by))];
+    if (next) pick(next);
   };
   useHotkey("ArrowDown", () => step(1), { ignoreInputs: false });
   useHotkey("ArrowUp", () => step(-1), { ignoreInputs: false });
 
   const chosen = props.records?.list.find((r) => r.id === selected) ?? null;
+  const chosenSkill = chosen ? null : (skills.find((r) => r.id === selected) ?? null);
   const record = props.record?.id === selected ? props.record : null;
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -79,7 +91,7 @@ export function DecisionsBody(props: DecisionsProps) {
               ref={filterBox}
               className="history-search"
               autoFocus
-              placeholder="Filter by file, topic or number"
+              placeholder="Filter by file, topic, number or skill"
               aria-label="Filter decision records"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -100,7 +112,7 @@ export function DecisionsBody(props: DecisionsProps) {
               Save to repo on an approved build writes one.
             </div>
           )}
-          {props.records && props.records.list.length > 0 && shown.length === 0 && <div className="history-empty">No record matches “{query.trim()}”.</div>}
+          {props.records && props.records.list.length + skills.length > 0 && shown.length + shownSkills.length === 0 && <div className="history-empty">No record matches “{query.trim()}”.</div>}
           <div className="history-group">
             {shown.map((r) => (
               <button key={r.id} data-record-id={r.id} className={r.id === selected ? "history-item selected" : "history-item"} onClick={() => pick(r.id)}>
@@ -112,6 +124,20 @@ export function DecisionsBody(props: DecisionsProps) {
               </button>
             ))}
           </div>
+          {shownSkills.length > 0 && (
+            <div className="history-group" aria-label="Skill records">
+              <h5>Skill records in this session</h5>
+              {shownSkills.map((r) => (
+                <button key={r.id} data-record-id={r.id} className={r.id === selected ? "history-item selected" : "history-item"} onClick={() => pick(r.id)}>
+                  <span className="history-row">
+                    <span className="history-title">{r.file}</span>
+                    <span className="record-status skill">/vc:{r.skill}</span>
+                  </span>
+                  <span className="history-meta">{`${r.slug} · ${r.saved.slice(0, 16).replace("T", " ")}`}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="history-keys" aria-hidden="true">
           <span>
@@ -126,7 +152,28 @@ export function DecisionsBody(props: DecisionsProps) {
         </div>
       </div>
       <div className="history-preview">
-        {!chosen ? (
+        {chosenSkill ? (
+          <>
+            <div className="history-preview-head">
+              <div>
+                <div className="history-title-row">
+                  <div className="history-preview-title">{chosenSkill.file}</div>
+                  <span className="record-status skill">/vc:{chosenSkill.skill}</span>
+                </div>
+                <div className="history-meta">{`slug ${chosenSkill.slug} · saved ${chosenSkill.saved.slice(0, 16).replace("T", " ")} · a session note, not in the repository`}</div>
+              </div>
+            </div>
+            <div className="record-body" ref={body}>
+              {record === null ? (
+                <div className="history-empty">Loading the record…</div>
+              ) : (
+                <div className="record-md">
+                  <ChatMarkdown source={record.md} />
+                </div>
+              )}
+            </div>
+          </>
+        ) : !chosen ? (
           <div className="history-empty">Pick a record to read it here, with the mockup it was approved against.</div>
         ) : (
           <>
