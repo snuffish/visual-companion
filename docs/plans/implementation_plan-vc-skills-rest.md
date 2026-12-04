@@ -62,6 +62,17 @@ Argument: an incident id or a short name. Record `postmortem-<id>.md`. Parts: sc
 
 Fixture: a git history with a bad commit and a revert, and a pasted log in the e2e.
 
+/vc:postmortem: Built (2026-12-04), with these changes:
+
+- **Blameless and pasted logs as rules.** `SKILL.md` has its own *Blameless* and *Pasted logs* sections: commits by hash and subject, never author (no `%an`, no `user.login` in the `gh` query); people in logs and chat become their role, also when the user's own edit names one; tokens, keys and email addresses become `[redacted]` before they are quoted; logs are quoted on screens and in the record (both in the session folder), never written to a project file.
+- **Editable ids.** Each row's time and text carry their own ids (`t<k>-time`, `t<k>-text`), so an edit's selector says which part changed. Comments on a row drop it ("wrong") or go into its text.
+- **Causes layout.** Event boxes sit in a lane `l-events` above the factor cards in `l-factors`, not side by side: in a pane about 800 px wide, three verdicts beside a column of events did not fit. An arrow's `fromElement` caused its `toElement`, each `#t<k>` or `#f<k>` (or something inside one), read as `/vc:explain` step 3 reads its arrows.
+- **Actions fields.** Owner is a text field for a team or role, due is `<input type="date">`. An action kept without an owner or a date, and a **Root** factor with no kept action, go to Open.
+- **Record saved as it goes**, after each screen's send, as `/vc:onboard` does.
+- **Commands.** Step 1 gives the exact read-only commands: `git log --date=iso-strict --format='%h %cd %s'`, `git for-each-ref … refs/tags` for deploy tags, and the `gh api` pulls query with a `--jq` filter. The e2e runs the two git ones on its fixture; `gh` needs a remote and is not run there.
+- **Tests and docs.** `tests/e2e/postmortem.e2e.ts` builds the history in the test (a good commit, the bad commit and an annotated deploy tag, `git revert` and a second tag, all at fixed UTC times), pastes a log that names a person, edits the alert's time in place, adds a missing event, draws `t1` → `f1`, moves a weight, picks factor and action verdicts with owners and dates, checks no screen names the person or a commit's author, and that `git status --porcelain --ignored` stays empty. Screens are in `tests/e2e/postmortem-screens.ts`; `npm run docs:screenshots` (`ONLY=skill-postmortem,skill-postmortem-causes`) adds `skill-postmortem.png` and `skill-postmortem-causes.png`. `docs/skills.md`, `docs/guide.md` and README list the skill; the plugin smoke test expects `vc:postmortem`, and listed `vc:debug, vc:explain, vc:onboard, vc:postmortem, vc:redesign, vc:suggest, vc:triage` for both setting sources (placeholder token in a throwaway `HOME`, no model turn). No CI change: the e2e needs only `git`.
+- **Real-session checks** are written in `real-session-checks-postmortem.md`, not run: no real Claude session was available where this was built.
+
 ## /vc:schema: the data model
 
 Argument: an area or a table. Record `schema-<area>.md` with draft SQL. Parts: screens, resume, cards, record.

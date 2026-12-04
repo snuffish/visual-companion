@@ -51,6 +51,7 @@ describe.runIf(process.env.VC_PLUGIN_SMOKE === "1")("bundled plugin loads in a r
     expect(ours).toContain("vc:suggest");
     expect(ours).toContain("vc:debug");
     expect(ours).toContain("vc:onboard");
+    expect(ours).toContain("vc:postmortem");
     // `skills/_shared/` holds the parts the skills read; it has no SKILL.md and is not a command.
     expect(names.filter((n) => n.includes("_shared"))).toEqual([]);
   }, 60_000);

@@ -10,20 +10,21 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:suggest <question>`](#vcsuggest) | An open "how should I do X?" | Your pick, then the task goes on | Not before you pick |
 | [`/vc:debug <symptom>`](#vcdebug) | Finding a bug's cause before fixing it | The cause, a fix you picked and its regression test | Only the probes you send, removed again; then the fix |
 | [`/vc:onboard [<role or goal>]`](#vconboard) | Learning a repo you are new to | A route you marked stop by stop, and your first task | No, unless you ask for `ONBOARDING.md` |
+| [`/vc:postmortem <incident>`](#vcpostmortem) | Writing up an incident, blameless | A timeline, the causes you weighed, and actions with owners | No |
 
 The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
 
 ## How the skills work
 
-All six follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
+They all follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
 
 - **One screen per step.** Each step is a screen in the pane, and Claude waits for your **Send** before the next one. It never puts two steps on one screen.
 - **A recommendation on top.** Every screen that asks you to choose opens with Claude's pick and its cost, and tags that option **Recommended**. Picking another one is fine; `decisions.md` records whether you followed it.
 - **Defer and Ask someone else.** The menu next to **Send** leaves a question open. Claude lists it in chat as open, builds nothing that depends on it, and goes on with the rest.
 - **Your message counts.** The note beside **Send**, comments and drawings count as much as a chat message.
 - **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`), so `decisions.md` shows which page, area, PR, decision, bug or tour each pick was for.
-- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug` and `/vc:onboard` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
-- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug` and `/vc:onboard` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
+- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug`, `/vc:onboard` and `/vc:postmortem` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
+- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug`, `/vc:onboard` and `/vc:postmortem` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
 - **Mixed picks are shown first.** When you take a part from another option, press **Show combined** on your pick before you send and Claude goes straight on; otherwise it shows the combination before it builds anything. See [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
 
 ## /vc:redesign
@@ -169,6 +170,23 @@ Claude never runs a probe that was not on the probe screen you sent, never leave
 
 Claude edits nothing in the project, except `ONBOARDING.md` when you turn the switch on; it does not commit it.
 
+## /vc:postmortem
+
+`/vc:postmortem <incident id or short name>` writes up an incident with you: what happened when, what caused what, and what to change. It is blameless: screens and the record name systems, commits and steps, never people, and owners appear only on actions. With no argument, Claude asks in chat which incident.
+
+![The timeline of "Checkout charged stale prices" in UTC: eight rows from git, deploy tags, the log and the alert, the alert's time corrected in place to 14:12, and a missing event typed below](images/skill-postmortem.png)
+
+1. **Gather.** Claude asks in chat when it started and ended, what users saw, and for the logs, alert text or chat export to paste. Then it reads, without changing anything: the commits in the window, the deploy tags, the merged pull requests (through `gh`), and any revert.
+2. **Timeline.** One row per event, by time, each with its source (`git`, `deploy`, `PR`, `log`, `alert`, `chat`). Press **Edit** to correct a time or a line in place; Claude takes your words as they are. Comment on a row that is wrong, and type missing events in the field below.
+3. **Causes.** The events as boxes, and below them the factors: conditions such as a cache, a default or an alert that watches the wrong thing. Draw an arrow from a cause to what it caused, move each factor's weight where Claude's estimate is off, and mark it **Root**, **Contributing** or **Not a factor**.
+
+   ![Events t1, t3, t4, t6 and t7 as boxes above the factor cards, with an arrow drawn from t1, the commit that brought the cache, to f1, "The price cache is keyed by SKU only", marked Root with weight 5](images/skill-postmortem-causes.png)
+
+4. **Actions.** One card per action, each naming the factor it answers, with **Do**, **Change** or **Drop**, an owner (a team or role) and a due date. An action with no owner or date, and a root factor with no action, stay open.
+5. **Record.** `postmortem-<id>.md`: a summary, the timeline, the causal chain from your arrows, the factors with their weights, and the actions with owners and dates. Writing it into the repo is a separate request.
+
+What you paste stays in the session folder: Claude quotes only the lines that matter, with tokens and email addresses redacted, and writes no log into the project. It edits no project file and runs only read-only commands.
+
 ## Files the skills write
 
 All of these sit in the session's artifact folder (see [Screens](guide.md#screens)), except the decision record, which goes into the project.
@@ -184,6 +202,7 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `triage-<pr>.md` | `/vc:triage` | Per card: the pick, the final text, the posted link or why it is held |
 | `debug-<slug>.md` | `/vc:debug` | The cause and its evidence, ruled-out hypotheses, the fix and its test |
 | `onboard-<slug>.md` | `/vc:onboard` | The role and task, the route with each stop's mark, the stops still open |
+| `postmortem-<id>.md` | `/vc:postmortem` | The summary, timeline, causes with weights, and actions with owners; blameless |
 | `ONBOARDING.md` | `/vc:onboard`, only when you turn it on | The same, in the project; never committed by vc |
 
 The `.md` records are written by vc's `save_skill_record` tool, one per skill and slug (a later run replaces it), and each save adds a `skill-record` line to `results.jsonl`. To write a skill of your own on the same parts, see [Writing a vc skill](writing-skills.md).
