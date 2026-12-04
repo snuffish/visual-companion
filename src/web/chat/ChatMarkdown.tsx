@@ -1,17 +1,13 @@
-import { memo, type AnchorHTMLAttributes } from "react";
+import { memo } from "react";
 import { streamingMarkdownExtension } from "@tanstack/markdown/extensions/streaming";
 import { Markdown } from "@tanstack/markdown/react";
+import { CodeBlock, ExternalLink } from "./CodeBlock";
 
 // Claude's replies are untrusted: raw HTML stays escaped (the default) and executable URLs are dropped.
 // The streaming extension hides half-written trailing blocks while a reply is still arriving.
 const extensions = [streamingMarkdownExtension()];
 
-/** Links open outside the app, never in place of it. */
-function ExternalLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
-  return <a {...props} target="_blank" rel="noreferrer noopener" />;
-}
-
-const components = { a: ExternalLink };
+const components = { a: ExternalLink, pre: CodeBlock };
 
 /** One assistant text part as Markdown. Frontmatter and heading ids are off for AI output. */
 export const ChatMarkdown = memo(function ChatMarkdown({ source }: { source: string }) {
