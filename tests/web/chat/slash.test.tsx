@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Composer, matchCommands } from "../../../src/web/chat/components";
+import { Composer, matchCommands } from "../../../src/web/chat/Composer";
 import { reduce, initialState } from "../../../src/web/state/state";
 
 afterEach(cleanup);

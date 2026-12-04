@@ -3,21 +3,18 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSS
 import type { Card, ClientMsg } from "../shared/protocol";
 import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
 import { matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
-import { AppHotkeysRoot, ShortcutsDialog } from "./chrome/hotkeys";
-import { toolResults, Working } from "./chat/progress";
+import { AppHotkeysRoot, ShortcutsDialog } from "./chrome/Hotkeys";
+import { toolResults, Working } from "./chat/Progress";
 import { attachmentProblem, readImage, type Attachment } from "./chat/images";
-import { appendQuote, QuoteButton, quoteBlock, useChatSelection, type QuoteSelection } from "./chat/quote";
+import { appendQuote, QuoteButton, quoteBlock, useChatSelection, type QuoteSelection } from "./chat/Quote";
 import type { ContentPart } from "@tanstack/ai";
-import {
-  ApprovalCardView,
-  BackToCliDialog,
-  ChatItem,
-  Composer,
-  HandoverPage,
-  partText,
-  TopBar,
-  TrustCardView,
-} from "./chat/components";
+import { ApprovalCardView } from "./chat/ApprovalCard";
+import { ChatItem, partText } from "./chat/ChatItem";
+import { Composer } from "./chat/Composer";
+import { TrustCardView } from "./chat/TrustCard";
+import { BackToCliDialog } from "./chrome/BackToCliDialog";
+import { HandoverPage } from "./chrome/HandoverPage";
+import { TopBar } from "./chrome/TopBar";
 import { ChatConnection } from "./state/chat-connection";
 import { HistoryPanel } from "./panes/HistoryPanel";
 import { clearScreenDraft, screenDraftKey } from "./state/screen-draft";

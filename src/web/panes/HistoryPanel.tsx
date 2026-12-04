@@ -2,8 +2,8 @@ import type { UIMessage } from "@tanstack/ai";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useMemo, useState } from "react";
 import type { SessionSummary } from "../../shared/protocol";
-import { ChatItem } from "../chat/components";
-import { OverlayScope } from "../chrome/hotkeys";
+import { ChatItem } from "../chat/ChatItem";
+import { OverlayScope } from "../chrome/Hotkeys";
 
 export type HistoryProps = {
   sessions: SessionSummary[] | null;

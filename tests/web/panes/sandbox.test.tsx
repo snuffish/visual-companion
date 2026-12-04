@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QuestionCard, ScreenCard } from "../../../src/shared/protocol";
 import { App } from "../../../src/web/App";
-import { ApprovalCardView, BackToCliDialog, HandoverPage } from "../../../src/web/chat/components";
+import { ApprovalCardView } from "../../../src/web/chat/ApprovalCard";
+import { BackToCliDialog } from "../../../src/web/chrome/BackToCliDialog";
+import { HandoverPage } from "../../../src/web/chrome/HandoverPage";
 import { previewDoc, screenMessage, screenOrigin } from "../../../src/shared/frame-protocol";
 import { QuestionPane, QuestionPrompt } from "../../../src/web/panes/QuestionPane";
 import { ScreenPane } from "../../../src/web/panes/ScreenPane";

@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/web/App";
-import { ChatItem, Composer } from "../../../src/web/chat/components";
+import { ChatItem } from "../../../src/web/chat/ChatItem";
+import { Composer } from "../../../src/web/chat/Composer";
 import { initialState, reduce } from "../../../src/web/state/state";
 import { BASH_FLAG, type ScreenCard } from "../../../src/shared/protocol";
 

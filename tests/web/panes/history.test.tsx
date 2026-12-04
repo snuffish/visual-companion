@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_USAGE, type SessionSummary } from "../../../src/shared/protocol";
 import { ago, groupByFolder, HistoryPanel } from "../../../src/web/panes/HistoryPanel";
-import { AppHotkeysRoot } from "../../../src/web/chrome/hotkeys";
+import { AppHotkeysRoot } from "../../../src/web/chrome/Hotkeys";
 import { initialState, reduce, type Action } from "../../../src/web/state/state";
 
 const A = "11111111-2222-3333-4444-555555555555";

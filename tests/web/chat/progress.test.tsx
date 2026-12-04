@@ -3,7 +3,7 @@ import type { UIMessage } from "@tanstack/ai";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/web/App";
-import { phaseOf, toolResults, toolStatus } from "../../../src/web/chat/progress";
+import { phaseOf, toolResults, toolStatus } from "../../../src/web/chat/Progress";
 import { initialState, reduce } from "../../../src/web/state/state";
 
 afterEach(() => {

@@ -32,7 +32,12 @@ export function watchBuilds(): string[][] {
  * Development mode: rebuilds src/web and src/runtime on save and calls `onChange` once each build has landed in
  * dist/web or dist/runtime, so the server can reload the open pages. Server code still needs a vc restart. Returns a stop function.
  */
-export function startDevWatch(root: string, onChange: () => void, log: (line: string) => void = (l) => process.stderr.write(l)): () => void {
+export function startDevWatch(
+  root: string,
+  onChange: () => void,
+  log: (line: string) => void = (l) => process.stderr.write(l),
+  watchDir: typeof watch = watch,
+): () => void {
   const vite = join(root, "node_modules", ".bin", "vite");
   const children: ChildProcess[] = [];
   if (existsSync(vite)) {
@@ -54,7 +59,7 @@ export function startDevWatch(root: string, onChange: () => void, log: (line: st
   for (const parts of [["dist", "web"], ["dist", "runtime"]] as const) {
     const dir = join(root, ...parts);
     try {
-      watchers.push(watch(dir, { recursive: true }, reload.call));
+      watchers.push(watchDir(dir, { recursive: true }, reload.call));
     } catch (e) {
       log(`vc dev: cannot watch ${parts.join("/")}: ${(e as Error).message}\n`);
     }

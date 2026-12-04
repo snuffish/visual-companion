@@ -1,0 +1,69 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { UsageError, missingBuild, parseArgs, readBrief } from "../../../src/server/cli/args.js";
+import { tempDir } from "../helpers.js";
+
+const ID = "3f21c524-468e-4cbf-aa17-2f754f1e0709";
+
+describe("server/args.ts vc", () => {
+  it("parses --fork, --brief, --no-open, --port", () => {
+    expect(parseArgs(["--fork", ID, "--brief", "hi there", "--no-open", "--port=4242"])).toEqual({
+      fork: ID,
+      continue: false,
+      force: false,
+      brief: "hi there",
+      open: false,
+      port: 4242,
+      help: false,
+      doctor: false,
+      permissionMode: null,
+      dev: false,
+    });
+    expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
+  });
+  it("--permission-mode takes the four safe modes and refuses bypassPermissions", () => {
+    expect(parseArgs(["--permission-mode", "default"]).permissionMode).toBe("default");
+    expect(parseArgs(["--permission-mode=plan"]).permissionMode).toBe("plan");
+    expect(() => parseArgs(["--permission-mode", "bypassPermissions"])).toThrow(/must be one of/);
+    expect(() => parseArgs(["--permission-mode", "dontAsk"])).toThrow(UsageError);
+  });
+  it("doctor is a subcommand with no arguments", () => {
+    expect(parseArgs(["doctor"]).doctor).toBe(true);
+    expect(() => parseArgs(["doctor", "--port", "1"])).toThrow(/no arguments/);
+    expect(() => parseArgs(["--no-open", "doctor"])).toThrow(/Unknown argument/);
+  });
+  it("--continue takes --force; neither goes with --fork, and --force needs --continue", () => {
+    expect(parseArgs(["--continue"])).toMatchObject({ continue: true, force: false, fork: null });
+    expect(parseArgs(["--continue", "--force"])).toMatchObject({ continue: true, force: true });
+    expect(() => parseArgs(["--continue", "--fork", ID])).toThrow(/cannot be used together/);
+    expect(() => parseArgs(["--force"])).toThrow(/only goes with --continue/);
+  });
+  it("--dev is off unless given", () => {
+    expect(parseArgs([]).dev).toBe(false);
+    expect(parseArgs(["--dev", "--continue"])).toMatchObject({ dev: true, continue: true });
+  });
+  it("--host is refused, unknown flags and missing values too", () => {
+    expect(() => parseArgs(["--host", "0.0.0.0"])).toThrow(UsageError);
+    expect(() => parseArgs(["--host=0.0.0.0"])).toThrow(/127.0.0.1 only/);
+    expect(() => parseArgs(["--fork"])).toThrow(/needs a value/);
+    expect(() => parseArgs(["--fork", "--no-open"])).toThrow(/needs a value/);
+    expect(() => parseArgs(["--bogus"])).toThrow(/Unknown/);
+  });
+  it("--brief reads a file when one exists", () => {
+    const f = join(tempDir(), "brief.md");
+    writeFileSync(f, "from file");
+    expect(readBrief(f)).toBe("from file");
+    expect(readBrief("plain text")).toBe("plain text");
+    expect(() => readBrief("   ")).toThrow(UsageError);
+  });
+  it("missing web/dist prints the build command", () => {
+    const root = tempDir();
+    expect(missingBuild(root)).toContain(`npm --prefix ${root} run build`);
+    mkdirSync(join(root, "dist", "web"), { recursive: true });
+    mkdirSync(join(root, "dist", "runtime"), { recursive: true });
+    writeFileSync(join(root, "dist", "web", "index.html"), "");
+    writeFileSync(join(root, "dist", "runtime", "runtime.js"), "");
+    expect(missingBuild(root)).toBeNull();
+  });
+});

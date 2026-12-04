@@ -3,8 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/web/App";
 import { lastUserImages } from "../../../src/web/state/chat-connection";
-import { ChatItem } from "../../../src/web/chat/components";
-import { appendQuote, quoteBlock } from "../../../src/web/chat/quote";
+import { ChatItem } from "../../../src/web/chat/ChatItem";
+import { appendQuote, quoteBlock } from "../../../src/web/chat/Quote";
 
 afterEach(() => {
   cleanup();
