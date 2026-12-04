@@ -8,6 +8,7 @@ import { GENERATED_SCREEN, type ContractStore } from "../decisions/contract.js";
 import { saveDecision } from "../decisions/decision-record.js";
 import { readResultsLog } from "../decisions/decisions.js";
 import { renderExport, type ExportInput } from "../decisions/export.js";
+import { sessionRecords } from "../decisions/skill-records.js";
 import { mixGateReason, pendingMix } from "../decisions/mix-gate.js";
 import { detachedAnswerText, restoredAnswerText, type FoundScreens } from "../screens/screen-log.js";
 import { combinedName, type BlockingOutcome, type ScreenBroker } from "../screens/show-screen.js";
@@ -175,6 +176,7 @@ export class ScreenController {
         frameCss: frameCss?.() ?? "",
         contentDir: files.content,
         sessionDir: files.dir,
+        skillRecords: sessionRecords(files),
       });
       const path = join(files.dir, "export.html");
       writeFileSync(path, html, { mode: 0o600 });

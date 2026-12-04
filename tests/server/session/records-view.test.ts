@@ -7,6 +7,7 @@ import { listRecords } from "../../../src/server/cli/decisions.js";
 import type { DecisionRecord } from "../../../src/server/decisions/records.js";
 import type { ServerMsg } from "../../../src/shared/protocol.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
+import { saveSkillRecord } from "../../../src/server/decisions/skill-records.js";
 import { tempDir } from "../helpers.js";
 
 const CAP = "c".repeat(32);
@@ -60,7 +61,7 @@ async function setup() {
   const got: ServerMsg[] = [];
   const tab: Client = { send: (m) => got.push(m) };
   hub.connect(tab);
-  return { hub, tab, got, repo: r };
+  return { hub, tab, got, repo: r, files };
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
@@ -98,6 +99,29 @@ describe("server/records-view.ts: the Decisions tab", () => {
     await tick();
     expect(got.at(-1)).toMatchObject({ type: "record", id: "0003", mockupUrl: null });
     hub.handle(tab, { type: "open-record", id: "../x" });
+    await tick();
+    expect(got.at(-1)).toMatchObject({ type: "error" });
+  });
+
+  it("lists this session's skill records beside the repository's, and opens one by its skill id", async () => {
+    const { hub, tab, got, files } = await setup();
+    saveSkillRecord(files, { skill: "triage", slug: "42", markdown: "# Triage 42\n\n- t1: posted" }, null, 1_000);
+    saveSkillRecord(files, { skill: "explain", slug: "server", markdown: "# Refactor" }, null, 2_000);
+    hub.handle(tab, { type: "list-records" });
+    await tick();
+    const list = got.find((m): m is Extract<ServerMsg, { type: "records" }> => m.type === "records")!;
+    expect(list.records).toHaveLength(3);
+    expect(list.skillRecords).toEqual([
+      { id: "skill:explain/server", skill: "explain", slug: "server", file: "explain-server.md", saved: "1970-01-01T00:00:02.000Z" },
+      { id: "skill:triage/42", skill: "triage", slug: "42", file: "triage-42.md", saved: "1970-01-01T00:00:01.000Z" },
+    ]);
+    hub.handle(tab, { type: "open-record", id: "skill:triage/42" });
+    await tick();
+    expect(got.at(-1)).toEqual({ type: "record", id: "skill:triage/42", md: "# Triage 42\n\n- t1: posted\n", mockupUrl: null });
+    hub.handle(tab, { type: "open-record", id: "skill:triage/43" });
+    await tick();
+    expect(got.at(-1)).toMatchObject({ type: "error" });
+    hub.handle(tab, { type: "open-record", id: "skill:../x/42" });
     await tick();
     expect(got.at(-1)).toMatchObject({ type: "error" });
   });

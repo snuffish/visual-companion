@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ClientMsg, RecordSummary } from "../../shared/protocol.js";
+import { basename } from "node:path";
+import type { ClientMsg, RecordSummary, SkillRecordSummary } from "../../shared/protocol.js";
+import { sessionRecords } from "../decisions/skill-records.js";
 import type { Contract } from "../decisions/contract.js";
 import { repoRoot, supersedeTarget } from "../decisions/decision-record.js";
 import { loadRecords, RECORDS_DIR, type FoundRecord } from "../decisions/records.js";
@@ -9,6 +11,16 @@ import type { Client } from "./hub-types.js";
 
 /** Screen ids the screen listener serves a record's mockup copy under (read-only, no runtime). */
 export const RECORD_SCREEN = /^record-(\d{4})$/;
+
+/** A skill record's id in the Decisions tab: `skill:<skill>/<slug>`. */
+export const SKILL_RECORD_ID = /^skill:([a-z0-9-]{1,40})\/([a-z0-9-]{1,40})$/;
+
+/** This session's skill records, newest first. */
+function skillSummaries(core: HubCore): (SkillRecordSummary & { markdown: string })[] {
+  return sessionRecords(core.opts.files)
+    .map((r) => ({ id: `skill:${r.skill}/${r.slug}`, skill: r.skill, slug: r.slug, file: basename(r.path), saved: new Date(r.timestamp).toISOString(), markdown: r.markdown }))
+    .reverse();
+}
 
 export function summarize(f: FoundRecord): RecordSummary {
   const base = { id: f.id, topic: null, date: null, screen: null, files: [], pick: null, supersedes: null, supersededBy: null, revoked: null, hasMockup: false };
@@ -62,7 +74,12 @@ export class RecordsView {
     try {
       const root = await this.refreshRoot();
       if (msg.type === "list-records") {
-        client.send({ type: "records", root, records: loadRecords(root).map(summarize).reverse() });
+        const skillRecords = skillSummaries(this.core).map(({ markdown: _md, ...s }) => s);
+        client.send({ type: "records", root, records: loadRecords(root).map(summarize).reverse(), skillRecords });
+      } else if (msg.type === "open-record" && typeof msg.id === "string" && SKILL_RECORD_ID.test(msg.id)) {
+        const r = skillSummaries(this.core).find((s) => s.id === msg.id);
+        if (!r) throw new Error("That skill record is not in this session.");
+        client.send({ type: "record", id: r.id, md: r.markdown, mockupUrl: null });
       } else if (msg.type === "open-record") {
         const id = typeof msg.id === "string" && /^\d{4}$/.test(msg.id) ? msg.id : null;
         const f = id ? loadRecords(root).find((r) => r.id === id) : undefined;

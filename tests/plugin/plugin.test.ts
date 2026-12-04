@@ -8,7 +8,16 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PLUGIN = join(ROOT, "src", "plugin");
 const PROMPT = readFileSync(join(ROOT, "src", "server", "agent", "prompt.md"), "utf8");
 
-const skills = readdirSync(join(PLUGIN, "skills"));
+/** Shared parts the skills read by name (`../_shared/<part>.md`); not a skill. */
+const SHARED = "_shared";
+const skills = readdirSync(join(PLUGIN, "skills")).filter((d) => d !== SHARED);
+const sharedParts = readdirSync(join(PLUGIN, "skills", SHARED)).filter((f) => f.endsWith(".md"));
+const headings = new Set([...PROMPT.matchAll(/^#{2,3} (.+)$/gm)].map((m) => m[1]!.trim()));
+
+/** Every *italic* span: each names a heading of the app prompt. */
+const italics = (md: string) => [...new Set([...md.matchAll(/(?<![*\w])\*([^*\n]+)\*(?![*\w])/g)].map((m) => m[1]!))];
+/** Every `../_shared/<part>.md` the text names. */
+const sharedRefs = (md: string) => [...new Set([...md.matchAll(/\.\.\/_shared\/([\w-]+\.md)/g)].map((m) => m[1]!))];
 
 /** The YAML frontmatter's top-level `key: value` pairs. */
 function frontmatter(md: string): Record<string, string> {
@@ -42,9 +51,23 @@ describe("bundled plugin", () => {
     for (const t of tools) expect(AUTO_ALLOWED_TOOLS.has(t), t).toBe(true);
 
     // Every *italic* span names a heading of the app prompt.
-    const headings = new Set([...PROMPT.matchAll(/^#{2,3} (.+)$/gm)].map((m) => m[1]!.trim()));
-    const cited = [...new Set([...md.matchAll(/(?<![*\w])\*([^*\n]+)\*(?![*\w])/g)].map((m) => m[1]!))];
-    expect(cited.length).toBeGreaterThan(0);
+    const cited = italics(md);
+    expect(cited.length + sharedRefs(md).length).toBeGreaterThan(0);
     for (const c of cited) expect(headings.has(c), `prompt.md has no heading "${c}"`).toBe(true);
+    for (const part of sharedRefs(md)) expect(sharedParts, `skills/_shared/${part}`).toContain(part);
+  });
+
+  it("_shared is not a skill: no SKILL.md, only Markdown parts", () => {
+    expect(existsSync(join(PLUGIN, "skills", SHARED, "SKILL.md"))).toBe(false);
+    expect(sharedParts.length).toBeGreaterThan(0);
+    expect(readdirSync(join(PLUGIN, "skills", SHARED))).toEqual(sharedParts);
+  });
+
+  it.each(sharedParts)("shared part %s: a heading, and its prompt sections and parts are real", (part) => {
+    const md = readFileSync(join(PLUGIN, "skills", SHARED, part), "utf8");
+    expect(md).toMatch(/^# .+\n\nCovers: /);
+    for (const c of italics(md)) expect(headings.has(c), `prompt.md has no heading "${c}"`).toBe(true);
+    for (const p of sharedRefs(md)) expect(sharedParts, `skills/_shared/${p}`).toContain(p);
+    for (const t of new Set(md.match(/mcp__vc__\w+/g) ?? [])) expect(AUTO_ALLOWED_TOOLS.has(t), t).toBe(true);
   });
 });

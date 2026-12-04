@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { DecisionRecord } from "../../src/server/decisions/records.js";
+import { saveSkillRecord } from "../../src/server/decisions/skill-records.js";
 import { tempDir } from "../server/helpers.js";
 import { canRun, closeBrowser, openApp, type App } from "./harness.js";
 
@@ -92,5 +93,24 @@ describe.skipIf(!canRun)("end to end: decision records in the app", () => {
     await page.getByLabel("Filter decision records").fill("settings.css");
     await expect.poll(() => page.locator(".history-item[data-record-id]").count()).toBe(2);
     if (shotsDir) await page.screenshot({ path: join(shotsDir, "history-decisions-superseded.png") });
+  });
+
+  it("History, Decisions: lists this session's skill records under the repository's and opens one", async () => {
+    const r = repo();
+    app = await openApp({ context: { cwd: r, forkOf: null, sessionId: null }, repoRoot: async () => r });
+    const { page, files } = app;
+    saveSkillRecord(files, { skill: "triage", slug: "42", markdown: "# Triage of PR 42\n\n## Asked\n\nTriage the review threads of PR 42.\n\n## Decided\n\n- **t1** Fix: posted (`triage-42-p1.html`)\n- **t3** Reply only: posted\n\n## Open\n\n- **c2** deferred (`triage-42-p1.html`)\n" }, null, Date.parse("2026-12-04T10:20:00Z"));
+    saveSkillRecord(files, { skill: "explain", slug: "server", markdown: "# Refactor plan: src/server\n\n1. Move `caps.ts` to `session/`.\n" }, null, Date.parse("2026-12-04T11:05:00Z"));
+    await page.getByRole("button", { name: /History/ }).click();
+    await page.getByRole("tab", { name: "Decisions" }).click();
+    await expect.poll(() => page.locator('.history-item[data-record-id^="skill:"]').count()).toBe(2);
+    expect(await page.locator('.history-item[data-record-id^="skill:"]').allInnerTexts()).toEqual([expect.stringContaining("explain-server.md"), expect.stringContaining("triage-42.md")]);
+    await page.locator('.history-item[data-record-id="skill:triage/42"]').click();
+    await expect.poll(() => page.locator(".record-md").innerText()).toContain("deferred");
+    expect(await page.locator(".history-preview-head").innerText()).toContain("a session note, not in the repository");
+    // The badge stays on one line beside the title.
+    const item = (await page.locator('.history-item[data-record-id="skill:triage/42"]').boundingBox())!;
+    expect(item.height).toBeLessThan(60);
+    if (shotsDir) await page.screenshot({ path: join(shotsDir, "history-skill-records.png") });
   });
 });

@@ -94,6 +94,12 @@ export type ContractState = "proposed" | "agreed" | "built" | "compared" | "appr
 /** `supersedes`: the decision record Save to repo would mark superseded (approved and not saved yet). */
 export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number; recorded?: string; supersedes?: string };
 
+/**
+ * A note a vc skill saved in this session or one it continues (`save_skill_record`), for the Decisions tab.
+ * `id` is `skill:<skill>/<slug>`: open-record takes it like a record's number.
+ */
+export type SkillRecordSummary = { id: string; skill: string; slug: string; file: string; saved: string };
+
 /** One decision record in `docs/decisions`, for the History panel's Decisions tab. */
 export type RecordSummary = {
   id: string;
@@ -239,7 +245,7 @@ export type ServerMsg =
   /** Answer to search-sessions: listed sessions whose conversation mentions `query`, newest first. */
   | { type: "session-matches"; query: string; matches: SessionMatch[] }
   /** Answer to list-records: the repository's decision records, newest first. */
-  | { type: "records"; root: string; records: RecordSummary[] }
+  | { type: "records"; root: string; records: RecordSummary[]; skillRecords?: SkillRecordSummary[] }
   /** Answer to open-record: its Markdown, and where the frame shows its mockup copy (null when there is none). */
   | { type: "record"; id: string; md: string; mockupUrl: string | null }
   | {

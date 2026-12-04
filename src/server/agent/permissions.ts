@@ -11,8 +11,11 @@ export const UPDATE_SCREEN_TOOL = "mcp__vc__update_screen";
 /** Opens a local app in the Live pane: its handler asks for each new origin on the app's own card. */
 export const OPEN_LIVE_TOOL = "mcp__vc__open_live";
 export const WHY_TOOL = "mcp__vc__why";
+/** A skill's note in the session folder: a skill and slug, never a path. */
+export const SAVE_SKILL_RECORD_TOOL = "mcp__vc__save_skill_record";
+export const READ_SKILL_RECORD_TOOL = "mcp__vc__read_skill_record";
 /** The app's own tools: allowed without a card, but only from the in-process server (source "sdk"). */
-export const AUTO_ALLOWED_TOOLS: ReadonlySet<string> = new Set([SHOW_SCREEN_TOOL, UPDATE_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL, COMPARE_SCREEN_TOOL, SKIP_COMBINED_MOCKUP_TOOL, WHY_TOOL, OPEN_LIVE_TOOL]);
+export const AUTO_ALLOWED_TOOLS: ReadonlySet<string> = new Set([SHOW_SCREEN_TOOL, UPDATE_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL, COMPARE_SCREEN_TOOL, SKIP_COMBINED_MOCKUP_TOOL, WHY_TOOL, OPEN_LIVE_TOOL, SAVE_SKILL_RECORD_TOOL, READ_SKILL_RECORD_TOOL]);
 
 type Pending = {
   card: Card;

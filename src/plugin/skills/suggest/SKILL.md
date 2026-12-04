@@ -10,7 +10,7 @@ The user asked how to do something, or named a plan file. With no arguments, ask
 
 Edit no project file before the user has sent a pick for the decision the edit depends on.
 
-The markup, inputs, versions and result fields are in the app prompt (sections *show_screen*, *Markup* and *Every option screen carries a recommendation*). Follow them; this skill does not repeat them.
+Follow `../_shared/screens.md` on every screen: the prefix is `suggest-<slug>`, where `<slug>` names the decision.
 
 For the look of one page, use `/vc:redesign`. To map or move code, use `/vc:explain`.
 
@@ -29,19 +29,18 @@ For the look of one page, use `/vc:redesign`. To map or move code, use `/vc:expl
    - Rank them: an existing pattern in the code first, then the project's documented convention, then the simplest, then the easiest to undo. Recommend the first, unless a fact you can cite rules it out.
    - With only one viable approach, say so in chat with the reason, and show no screen.
 3. **Screen** (`suggest-<slug>.html`, where `<slug>` names the decision).
-   - Above the recommendation block, a four-line how-to: pick one option; rate it on the rating rows; take a part from another option with its "Use this …" button (name the parts), when the screen has parts; then Send.
+   - Above the recommendation block, the how-to (`../_shared/screens.md`).
    - The recommendation block, and the recommended option marked (*Every option screen carries a recommendation*).
    - One `.option` per approach, all in one `.options` container. Each card holds: what it is, in one line; the precedent (`path:line`) or "no precedent in the code"; the trade-offs as a short list; when it would win instead.
    - `data-criteria` on the container with two to four criteria that separate these options (for example "Effort, Risk, Reversibility, Fit").
    - `data-part` only when the options are built from parts the user could combine (for example `storage`, `api`, `rollout`), with the same part names in every option. Leave parts out when the options are whole alternatives.
-   - One decision per screen: choices come back as one flat list, so a second decision gets its own screen.
+   - One decision per screen (`../_shared/screens.md`).
 4. **Result.**
    - A pick: state it in chat with the screen's file name (*Ending a visual step*). When the user's scores rank another option above their pick, say so in one line.
    - Scores without a pick and no verdict: ask with AskUserQuestion which option to go on with, the highest-scored one first.
-   - A `mix` with `mixSeen: true`: the user looked at the combined option in the screen; treat it as the pick (its markup is in the outcome's `combined` file), unless the swapped parts clash visibly.
-   - A `mix` without `mixSeen`: show the combined option as `suggest-<slug>-v2.html` and wait for a plain send of it. vc denies project edits until then. If the user wants to skip that screen, call `mcp__vc__skip_combined_mockup`; it asks them on a card.
+   - A `mix`: follow `../_shared/mix.md`; the combined option is `suggest-<slug>-v2.html`.
    - A comment or message asking for a change or another option: show a new version of the screen with it.
-   - A `defer` or `delegate` verdict: list the decision in chat as open, and build nothing that depends on it.
+   - A `defer` or `delegate` verdict: `../_shared/screens.md`.
 5. **Go on.**
    - The question came up inside a task the user asked for: continue that task with the pick.
    - A question on its own: give three to seven next steps for the pick in chat (the files, and how the result is checked), and stop. Building it is a separate request.

@@ -169,4 +169,14 @@ describe("server/export.ts", () => {
     expect(srcdoc(msg.html!)).toContain('<div class="selected" data-choice="a">');
     hub.screens.cancel("interrupt");
   });
+
+  it("copies each skill record under the screens, as escaped text", () => {
+    const i = input({ skillRecords: [{ skill: "triage", slug: "42", path: "/x/.visual-companion/r/triage-42.md", timestamp: 0, markdown: "# Triage\n\n<script>alert(1)</script>" }] });
+    const html = renderExport(i);
+    expect(html).toContain("<h3>Skill record: triage-42.md</h3>");
+    expect(html).toContain("/vc:triage, <code>42</code>, saved 1970-01-01T00:00:00.000Z");
+    expect(html).toContain("<pre># Triage\n\n&lt;script&gt;alert(1)&lt;/script&gt;</pre>");
+    expect(html.indexOf("Skill record:")).toBeGreaterThan(html.lastIndexOf('class="screen"'));
+    expect(renderExport(input())).not.toContain("Skill record:");
+  });
 });

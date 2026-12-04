@@ -1,7 +1,7 @@
 import type { UIMessage } from "@tanstack/ai";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { SEARCH_MIN, type RecordSummary, type SessionMatch, type SessionSummary } from "../../shared/protocol";
+import { SEARCH_MIN, type RecordSummary, type SkillRecordSummary, type SessionMatch, type SessionSummary } from "../../shared/protocol";
 import { ChatItem } from "../chat/ChatItem";
 import { Kbd, OverlayScope } from "../chrome/Hotkeys";
 import { DecisionsBody } from "./DecisionsTab";
@@ -23,7 +23,7 @@ export type HistoryProps = {
   onNew: () => void;
   onClose: () => void;
   /** The Decisions tab: the repository's decision records, and the one opened last. */
-  records?: { root: string; list: RecordSummary[] } | null;
+  records?: { root: string; list: RecordSummary[]; skills?: SkillRecordSummary[] } | null;
   record?: { id: string; md: string; mockupUrl: string | null } | null;
   onListRecords?: () => void;
   onOpenRecord?: (id: string) => void;

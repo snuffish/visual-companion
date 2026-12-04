@@ -1,5 +1,6 @@
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join, relative } from "node:path";
+import { latestRecords } from "./skill-record-lines.js";
 import { logParts, mixText, namedMd, recommendationNote, scoreTable, verdictText, type ResultFieldValues } from "../../shared/result-fields.js";
 
 /** A pick line in `results.jsonl`, as ScreenBroker.submit writes it. Lines with a `type` are other events. */
@@ -29,6 +30,8 @@ export type RenderOptions = {
   level?: number;
   /** The line under the title; null leaves it out. */
   intro?: string | null;
+  /** The folder `decisions.md` is in: a skill record's file is named relative to it (default: its base name). */
+  dir?: string;
 };
 
 type LogLine = Record<string, unknown>;
@@ -95,7 +98,18 @@ export function renderDecisions(lines: LogLine[], opts: RenderOptions = {}): str
     for (const t of extra.tables) out.push("", ...t.lines);
     out.push("");
   });
+  out.push(...recordsList(lines, level, opts.dir));
   return out.join("\n");
+}
+
+/** The **Records** list: per skill and slug, the latest note a skill saved with `save_skill_record`. */
+function recordsList(lines: LogLine[], level: number, dir?: string): string[] {
+  const records = latestRecords(lines);
+  if (!records.length) return [];
+  const out = [`${"#".repeat(level)} Records`, "", "Notes the vc skills saved (`save_skill_record`), the latest per skill and slug.", ""];
+  for (const r of records) out.push(`- **${r.skill}** \`${r.slug}\`: \`${dir ? relative(dir, r.path) : basename(r.path)}\`, ${new Date(r.timestamp).toISOString()}`);
+  out.push("");
+  return out;
 }
 
 /**
@@ -106,7 +120,7 @@ export function writeDecisions(dir: string, inherited: LogLine[] = []): void {
   const path = join(dir, "decisions.md");
   const tmp = `${path}.${process.pid}.tmp`;
   // Earlier runs of the same session first: their lines are all older than this run's.
-  writeFileSync(tmp, renderDecisions([...inherited, ...readResultsLog(dir)]), { mode: 0o600 });
+  writeFileSync(tmp, renderDecisions([...inherited, ...readResultsLog(dir)], { dir }), { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, path);
 }
