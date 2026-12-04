@@ -1,6 +1,6 @@
 # vc phase D: the running app in the pane, and agents you can steer
 
-**Status:** plan only, nothing built. Branch `claude/visual-companion-phase-d`, stacked on PR #15 (`f12d7de`); phase C runs in parallel (PR #16). User accepted every Rec: build D0–D3 now; D4–D7 wait for C.
+**Status:** D0 done (spike results below); D1–D3 in progress. Branch `claude/visual-companion-phase-d`, stacked on PR #15 (`f12d7de`); phase C runs in parallel (PR #16). User accepted every Rec: build D0–D3 now; D4–D7 wait for C.
 **Inputs:** roadmap themes 2 and 4; code read at `f12d7de`. Only D7 needs phase C.
 
 ## Goal
@@ -18,12 +18,19 @@
 - **B4 path:** non-waiting screens answer as a chat message.
 - **Subagents are watch-only:** `SubagentTracker` reads SDK task events (`subagents.ts`); the only control is the main `interrupt` (`agent.ts:437`).
 
-## D0. Spikes (half a day, before D4–D5)
+## D0. Spikes (done)
 
 - Can a subagent call `mcp__vc__show_screen`? Does the tool handler or `canUseTool` learn which agent called?
 - Does the SDK's `Query` let vc stop one subagent (task) without interrupting the main turn?
 - Can a message reach a running subagent, or only the main thread?
-- Record answers in this file; D4 and D5 follow what is possible, with the fallbacks named below.
+
+**Answers** (SDK 0.3.335, Claude Code 2.1.336, 2026-12-04; `tests/spikes/d0-sdk.test.ts` runs the real `query()` against `tests/spikes/fake-cli.mjs`, a stand-in CLI on the SDK's stdin/stdout protocol; no model run):
+
+1. **Who called show_screen.** `canUseTool`'s options carry `agentID` (the subagent's `task_id`) and `toolUseID` for a call made inside a subagent; absent on the main thread. The tool handler's `extra._meta` carries only `claudecode/toolUseId`: the CLI's MCP call path (`CMa` in the 2.1.336 binary) stamps `claudecode/agentId` only for a few named servers, never for an `sdk` server called `vc`. So vc learns the caller by joining the handler's `toolUseId` with either `canUseTool`'s `agentID` for that `toolUseID`, or the subagent's own assistant message (it carries `agent_id` = task id and the `tool_use` block id). The stream route works even when `canUseTool` is skipped (auto mode, allow rules); D4 uses it, with `canUseTool` as a second source. Whether a given subagent type has `mcp__vc__*` in its tool list is its definition's business (general-purpose inherits all tools); not checked with a real model run.
+2. **Stop one subagent.** `Query.stopTask(taskId)` sends its own `stop_task` control request (no `interrupt`); the task ends with a `task_notification` of status `stopped`. `Options.perTaskStopAffordance: true` declares that vc renders a per-task stop, so the main Stop (`interrupt`) spares background agents. `Query.backgroundTasks(toolUseId)` can first move one foreground subagent to the background. The spike checks the SDK side only; that the CLI stops a *foreground* subagent and the main turn goes on is to be checked with a real session when D5 is built.
+3. **Message a running subagent.** Not from the host, as far as the SDK documents: `SDKUserMessage` has no recipient field (`parent_tool_use_id` answers a tool call; its `agent_id` is documented as the subagent that *produced* a message, since output messages share the type, and no input routing is promised). vc does not rely on it, so every host message goes to the main thread. The main thread can pass it on with the `SendMessage` tool to a subagent started with a `name` (Agent tool input), while it runs.
+
+So D4 keeps "subagent screens in the inbox" (caller found from the stream), and D5 gets a per-task Stop (`stopTask`) and a note through the main thread, which may relay it with `SendMessage`.
 
 ## D1. Live pane: the running app, proxied
 
@@ -62,17 +69,16 @@
 - Pane header shows an **Inbox** count; a list orders questions low-confidence first, then oldest.
 - Answer in any order; each Send resolves only its own screen.
 - **Accept recommended** on a screen with a `.recommended` option sends that pick as is, marked `accepted-default` in the log.
-- `show_screen` from a subagent (if D0 allows) lands in the inbox, tagged with that subagent's name.
-- Fallback if subagents cannot call it: the inbox still queues main-thread screens and `vc show` screens.
+- `show_screen` from a subagent lands in the inbox, tagged with that subagent's description (D0: the handler's `claudecode/toolUseId` joined with the `agent_id` on the subagent's assistant message that holds that `tool_use`, or with `canUseTool`'s `agentID`).
+- A call whose caller cannot be found is tagged main; the inbox still queues main-thread screens and `vc show` screens.
 - Caps: at most 8 open screens; a 9th returns an error telling Claude to wait.
 
 ## D5. Steer subagents from the viewer
 
-- Viewer gains **Stop** per running subagent, when D0 finds the SDK can stop one task.
-- **Note to Claude:** text typed in the viewer goes to the main thread, tagged "about subagent X: …".
+- Viewer gains **Stop** per running subagent: `Query.stopTask(task_id)` (D0), with `perTaskStopAffordance: true` in the options so the main Stop spares background agents. Check with a real session that a foreground subagent stops and the main turn goes on; if it does not, background it first (`backgroundTasks(toolUseId)`), then stop it.
+- **Note to Claude:** text typed in the viewer goes to the main thread, tagged "about subagent X: …" (D0: no host message reaches a subagent). The note tells Claude it may pass it on with `SendMessage` when the subagent has a name.
   - Added without starting a turn when one is running (`agent.append`); else sent.
 - **Pin:** a subagent step's text can be pinned; pinned text joins that note.
-- If D0 finds no per-task stop: Stop is left out, and the note asks the main thread to stop it.
 
 ## D6. Ask only where Claude is unsure
 
@@ -105,11 +111,11 @@
 
 ## Steps
 
-1. D0: three spikes on subagent tool calls, per-task stop and per-task messages; record results here.
+1. D0 (done): three spikes on subagent tool calls, per-task stop and per-task messages; results above.
 2. D1: live port proxy with header stripping, runtime injection, WebSocket forwarding; `open_live`; Live pane mode.
 3. D2: live-mode runtime with Pick, annotation queue, Send to Claude through the B4 path; prompt.
 4. D3: Comment and Draw in ComparePane; Code section on the compare screen.
-5. D4: broker queue, Inbox list and count, Accept recommended, subagent screens if D0 allows.
+5. D4: broker queue, Inbox list and count, Accept recommended, subagent screens (caller from the stream, D0).
 6. D5: Stop (if possible), Note to Claude, Pin in the subagent viewer.
 7. D6: `confidence` field, prompt rule, inbox order.
 8. D7: after PR #16 merges, element → decision in the Live pane.
