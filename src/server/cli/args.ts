@@ -28,6 +28,18 @@ export type VcArgs = {
   decisions: { all: boolean; revoke?: { id: string; reason: string } } | null;
   /** `vc why <path[:line] | NNNN> [--json]`: the decision records behind a file, a line or a number. */
   why: { target: string; json: boolean } | null;
+  /** `vc check`: decision records against the code, for CI. */
+  check: CheckArgs | null;
+};
+
+export type CheckArgs = {
+  base: string | null;
+  url: string | null;
+  /** Match points a live shot may drop below the approved one. */
+  tolerance: number;
+  only: string[] | null;
+  failOnWarn: boolean;
+  json: boolean;
 };
 
 export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>] [--dev]
@@ -35,6 +47,7 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
        vc decisions [--all]
        vc decisions revoke <NNNN> --reason <text>
        vc why <path[:line] | NNNN> [--json]
+       vc check [--base <ref>] [--url <http://localhost:PORT>] [--tolerance <points>] [--only <NNNN,…>] [--fail-on warn] [--json]
        vc doctor
 
   show            Send one screen to the vc running for this repository, wait until the user presses Send,
@@ -45,6 +58,13 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
                   revoke marks decision record NNNN in docs/decisions revoked, with the reason.
   why             Print the active decision records that own a file, newest first; with :line, the ones
                   whose build wrote that line (git blame); with a record number, that record.
+  check           Check the decision records in docs/decisions, for CI; needs no Claude and no token.
+                  Always: every record is valid, its mockup copy is there, supersede links point both ways.
+                  --base: files changed since that ref which an active record owns are warnings.
+                  --url: shoots each active record's mockup and its page on that origin (loopback only) at
+                  the recorded widths and themes; drift when a contract row fails or the match drops more
+                  than --tolerance points (default 2) below the approved one. --fail-on warn makes warnings
+                  fail too. Exit 0 ok, 1 drift, 2 setup error. On GitHub Actions it prints annotations.
   doctor          Check this machine's setup (Node, build, token, Claude Code, Chrome, folders) and exit.
 
   --fork <id>     Continue a Claude Code CLI session in the browser (it forks; stop using the original).
@@ -62,9 +82,13 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
 vc always binds 127.0.0.1; there is no --host.`;
 
 export function parseArgs(argv: string[]): VcArgs {
-  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, dev: false, show: null, decisions: null, why: null };
+  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, dev: false, show: null, decisions: null, why: null, check: null };
   if (argv[0] === "show") {
     out.show = parseShow(argv.slice(1));
+    return out;
+  }
+  if (argv[0] === "check") {
+    out.check = parseCheck(argv.slice(1));
     return out;
   }
   if (argv[0] === "why") {
@@ -180,6 +204,54 @@ function parseShow(argv: string[]): NonNullable<VcArgs["show"]> {
   }
   if (!out.file) throw new UsageError("vc show needs a screen file, e.g. vc show layout.html");
   if (!/\.html$/i.test(out.file)) throw new UsageError("the screen file must end in .html");
+  return out;
+}
+
+function parseCheck(argv: string[]): CheckArgs {
+  const out: CheckArgs = { base: null, url: null, tolerance: 2, only: null, failOnWarn: false, json: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    const eq = a.startsWith("--") ? a.indexOf("=") : -1;
+    const flag = eq > 0 ? a.slice(0, eq) : a;
+    const take = (): string => {
+      if (eq > 0) return a.slice(eq + 1);
+      const v = argv[i + 1];
+      if (v === undefined || v.startsWith("--")) throw new UsageError(`${flag} needs a value`);
+      i++;
+      return v;
+    };
+    switch (flag) {
+      case "--base":
+        out.base = take();
+        break;
+      case "--url":
+        out.url = take();
+        break;
+      case "--tolerance": {
+        const t = Number(take());
+        if (!Number.isFinite(t) || t < 0 || t > 100) throw new UsageError("--tolerance must be 0-100 match points");
+        out.tolerance = t;
+        break;
+      }
+      case "--only": {
+        const ids = take().split(",").map((x) => x.trim()).filter(Boolean);
+        if (!ids.length || ids.some((x) => !/^\d{1,4}$/.test(x))) throw new UsageError("--only takes record numbers, e.g. --only 0003,0007");
+        out.only = ids.map((x) => x.padStart(4, "0"));
+        break;
+      }
+      case "--fail-on": {
+        const v = take();
+        if (v !== "warn" && v !== "error") throw new UsageError("--fail-on takes warn or error");
+        out.failOnWarn = v === "warn";
+        break;
+      }
+      case "--json":
+        out.json = true;
+        break;
+      default:
+        throw new UsageError(`Unknown argument for vc check: ${a}`);
+    }
+  }
   return out;
 }
 

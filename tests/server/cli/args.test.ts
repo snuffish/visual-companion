@@ -22,6 +22,7 @@ describe("server/args.ts vc", () => {
       show: null,
       decisions: null,
       why: null,
+      check: null,
     });
     expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
   });

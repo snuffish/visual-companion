@@ -10,6 +10,8 @@ import { formatChecks, runChecks } from "./doctor.js";
 import { allDecisions, latestDecisions, revokeRecord, runWhy } from "./decisions.js";
 import { repoRoot } from "../decisions/decision-record.js";
 import { repoPath, why } from "../decisions/why.js";
+import { annotations, formatReport } from "../decisions/check.js";
+import { runCheck } from "./check.js";
 import { writeRunFile, type RunFile } from "./running.js";
 import { runShow } from "./show.js";
 import { cliShow } from "../screens/cli-show.js";
@@ -126,6 +128,13 @@ async function main(): Promise<number> {
       process.stderr.write(`vc: ${(e as Error).message}\n`);
       process.exitCode = 1;
     }
+    return 0;
+  }
+  if (args.check) {
+    const r = await runCheck(args.check, { cwd: process.cwd(), root });
+    process.stdout.write(args.check.json ? JSON.stringify(r, null, 2) + "\n" : formatReport(r));
+    if (process.env.GITHUB_ACTIONS === "true" && !args.check.json) process.stdout.write(annotations(r.findings));
+    process.exitCode = r.code;
     return 0;
   }
   if (args.why) {
