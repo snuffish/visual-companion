@@ -1,0 +1,8 @@
+{
+  "name": "sales-report",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "report": "node report.js"
+  }
+}

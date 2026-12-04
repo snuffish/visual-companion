@@ -2,7 +2,7 @@
 
 ## Status
 
-`/vc:testgap` built (2026-12-04), with these changes. `/vc:postmortem` built (2026-12-04): its changes are under its section. The other four are planned, not built.
+`/vc:testgap` built (2026-12-04), with these changes. `/vc:upgrade`, `/vc:postmortem` and `/vc:schema` built (2026-12-04): their changes are under their sections. The other two are planned, not built.
 
 - **Shared graph part (Open Question 4).** `_shared/graph.md` holds the graph commands (codegraph or `rg` import edges) and the lane and box rules (ids `l-…` and `n-…`, at most 25 boxes, lines only up to 12). `/vc:explain` and `/vc:onboard` point to it instead of explain's step 0, and their `USES` rows name it. `docs/writing-skills.md` lists it.
 - **Coverage per function.** `json-summary` alone has only per-file totals, so it cannot name untested functions or branches. The skill adds the `json` reporter (`coverage-final.json`, istanbul's `fnMap`/`f` and `branchMap`/`b`) for vitest and jest; coverage.py's `coverage.json` has `missing_lines` and `functions`. A coverage JSON newer than the last commit is read instead of running again.
@@ -106,6 +106,19 @@ Argument: an area or a table. Record `schema-<area>.md` with draft SQL. Parts: s
 
 Fixture: a small Prisma schema and an SQL migrations folder.
 
+/vc:schema: Built (2026-12-04), with these changes:
+
+- **Search.** Step 1 lists schema files with `git ls-files | rg '<patterns>'` (Prisma, SQL migrations, Rails `db/schema.rb` and `structure.sql`, Django `models.py`, Drizzle `schema.ts` and config, TypeORM `*.entity.ts`). No match: Claude says so in chat with the patterns, and stops with no screen and no record.
+- **Several sources.** A Prisma schema and a raw SQL folder are both read; each box names its source. The fixture has both: Prisma with `@@schema("accounts")` and `@@schema("shop")`, and `migrations/` for a `reporting` schema, with a second migration that adds a column.
+- **Column ids.** Each column row has its own id, `n-<table>--<column>` (two hyphens, so it cannot clash with a table's id), so a comment or an arrow end names the column. The SVG relation layer goes after the lanes, or it takes the arrow ends (`tests/runtime/draw.test.ts`).
+- **Arrows.** Read as `/vc:explain` reads them: to `#l-…` is a move into a table in that lane, to `#n-…` a move into or a merge with that table; the card names the reading.
+- **Draft SQL.** Additive steps first, the backfill, and the destructive step last, marked for a later migration once no code reads the old column. For an ORM, the schema-file change too.
+- **Readers.** `rg -n -w -e <column> -e <db_column> <src>` per changed column, both names; `_shared/graph.md` (on main from the testgap build) for dependents when there is a `.codegraph/` index. Its `USES` row names `graph.md`.
+- **Risk** in four rows: Lock, Backfill, Data loss, Rollback. Recommended **Do** when nothing is lost before the last step, **Change** when the draft should differ from the ask, **Drop** when data is lost with no way to keep it.
+- **No migration runs**, and no database command at all (`prisma migrate`, `db push`, `psql`, a script that wraps them); the SKILL.md names them. The draft SQL lives in the record only.
+- **The e2e** stops after the changes screen and the record, as planned; step 4 (`-map-v2`) is a real-session check. The smoke test also expects `vc:schema`.
+- **Real-session checks** are in `real-session-checks-schema.md`, not run. Check 4 uses a fresh repo for "no schema", since vc's own checkout now holds the fixture schema.
+
 ## /vc:api: an HTTP API change, later
 
 Argument: a route, resource or OpenAPI file. Record `api-<slug>.md`. Parts: screens, resume, cards, mix, record.
@@ -144,6 +157,18 @@ The roadmap says it needs flame graphs as screens. A helper in the skill folder 
 5. **Record.** Baseline, each try with its gain, what was kept.
 
 Fixture: a small Node script with a slow function; the e2e runs the helper on a checked-in `.cpuprofile`.
+
+/vc:perf: Built (2026-12-04), with these changes:
+
+- **Helper.** `skills/perf/flame.mjs`, plain Node with only `node:` imports. Several profiles of one command add up, and the subtitle gives the median wall time. `(idle)` samples are left out. `f-0` is the whole profile and counts toward the 400 boxes; the cap keeps the widest frames, a caller before its callee on a tie, so every kept box has its caller. Boxes under 3 % keep their colour and tooltip but show no text. Its unit test is `tests/plugin/flame.test.ts`.
+- **Recommendation.** The helper names the three frames of the repo's own code (`--own`, not `node_modules`) with the most time in the function itself, not the widest: the widest own frame is always the entry point. Claude adds a sentence on why.
+- **Plan screen.** A `runs` slider (1–10, default 3) is "how often it runs"; **Run** and **Change** with a note, as `/vc:debug`'s probe cards. Profiles go to `${TMPDIR:-/tmp}/vc-perf-<slug>/`, outside the repo. A URL is profiled only on `localhost`, `127.0.0.1` or `[::1]`; no profiler is installed by the skill.
+- **Ideas.** Each card carries the exact diff; the send approves those diffs, the step 1 command and the check under the cards (the repo's test script, or none). A red check reverts its diff at once.
+- **Try board.** Ends with **Keep** / **Revert** cards; after the send, reverted diffs go and the kept state is profiled again as `perf-<slug>-flame-v2.html`. Nothing is committed.
+- **Shipping.** The plugin is loaded from `src/plugin` as it is, so no build step lists the helper. `tests/plugin/plugin.test.ts` now checks that every `<this skill's folder>/<file>` a SKILL.md runs is in its folder (perf's `flame.mjs`, triage's `.graphql`). The smoke test also expects `vc:perf`.
+- **E2e.** Runs the loop shown on the sent plan screen (with the runs sent) on the fixture, the helper on the checked-in `report.cpuprofile` (file URLs rewritten to `/work/sales-report`), applies the **Try** card's diff with `git apply`, profiles again and checks `slowKey`'s share fell. CI needs no new tool.
+- **Docs.** `docs/skills.md` section and row (the shared "All seven", named-screens and record lines are left for the merge, since sibling skills change them too), README and guide mentions, `skill-perf.png` and `skill-perf-ideas.png` (`ONLY=skill-perf,skill-perf-ideas npm run docs:screenshots`).
+- **Real-session checks** are in `real-session-checks-perf.md`, not run.
 
 ## Security notes
 

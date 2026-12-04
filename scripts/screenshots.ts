@@ -24,6 +24,9 @@ import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../t
 import { BOXES, GAPS, GAPS_WHY, gapsPage, MAP_LANES, MAP_TOP, mapScreen } from "../tests/e2e/testgap-screens.js";
 import { CAUSES_REC, causesScreen, FACTORS, INCIDENT, TITLE, timelineEvents, timelineScreen } from "../tests/e2e/postmortem-screens.js";
 import { batches, CARD_INFO, packages, packagesPage, planScreen, type Outdated } from "../tests/e2e/upgrade-screens.js";
+import { CHANGES, CHANGES_WHY, changesScreen, LANES as SCHEMA_LANES, MAP_WHY as SCHEMA_WHY, mapScreen as schemaMap, TABLES } from "../tests/e2e/schema-screens.js";
+import { execFileSync } from "node:child_process";
+import { CHECK, IDEAS, IDEAS_WHY, ideasScreen } from "../tests/e2e/perf-screens.js";
 import { atPort, checkBoard, CHECKS, DESIGN_WHY, DESIGNS, FIRST_RUN, LABELS, optionsScreen, RESOURCE } from "../tests/e2e/api-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -932,6 +935,85 @@ const STAGES: Stage[] = [
       intro(hub, "/vc:upgrade", "The plan is on screen: two batches with their exact commands. Send runs them as shown.");
       const pkgs = upgradePkgs();
       void hub.screens.show("upgrade-plan-run.html", planScreen(batches(pkgs, ["u1-batch", "u2-upgrade", "u3-pin", "u4-batch"]), ["npm test"]));
+    },
+  },
+  {
+    name: "skill-schema",
+    setup: (hub) => {
+      intro(hub, "/vc:schema", "The data model is on screen: one lane per schema, one box per table with its columns and keys, relations as lines. Comment on a column, or draw an arrow to move it.", [
+        "Bash git ls-files | rg '\\.prisma$|migrations/.+\\.sql$'",
+        "Read prisma/schema.prisma",
+        "Read migrations/001_reporting.sql",
+      ]);
+      void hub.screens.show("schema-all-map.html", schemaMap("The data model of tiny-shop-db", SCHEMA_LANES, TABLES, SCHEMA_WHY));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await frame.locator("#n-daily-sales--revenue-cents").click();
+      await frame.locator(".vc-comment textarea").fill("Can this overflow?");
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
+      await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
+      const from = (await frame.locator("#n-order--shipping-street").boundingBox())!;
+      const session = (await frame.locator("#n-session").boundingBox())!;
+      await page.mouse.move(from.x + 40, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(session.x + session.width / 2, session.y + session.height + 70, { steps: 8 });
+      await page.mouse.up();
+      await frame.locator(".vc-box-note textarea").fill("The address belongs with the user");
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-schema-changes",
+    setup: (hub) => {
+      intro(hub, "/vc:schema", "Three changes are on screen, each with its draft migration, the code that reads the columns and the risk. Nothing runs: the SQL goes in the record.");
+      void hub.screens.show("schema-all-changes.html", changesScreen(CHANGES_WHY, CHANGES));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="c1-do"]').click();
+      await frame.locator('[data-choice="c2-do"]').click();
+      await frame.locator('[data-choice="c3-drop"]').click();
+      await frame.locator('textarea[name="c3-note"]').fill("Revenue per day stays far below that");
+      await frame.locator("#c1 .wf-title").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-perf",
+    setup: (hub) => {
+      intro(hub, "/vc:perf npm run report", "The profile is on screen as a flame graph: each box a function, as wide as its share of the time. Comment on a box to ask about it.", [
+        "Bash mkdir -p /tmp/vc-perf-report/base && for i in $(seq 1 3); do node --cpu-prof --cpu-prof-dir=/tmp/vc-perf-report/base report.js; done",
+        "Bash node src/plugin/skills/perf/flame.mjs /tmp/vc-perf-report/base/*.cpuprofile --own . --title 'npm run report'",
+      ]);
+      // The skill's own helper on the fixture's checked-in profile.
+      const flame = join(root, "src", "plugin", "skills", "perf", "flame.mjs");
+      const profile = join(root, "tests", "fixtures", "perf-app", "report.cpuprofile");
+      void hub.screens.show("perf-report-flame.html", execFileSync(process.execPath, [flame, profile, "--own", "/work/sales-report", "--title", "npm run report"], { encoding: "utf8" }));
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: /Comment/ }).click();
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[title^="(garbage collector)"] > .wf-fl').click();
+      await frame.locator(".vc-comment textarea").fill("Expected: it is the rows we build");
+      await page.getByRole("button", { name: /Comment/ }).click();
+    },
+  },
+  {
+    name: "skill-perf-ideas",
+    setup: (hub) => {
+      intro(hub, "/vc:perf npm run report", "Two ideas are on screen, each with its diff and my guess at its gain and cost. Send applies the diffs you mark Try and profiles again.");
+      void hub.screens.show("perf-report-ideas.html", ideasScreen(IDEAS_WHY, IDEAS, CHECK));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="i1-try"]').click();
+      await frame.locator('[data-choice="i2-drop"]').click();
+      await frame.locator('textarea[name="i2-note"]').fill("The keys may get letters later");
+      await frame.locator("#i1 pre").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
     },
   },
   {
