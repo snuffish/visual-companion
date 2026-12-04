@@ -96,6 +96,23 @@ body.resizing iframe { pointer-events: none; }
 .md code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #1d1d1f; padding: 1px 4px; border-radius: 4px; }
 .md pre { background: #111; padding: 8px 10px; border-radius: 6px; overflow-x: auto; }
 .md pre code { background: none; padding: 0; white-space: pre; }
+.md .code-block { position: relative; margin: 0 0 8px; }
+.md .code-block pre { margin: 0; }
+.code-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .15s; }
+.code-block:hover .code-actions, .code-actions:focus-within { opacity: 1; }
+.code-actions button { background: #2c2c2e; color: #d1d1d6; border: 1px solid #424245; border-radius: 5px; padding: 1px 7px; font-size: 11px; }
+.code-actions button:hover { color: #fff; border-color: #636366; }
+/* A code block opened large: rendered Markdown or the raw text */
+.dialog.code-preview { width: 900px; height: calc(100vh - 100px); display: flex; flex-direction: column; padding: 0; }
+.code-preview-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #424245; }
+.code-preview-lang { font: 600 11px ui-monospace, monospace; color: #8e8e93; margin-right: auto; }
+.seg { display: inline-flex; border: 1px solid #636366; border-radius: 6px; overflow: hidden; }
+.seg button { background: transparent; color: #d1d1d6; border: none; padding: 3px 10px; font-size: 12px; }
+.seg button + button { border-left: 1px solid #636366; }
+.seg button.on { background: #0a84ff; color: #fff; }
+.code-preview-body { flex: 1; overflow: auto; padding: 14px 18px; font-size: 13px; line-height: 1.5; }
+.code-preview-src, .code-preview-front { margin: 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: #e5e5e7; }
+.code-preview-front { background: #111; border: 1px solid #3a3a3c; border-radius: 6px; padding: 8px 10px; margin-bottom: 12px; color: #a1a1a6; }
 .md blockquote { border-left: 3px solid #636366; margin-left: 0; padding-left: 10px; color: #c7c7cc; }
 .md table { border-collapse: collapse; display: block; overflow-x: auto; }
 .md th, .md td { border: 1px solid #424245; padding: 3px 8px; text-align: left; }
