@@ -179,6 +179,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 - **[`/vc:testgap [<folder>]`](skills.md#vctestgap)** colours a folder's files by risk (churn and bug fixes against coverage) and gives a card per gap with a test sketch to mark Write, Later or Skip. It edits no project file.
 - **[`/vc:postmortem <incident>`](skills.md#vcpostmortem)** writes up an incident without blame: a timeline from git, deploys and the logs you paste, corrected in place; causes you draw arrows between and weigh; and actions with owners.
 - **[`/vc:upgrade [<package>]`](skills.md#vcupgrade)** plans dependency upgrades as one card per package with the breaking changes that touch the repo, then runs only the install commands on the plan you send, batch by batch, and stops at the first red check.
+- **[`/vc:schema [<area or table>]`](skills.md#vcschema)** maps the data model as tables in lanes with their keys and relations, then gives a card per change with its draft migration SQL and risk to mark Do, Change or Drop. It runs no migration and edits no project file.
 
 If the plugin does not load, vc prints a warning in the terminal it was started from, and the `/vc:` commands are missing.
 

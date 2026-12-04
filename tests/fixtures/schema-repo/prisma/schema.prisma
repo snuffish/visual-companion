@@ -1,0 +1,67 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["accounts", "shop"]
+}
+
+model User {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique
+  name      String?
+  createdAt DateTime  @default(now())
+  orders    Order[]
+  sessions  Session[]
+
+  @@schema("accounts")
+}
+
+model Session {
+  id        String   @id
+  userId    Int
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@schema("accounts")
+}
+
+model Product {
+  id         Int         @id @default(autoincrement())
+  sku        String      @unique
+  name       String
+  priceCents Int
+  items      OrderItem[]
+
+  @@schema("shop")
+}
+
+model Order {
+  id             Int         @id @default(autoincrement())
+  userId         Int
+  status         String      @default("open")
+  totalCents     Int
+  shippingStreet String
+  shippingCity   String
+  shippingZip    String
+  createdAt      DateTime    @default(now())
+  user           User        @relation(fields: [userId], references: [id])
+  items          OrderItem[]
+
+  @@schema("shop")
+}
+
+model OrderItem {
+  id         Int     @id @default(autoincrement())
+  orderId    Int
+  productId  Int
+  quantity   Int
+  priceCents Int
+  order      Order   @relation(fields: [orderId], references: [id])
+  product    Product @relation(fields: [productId], references: [id])
+
+  @@schema("shop")
+}

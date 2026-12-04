@@ -68,6 +68,7 @@ describe("bundled plugin", () => {
     testgap: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
     postmortem: ["screens.md", "resume.md", "cards.md", "record.md"],
     upgrade: ["screens.md", "resume.md", "cards.md", "record.md"],
+    schema: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
   };
 
   it("every skill folder is in USES, so a new skill states the parts it is built on", () => {
