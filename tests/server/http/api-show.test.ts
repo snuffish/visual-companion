@@ -23,7 +23,6 @@ beforeEach(async () => {
     screenCap: "c".repeat(32),
     webDist: tempDir(),
     runtimeDist: tempDir(),
-    contentDir: files.content,
     cliShow: { token: TOKEN, pid: 4242, handle: (body, signal) => cliShow({ broker: hub.screens, files, notice: (t) => hub.notice(t), stopped: () => hub.isStopped }, body, signal) },
   });
   port = await server.listen(0);
@@ -104,7 +103,7 @@ describe("server/http.ts POST /api/show (vc show)", () => {
   });
 
   it("is not there when the app has no vc show route", async () => {
-    const plain = new AppServer({ hub, screenCap: "c".repeat(32), webDist: tempDir(), runtimeDist: tempDir(), contentDir: files.content });
+    const plain = new AppServer({ hub, screenCap: "c".repeat(32), webDist: tempDir(), runtimeDist: tempDir() });
     const p = await plain.listen(0);
     expect((await httpRequest(p, { method: "GET", path: "/api/vc" })).status).toBe(404);
     expect((await httpRequest(p, { method: "POST", path: "/api/show", headers: { Authorization: `Bearer ${TOKEN}` }, body: "{}" })).status).toBe(404);

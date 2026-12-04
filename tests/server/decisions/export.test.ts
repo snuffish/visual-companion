@@ -105,6 +105,15 @@ describe("server/export.ts", () => {
     expect(html).toContain("Not sent:");
   });
 
+  it("inlines a restored screen's files/ images from its own folder", () => {
+    const i = input();
+    const old = join(tempDir(), "content");
+    mkdirSync(old);
+    writeFileSync(join(old, "back.png"), png());
+    i.screens.push({ file: "lantern.html", html: '<img src="files/back.png" alt="b">', dir: old });
+    expect(srcdoc(renderExport(i), 1)).toMatch(/<img src="data:image\/png;base64,[^"]+" alt="b">/);
+  });
+
   it("lists each arrow of a mark as from → to under its crop", () => {
     const i = input();
     i.lines.push({

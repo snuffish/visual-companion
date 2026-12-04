@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CroppedDrawings, DrawingShape } from "./drawings.js";
 import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { checkScreenResult } from "../session/caps.js";
@@ -77,6 +78,15 @@ export class ScreenBroker {
   html(id: string): string | null {
     const path = this.paths.get(id);
     return path ? readFileSync(path, "utf8") : null;
+  }
+
+  /**
+   * Folder a screen's `files/<name>` reads from: the one its HTML is in. A screen brought back from
+   * an earlier run keeps that run's folder, where its images are (each run numbers pasted images from 1).
+   */
+  filesDir(id: string): string | null {
+    const path = this.paths.get(id);
+    return path ? dirname(path) : null;
   }
 
   /** The agent's session id: screens shown so far are logged under it. */

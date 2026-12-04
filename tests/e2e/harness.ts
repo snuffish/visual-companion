@@ -42,7 +42,7 @@ export async function openApp(opts: Partial<HubOptions> = {}, app: { cliToken?: 
   const cli = app.cliToken
     ? { token: app.cliToken, pid: process.pid, handle: (body: unknown, signal: AbortSignal) => cliShow({ broker: hub.screens, files, notice: (t) => hub.notice(t), stopped: () => hub.isStopped }, body, signal) }
     : undefined;
-  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(ROOT, "dist", "web"), runtimeDist: join(ROOT, "dist", "runtime"), contentDir: files.content, ...(cli ? { cliShow: cli } : {}) });
+  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(ROOT, "dist", "web"), runtimeDist: join(ROOT, "dist", "runtime"), ...(cli ? { cliShow: cli } : {}) });
   await server.listen(0);
   const shots = new CompareBrowser(
     () => CHROME,

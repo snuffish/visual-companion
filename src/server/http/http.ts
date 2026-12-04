@@ -17,7 +17,6 @@ export type AppServerOptions = {
   screenCap: string;
   webDist: string;
   runtimeDist: string;
-  contentDir: string;
   /** `vc --dev`: read the screen runtime fresh for every screen instead of once. */
   dev?: boolean;
   /** `vc show`: `POST /api/show` with this token as Bearer; `GET /api/vc` names `pid`. Left out, both are 404. */
@@ -116,9 +115,12 @@ export class AppServer {
     return [`http://${HOST}:${this.port}`, `http://localhost:${this.port}`];
   }
 
-  /** Absolute `<screen origin>/cap/<cap>/<id>`, so a screen's relative `files/<name>` resolves to the files route. */
+  /**
+   * Absolute `<screen origin>/cap/<cap>/<id>/`. The trailing slash makes a screen's relative
+   * `files/<name>` resolve to `<id>/files/<name>`, read from that screen's own folder.
+   */
   screenUrl(id: string): string {
-    return `${this.screenOrigin}/cap/${this.opts.screenCap}/${id}`;
+    return `${this.screenOrigin}/cap/${this.opts.screenCap}/${id}/`;
   }
 
   async close(): Promise<void> {
@@ -183,12 +185,12 @@ export class AppServer {
     return appHeaders(contentType, this.screenOrigin, extra);
   }
 
-  /** The screen listener: `/cap/<cap>/<id>` and `/cap/<cap>/files/<name>`, nothing else. */
+  /** The screen listener: `/cap/<cap>/<id>/` and `/cap/<cap>/<id>/files/<name>`, nothing else. */
   private screenRoute(req: IncomingMessage, res: ServerResponse): void {
     if (req.method !== "GET" && req.method !== "HEAD") return this.send(res, 405, plainHeaders(), "Method not allowed");
-    const cap = /^\/cap\/([^/]+)\/(?:files\/([^/]+)|([^/]+))$/.exec(pathnameOf(req.url ?? "/"));
+    const cap = /^\/cap\/([^/]+)\/([^/]+)\/(?:files\/([^/]+))?$/.exec(pathnameOf(req.url ?? "/"));
     if (!cap) return this.send(res, 404, plainHeaders(), "Not found");
-    return this.capRoute(res, cap[1]!, cap[2] !== undefined ? "files" : "screen", cap[2] ?? cap[3]!);
+    return this.capRoute(res, cap[1]!, cap[2]!, cap[3]);
   }
 
   private route(req: IncomingMessage, res: ServerResponse): void {
@@ -277,18 +279,20 @@ export class AppServer {
     });
   }
 
-  private capRoute(res: ServerResponse, cap: string, kind: "screen" | "files", name: string): void {
+  /** `file` set: that file from the screen's folder; unset: the screen itself. */
+  private capRoute(res: ServerResponse, cap: string, id: string, file?: string): void {
     if (!safeEqual(cap, this.opts.screenCap)) return this.send(res, 403, plainHeaders(), "Forbidden");
-    if (kind === "files") {
-      const file = safeFile(this.opts.contentDir, name);
-      if (!file) return this.send(res, 404, plainHeaders(), "Not found");
+    if (file !== undefined) {
+      const dir = this.opts.hub.screens.filesDir(id);
+      const path = dir ? safeFile(dir, file) : null;
+      if (!path) return this.send(res, 404, plainHeaders(), "Not found");
       // Same origin as the screen frame that shows them (same-origin CORP from plainHeaders holds).
       // The secret screen cap in the path is what guards these files.
-      const headers = plainHeaders(MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream");
+      const headers = plainHeaders(MIME_TYPES[extname(path).toLowerCase()] ?? "application/octet-stream");
       delete headers["X-Frame-Options"];
-      return this.send(res, 200, headers, readFileSync(file));
+      return this.send(res, 200, headers, readFileSync(path));
     }
-    const html = this.opts.hub.screens.html(name);
+    const html = this.opts.hub.screens.html(id);
     if (html === null) return this.send(res, 404, plainHeaders(), "Not found");
     let runtime: { css: string; js: string };
     try {
