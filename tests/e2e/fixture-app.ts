@@ -35,7 +35,7 @@ document.querySelector("#go")?.addEventListener("click", () => history.pushState
       res.writeHead(200, { "Content-Type": "text/css" });
       return res.end(`body{font:15px system-ui,sans-serif;margin:0;color:#1d1d1f;background:#fff}
 header{background:#1d3557;color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center}
-main{padding:20px}.card{border:1px solid #d1d1d6;border-radius:10px;padding:16px;max-width:520px}
+header a{color:#fff}main{padding:20px}.card{border:1px solid #d1d1d6;border-radius:10px;padding:16px;max-width:520px}
 .save{background:#e63946;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-weight:600}
 html.dark body{background:#111;color:#eee}html.dark .card{border-color:#444}`);
     }
@@ -45,7 +45,7 @@ html.dark body{background:#111;color:#eee}html.dark .card{border-color:#444}`);
       return res.end(
         PAGE(
           "Fixture app",
-          `<header><b>Acme settings</b><nav><a href="/settings" style="color:#fff">Settings</a></nav></header>
+          `<header><b>Acme settings</b><nav><a href="/settings">Settings</a></nav></header>
 <main><div class="card"><h1 data-source="src/pages/Home.tsx:12:5">Welcome back</h1><p class="lead">Load ${loads}</p>
 <button class="save" data-inspector-relative-path="src/components/SaveButton.tsx" data-inspector-line="8" data-inspector-column="3">Save changes</button>
 <button id="go" type="button">Go to settings</button></div></main>`,

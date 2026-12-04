@@ -1,6 +1,7 @@
 import { useChat } from "@tanstack/ai-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import type { Card, ClientMsg } from "../shared/protocol";
+import type { LiveAnnotation } from "../shared/frame-protocol";
 import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
 import { HotkeysProvider, matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
 import { AppHotkeysRoot, Kbd, ShortcutsDialog } from "./chrome/Hotkeys";
@@ -323,6 +324,15 @@ function AppBody({ connect }: { connect: boolean }) {
     setDraft("");
   };
 
+  /** Send to Claude from the Live pane: its notes and note, then any composer text and pasted images. */
+  const liveSend = useRef<(() => void) | null>(null);
+  const sendLive = (annotations: LiveAnnotation[], note: string) => {
+    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    send({ type: "live-submit", annotations, message, ...(images.length ? { images } : {}) });
+    setDraft("");
+  };
+
   const goBack = async () => {
     setConfirming(false);
     if (state.screen && pane.current) {
@@ -349,8 +359,8 @@ function AppBody({ connect }: { connect: boolean }) {
   }, [state.screen?.id]);
   // Claude opening an app (open_live) brings the Live pane up; a closed app leaves it as it is.
   useEffect(() => {
-    if (state.live?.by === "claude") setLiveOpen(true);
-  }, [state.live?.rev]);
+    if (state.liveRaised) setLiveOpen(true);
+  }, [state.liveRaised]);
   const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
   const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
   const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
@@ -393,7 +403,7 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["chat.stop"], () => send({ type: "interrupt" }), { enabled: inApp && state.busy });
   useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
   useHotkey(hotkeys["chat.end"], () => scrollChat(false), { enabled: inApp });
-  useHotkey(hotkeys["screen.send"], () => void sendScreen(), { enabled: inApp && live && Boolean(state.screen) });
+  useHotkey(hotkeys["screen.send"], () => (liveOpen ? liveSend.current?.() : void sendScreen()), { enabled: inApp && live && (liveOpen || Boolean(state.screen)) });
   useHotkey(hotkeys["screen.back"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.back.arrow"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
@@ -535,6 +545,10 @@ function AppBody({ connect }: { connect: boolean }) {
               onCloseApp={() => send({ type: "close-live" })}
               onExit={() => setLiveOpen(false)}
               exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+              onSend={sendLive}
+              sentSignal={state.liveSent}
+              disabled={!live || !state.connected}
+              sendRef={liveSend}
               onFrameKey={onFrameKey}
               onMaximize={() => setMaximized((m) => !m)}
               maximized={maximized}

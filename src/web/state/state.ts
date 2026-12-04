@@ -46,6 +46,10 @@ export type State = {
   subagents: SubagentInfo[];
   /** The app open in the Live pane, if any. */
   live: LiveCard | null;
+  /** Bumped each time the Live pane's notes reached Claude: the pane clears its queue. */
+  liveSent: number;
+  /** Bumped each time Claude opens an app (open_live), not on a hello: the Live pane comes up. */
+  liveRaised: number;
 };
 
 export const initialState: State = {
@@ -76,6 +80,8 @@ export const initialState: State = {
   settings: null,
   subagents: [],
   live: null,
+  liveSent: 0,
+  liveRaised: 0,
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -174,7 +180,9 @@ export function reduce(s: State, a: Action): State {
     case "contract":
       return { ...s, contract: a.contract };
     case "live":
-      return { ...s, live: a.live };
+      return { ...s, live: a.live, liveRaised: a.live?.by === "claude" ? s.liveRaised + 1 : s.liveRaised };
+    case "live-sent":
+      return { ...s, liveSent: s.liveSent + 1 };
     case "session-settings":
       return { ...s, settings: a.settings };
     case "session-preview":

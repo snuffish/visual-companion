@@ -61,6 +61,13 @@ So D4 keeps "subagent screens in the inbox" (caller found from the stream), and 
 - Delivered as one chat message through the B4 path, so it works mid-turn and with no screen waiting.
 - `prompt.md`: find the source from the hint or by searching the text and selector; say which file before editing.
 
+**Built (D2), with these changes from the text above:**
+- Comment and Draw reuse the screen runtime's modules over the app's `<body>`; the floating comment index is hidden, since the pane's queue lists every note. In Comment and Pick the app gets no pointer or click events; in Draw it does (the drawing module needs them).
+- The queue lives in the pane per load of the page, so notes survive a navigation or a dev-server reload; × on a note of the page in view asks the frame to drop it, on an earlier page the pane drops it.
+- Drawn areas are cropped from a fresh full-page shot of the app's own URL (compare_screen's browser, page policy), not from the frame: a cross-origin frame cannot be captured. The message says the crop may not show state the user had changed. At most 8 crops per Send.
+- Keys held with Ctrl or Cmd stay in the frame, as with screen frames, so Send's hotkey works from the pane, not from inside the app.
+- Notes on one page come in the order comments, drawings, picks, not the order they were made.
+
 ## D3. Feedback on Compare, and the code beside the pixels
 
 - ComparePane: Comment and Draw on the newer side; Send turns them into a chat message naming both screens.

@@ -76,6 +76,8 @@ When a pick will become code, the build must look like the mockup, not like a pa
 
 `mcp__vc__open_live({url})` opens a page of the running app (`http(s)://localhost`, `127.0.0.1` or `[::1]`, a dev server is fine) in the user's Live pane and returns `{status: "opened", url, origin}` at once. vc serves it through its own port, so the app reloads on save as usual; the first open of an origin asks the user. Use it when the user should look at or try the real app rather than a mockup. The user can also open one themselves.
 
+There the user comments on elements, draws boxes and marks, and picks elements, then presses Send. It reaches you as a chat message, mid-turn too, starting "The user sent notes from the Live pane": the note, then per item the page, the element's selector, text, computed styles, an HTML excerpt and a source hint when the page carries one (`data-inspector-*`, `data-source`, React's debug source); drawn areas come as images after the text. Find each element's code from its source hint, or by searching for its text and selector; say which file you will change before you edit it.
+
 ## Ending a visual step
 
 State the pick in chat with the screen's file name. If it will be built, submit the build contract too.

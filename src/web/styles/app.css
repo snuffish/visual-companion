@@ -396,3 +396,15 @@ button .kbd { margin: 0; padding: 0 4px; border-color: currentColor; border-bott
 .live-url input:focus { outline: none; border-color: #0071e3; box-shadow: 0 0 0 2px rgba(0, 113, 227, .2); }
 .live-dot { color: #34c759; font-size: 10px; }
 .live-page { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; }
+.pane.live .pane-view { flex-wrap: wrap; }
+.live-modes { gap: 4px; margin-right: auto; align-items: center; }
+.live-modes .draw-tools { gap: 4px; margin-left: 6px; }
+.live-queue { list-style: none; margin: 8px 0 0; padding: 0; max-height: 132px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #1d1d1f; }
+.live-queue li { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #e5e5ea; border-left: 3px solid #ff9f0a; border-radius: 5px; padding: 3px 6px; min-width: 0; }
+.live-queue li b { flex-shrink: 0; min-width: 2.2em; color: #6e6e73; font-variant-numeric: tabular-nums; }
+.live-queue-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-queue-src { flex-shrink: 0; font: 11px ui-monospace, monospace; color: #0071e3; }
+.live-queue button { flex-shrink: 0; border: 0; background: none; color: #8e8e93; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.pane.live .sfoot .live-page { max-width: 30%; }
+.pane.live .sfoot .send:disabled { opacity: .45; }
+.live-exit { margin-left: 4px; }

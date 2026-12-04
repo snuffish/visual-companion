@@ -220,6 +220,8 @@ export type ServerMsg =
     }
   /** The Live pane opened an app (open_live or the user), or closed it. */
   | { type: "live"; live: LiveCard | null }
+  /** The Live pane's notes reached Claude: the tab that sent them clears its queue. */
+  | { type: "live-sent"; count: number }
   /** One subagent started or changed: replaces the entry with its id, or adds it. */
   | { type: "subagent"; subagent: SubagentInfo }
   | { type: "usage"; usage: UsageInfo }
@@ -295,7 +297,12 @@ export type ClientMsg =
   | { type: "export-session" }
   /** Open a local app in the Live pane: the same loopback rule and origin card as compare_screen. */
   | { type: "open-live"; url: string }
-  | { type: "close-live" };
+  | { type: "close-live" }
+  /**
+   * Send to Claude from the Live pane: the queued annotations (LiveAnnotation, checked on the server),
+   * the note, and any pasted images. Goes to Claude as a chat message, mid-turn too.
+   */
+  | { type: "live-submit"; annotations: unknown[]; message: string; images?: ImageInput[] };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";

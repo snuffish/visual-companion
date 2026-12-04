@@ -1,6 +1,10 @@
-import type { ClientMsg, LiveCard } from "../../shared/protocol.js";
+import { CAPS, type ClientMsg, type ImageInput, type LiveCard } from "../../shared/protocol.js";
+import { checkAnnotation, LIVE_MAX_ANNOTATIONS, type LiveAnnotation, type LiveDrawing } from "../../shared/live-protocol.js";
 import { checkLiveUrl, loopbackKey } from "../live/live-proxy.js";
-import { replyError, type HubCore } from "./hub-core.js";
+import { LIVE_MAX_CROPS, liveNotesText } from "../live/live-notes.js";
+import type { CroppedDrawings } from "../screens/drawings.js";
+import { checkImages } from "./caps.js";
+import { AGENT_STOPPED, replyError, type HubCore } from "./hub-core.js";
 import type { Client } from "./hub-types.js";
 
 /** What the Live pane needs from the live port and the app (wired in main once the server listens). */
@@ -10,6 +14,8 @@ export type LiveDeps = {
   reservedPorts: () => number[];
   /** Approval card for a new origin; true when the user allows it. */
   askOrigin: (origin: string) => Promise<boolean>;
+  /** Crops drawn areas out of a full-page shot of `url` (the app's own URL); absent: no images. */
+  crop?: (url: string, shapes: LiveDrawing[]) => Promise<CroppedDrawings>;
 };
 
 export type LiveOpened = { status: "opened"; url: string; origin: string; note: string };
@@ -65,8 +71,77 @@ export class LiveController {
     this.hub.broadcast({ type: "live", live: null });
   }
 
-  handle(client: Client, msg: Extract<ClientMsg, { type: "open-live" | "close-live" }>): void {
+  handle(client: Client, msg: Extract<ClientMsg, { type: "open-live" | "close-live" | "live-submit" }>): void {
     if (msg.type === "close-live") return this.close();
+    if (msg.type === "live-submit") return void this.submit(client, msg).catch((e) => replyError(client, e));
     this.open(msg.url, "user").catch((e) => replyError(client, e));
+  }
+
+  /**
+   * Send to Claude from the Live pane: every annotation checked again (the frame is the user's app,
+   * and its scripts can post too), each on the live origin; drawn areas cropped; then one chat
+   * message through the same path as a screen shown with wait: false, so it works mid-turn.
+   */
+  private async submit(client: Client, msg: Extract<ClientMsg, { type: "live-submit" }>): Promise<void> {
+    const card = this.card;
+    const deps = this.deps;
+    if (!card || !deps) throw new Error("No app is open in the Live pane.");
+    const agent = this.hub.agent();
+    if (!agent) throw new Error("Wait for Claude Code to start, then send.");
+    if (agent.isClosed) throw new Error(AGENT_STOPPED);
+    const message = typeof msg.message === "string" ? msg.message : "";
+    if (message.length > CAPS.message) throw new Error(`the note is longer than ${CAPS.message} characters`);
+    if (!Array.isArray(msg.annotations) || msg.annotations.length > LIVE_MAX_ANNOTATIONS) throw new Error(`send at most ${LIVE_MAX_ANNOTATIONS} notes at a time`);
+    const items: LiveAnnotation[] = [];
+    for (const raw of msg.annotations) {
+      const a = checkAnnotation(raw);
+      const url = a ? this.appUrl(a.url, card) : null;
+      if (!a || !url) throw new Error("A note from the Live pane is malformed or from another page; nothing was sent.");
+      items.push({ ...a, url });
+    }
+    if (!items.length && !message.trim()) throw new Error("Nothing to send: add a comment, a drawing or a pick, or type a note.");
+    const pasted = checkImages(msg.images);
+    if (!pasted.ok) throw new Error(pasted.error);
+
+    // Drawn areas, cropped per page from a fresh full-page shot at the width they were drawn at.
+    const images: ImageInput[] = [];
+    const imageOf: (number | null)[] = items.map(() => null);
+    let cropError: string | undefined;
+    if (deps.crop) {
+      const byUrl = new Map<string, number[]>();
+      items.forEach((a, i) => {
+        if (a.kind === "draw" && byUrl.size <= LIVE_MAX_CROPS) byUrl.set(a.url, [...(byUrl.get(a.url) ?? []), i]);
+      });
+      for (const [url, at] of byUrl) {
+        const wanted = at.slice(0, LIVE_MAX_CROPS - images.length);
+        if (!wanted.length) break;
+        const shapes = wanted.map((i) => (items[i] as Extract<LiveAnnotation, { kind: "draw" }>).drawing);
+        const c = await deps.crop(url, shapes).catch((e: Error) => ({ drawings: shapes, images: [] as string[], error: e.message }));
+        if (c.error) cropError = c.error;
+        // cropDrawings returns images only for the shapes that got one, in order; `image` marks them.
+        let next = 0;
+        c.drawings.forEach((d, k) => {
+          if (!("image" in d) || next >= c.images.length) return;
+          images.push({ mimeType: "image/png", data: c.images[next++]! });
+          imageOf[wanted[k]!] = images.length;
+        });
+      }
+    }
+    if (this.card !== card) throw new Error("The app in the Live pane changed while sending; nothing was sent.");
+    const text = liveNotesText(card.origin, items, message, imageOf, cropError);
+    this.hub.opts.files.appendEvent({ type: "live-notes", origin: card.origin, notes: items.length, images: images.length, timestamp: Date.now() });
+    this.hub.submit(text, undefined, [...images, ...pasted.value]);
+    client.send({ type: "live-sent", count: items.length });
+  }
+
+  /** A frame URL on the live origin, as the app's own URL; null for any other origin. */
+  private appUrl(frameUrl: string, card: LiveCard): string | null {
+    try {
+      const u = new URL(frameUrl);
+      if (u.origin !== new URL(card.url).origin) return null;
+      return card.origin + u.pathname + u.search + u.hash;
+    } catch {
+      return null;
+    }
   }
 }

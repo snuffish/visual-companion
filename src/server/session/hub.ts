@@ -304,6 +304,7 @@ export class Hub {
         return;
       case "open-live":
       case "close-live":
+      case "live-submit":
         return this.live.handle(client, msg);
     }
   }

@@ -99,3 +99,51 @@ describe("Live pane", () => {
     expect(container.querySelector(".pane.live")).toBeNull();
   });
 });
+
+describe("Live pane: the notes queue and Send", () => {
+  const EL = { selector: "body > h1", text: "Welcome back", html: "<h1>Welcome back</h1>", styles: {}, source: { file: "src/pages/Home.tsx", line: 3, via: "data-source" } };
+  const fromFrame = (container: HTMLElement, data: unknown, origin = "http://127.0.0.1:7000") =>
+    act(() => {
+      const frame = container.querySelector<HTMLIFrameElement>("iframe.live-frame")!;
+      window.dispatchEvent(new MessageEvent("message", { data, origin, source: frame.contentWindow }));
+    });
+
+  it("keeps the notes of earlier page loads, drops forged ones, and sends them all with the note", async () => {
+    const { container, sock } = await mount({ live: LIVE });
+    fireEvent.click(screen.getByText("● Open your app live"));
+    await fromFrame(container, { vc: "live", type: "annotations", load: "a", items: [{ kind: "comment", id: "comment-1", url: "http://127.0.0.1:7000/", note: "friendlier", element: EL }] });
+    // The page navigated: a new load with its own notes; the first load's stay queued.
+    await fromFrame(container, { vc: "live", type: "annotations", load: "b", items: [{ kind: "pick", id: "pick-1", url: "http://127.0.0.1:7000/settings", note: "", element: { ...EL, text: "Save", source: undefined } }] });
+    // Not from the live origin, or not the protocol: dropped.
+    await fromFrame(container, { vc: "live", type: "annotations", load: "c", items: [{ kind: "pick", id: "pick-9", url: "/", note: "", element: EL }] }, "https://evil.example");
+    await fromFrame(container, { vc: "live", type: "annotations", load: "d", items: [{ kind: "pick", id: "pick-9", url: "/", note: "", element: { ...EL, html: 7 } }] });
+    const rows = () => Array.from(container.querySelectorAll(".live-queue li")).map((li) => li.textContent);
+    expect(rows()).toEqual(["✎1“Welcome back”: friendlierHome.tsx×", "⌖2“Save”×"]);
+    // × on an earlier load's note is the pane's own; on the current load it asks the frame.
+    fireEvent.click(screen.getByLabelText("Remove note 1"));
+    expect(rows()).toEqual(["⌖1“Save”×"]);
+    fireEvent.change(screen.getByLabelText("Message about the app"), { target: { value: "Tidy it" } });
+    fireEvent.click(screen.getByText("Send to Claude"));
+    expect(sent.filter((m) => m.type === "live-submit")).toEqual([
+      { type: "live-submit", message: "Tidy it", annotations: [{ kind: "pick", id: "pick-1", url: "http://127.0.0.1:7000/settings", note: "", element: { ...EL, text: "Save", source: undefined } }] },
+    ]);
+    // Kept until the server says it took them.
+    expect(rows()).toHaveLength(1);
+    await sock.push({ type: "live-sent", count: 1 });
+    expect(rows()).toHaveLength(0);
+    expect((screen.getByLabelText("Message about the app") as HTMLInputElement).value).toBe("");
+  });
+
+  it("mode buttons carry their keys, and the frame's mode shows in the pane", async () => {
+    const { container } = await mount({ live: LIVE });
+    fireEvent.click(screen.getByText("● Open your app live"));
+    for (const [label, key] of [["✎ Comment", "C"], ["▭ Draw", "D"], ["⌖ Pick", "P"]]) {
+      const b = screen.getByText(label).closest("button")!;
+      expect(b.lastElementChild?.textContent).toBe(key);
+    }
+    await fromFrame(container, { vc: "live", type: "mode", mode: "draw", tool: "pen" });
+    expect(screen.getByText("▭ Drawing (Esc to stop)")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Pen/ }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByText("Send to Claude").closest("button") as HTMLButtonElement).disabled).toBe(true);
+  });
+});

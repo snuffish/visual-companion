@@ -275,6 +275,8 @@ async function main(): Promise<number> {
     proxy: server.live,
     reservedPorts: () => server!.ports,
     askOrigin: (origin) => hub.cards.confirm("Live: show a local app in the pane", origin),
+    // Drawn areas on the live app, cut from a shot of the page through compare_screen's browser.
+    crop: (url, shapes) => cropDrawings({ shoot: browser.shoot, screenUrl: () => url, dir: files.dir, kind: "page" }, "live.html", shapes),
   });
   try {
     runFile = writeRunFile(artifacts, { pid: process.pid, port: server.ports[0]!, token: cliToken, cwd, repo: gitCommonDir(cwd), at: Date.now() });
