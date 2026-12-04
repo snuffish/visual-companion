@@ -66,6 +66,7 @@ describe("bundled plugin", () => {
     debug: ["screens.md", "resume.md", "cards.md", "mix.md", "record.md"],
     onboard: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
     testgap: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
+    perf: ["screens.md", "resume.md", "cards.md", "record.md"],
   };
 
   it("every skill folder is in USES, so a new skill states the parts it is built on", () => {
@@ -78,6 +79,12 @@ describe("bundled plugin", () => {
       .join("\n");
     for (const part of parts) expect(sharedRefs(text), `${skill} names ../_shared/${part}`).toContain(part);
     for (const part of sharedRefs(text)) expect(sharedParts).toContain(part);
+  });
+
+  // Helper files ship in the skill's folder (triage's .graphql, perf's flame.mjs): the plugin is loaded from src/plugin as it is.
+  it.each(skills)("skill %s: every file it runs from its folder is there", (skill) => {
+    const md = readFileSync(join(PLUGIN, "skills", skill, "SKILL.md"), "utf8");
+    for (const m of md.matchAll(/<this skill's folder>\/([\w.-]+)/g)) expect(existsSync(join(PLUGIN, "skills", skill, m[1]!)), `skills/${skill}/${m[1]}`).toBe(true);
   });
 
   it("_shared is not a skill: no SKILL.md, only Markdown parts", () => {

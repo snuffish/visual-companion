@@ -22,6 +22,8 @@ import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
 import { BOXES, GAPS, GAPS_WHY, gapsPage, MAP_LANES, MAP_TOP, mapScreen } from "../tests/e2e/testgap-screens.js";
+import { CHECK, IDEAS, IDEAS_WHY, ideasScreen } from "../tests/e2e/perf-screens.js";
+import { execFileSync } from "node:child_process";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "docs", "images");
@@ -852,6 +854,41 @@ const STAGES: Stage[] = [
       await frame.locator('[data-choice="g2-later"]').click();
       await frame.locator('textarea[name="g2-note"]').fill("Discounts are being rewritten next sprint");
       await frame.locator("#g1 pre").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-perf",
+    setup: (hub) => {
+      intro(hub, "/vc:perf npm run report", "The profile is on screen as a flame graph: each box a function, as wide as its share of the time. Comment on a box to ask about it.", [
+        "Bash mkdir -p /tmp/vc-perf-report/base && for i in $(seq 1 3); do node --cpu-prof --cpu-prof-dir=/tmp/vc-perf-report/base report.js; done",
+        "Bash node src/plugin/skills/perf/flame.mjs /tmp/vc-perf-report/base/*.cpuprofile --own . --title 'npm run report'",
+      ]);
+      // The skill's own helper on the fixture's checked-in profile.
+      const flame = join(root, "src", "plugin", "skills", "perf", "flame.mjs");
+      const profile = join(root, "tests", "fixtures", "perf-app", "report.cpuprofile");
+      void hub.screens.show("perf-report-flame.html", execFileSync(process.execPath, [flame, profile, "--own", "/work/sales-report", "--title", "npm run report"], { encoding: "utf8" }));
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: /Comment/ }).click();
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[title^="(garbage collector)"] > .wf-fl').click();
+      await frame.locator(".vc-comment textarea").fill("Expected: it is the rows we build");
+      await page.getByRole("button", { name: /Comment/ }).click();
+    },
+  },
+  {
+    name: "skill-perf-ideas",
+    setup: (hub) => {
+      intro(hub, "/vc:perf npm run report", "Two ideas are on screen, each with its diff and my guess at its gain and cost. Send applies the diffs you mark Try and profiles again.");
+      void hub.screens.show("perf-report-ideas.html", ideasScreen(IDEAS_WHY, IDEAS, CHECK));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="i1-try"]').click();
+      await frame.locator('[data-choice="i2-drop"]').click();
+      await frame.locator('textarea[name="i2-note"]').fill("The keys may get letters later");
+      await frame.locator("#i1 pre").scrollIntoViewIfNeeded();
       await page.mouse.move(100, 500);
     },
   },

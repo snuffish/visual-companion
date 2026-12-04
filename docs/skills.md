@@ -11,6 +11,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:debug <symptom>`](#vcdebug) | Finding a bug's cause before fixing it | The cause, a fix you picked and its regression test | Only the probes you send, removed again; then the fix |
 | [`/vc:onboard [<role or goal>]`](#vconboard) | Learning a repo you are new to | A route you marked stop by stop, and your first task | No, unless you ask for `ONBOARDING.md` |
 | [`/vc:testgap [<folder>]`](#vctestgap) | Finding where tests are missing, riskiest first | Gaps you marked Write, Later or Skip, each with a test sketch | No |
+| [`/vc:perf <command>`](#vcperf) | Finding why a command, test or local URL is slow | A flame graph, ideas you marked, and the tries you kept with their gain | Only the diffs you mark Try; nothing committed |
 
 The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
 
@@ -184,6 +185,22 @@ Claude edits nothing in the project, except `ONBOARDING.md` when you turn the sw
 
 4. **Record.** `testgap-<folder>.md`: where the coverage came from, and each gap with its risk, pick, note and sketch. Claude lists the **Write** gaps in chat; writing the tests is a separate request. Run `/vc:testgap` on the same folder again and skipped files stay out unless they changed since, and gaps that have a test now are done.
 
+## /vc:perf
+
+`/vc:perf <command, test or local URL>` profiles what is slow, draws the profile as a flame graph, and tries the fixes you pick, measuring each. It runs no profile and changes no file that was not on a screen you sent, and it commits nothing.
+
+![The flame graph of npm run report: all, then Node's module loader, then report.js's sortRows, its comparator and slowKey in orange as the three frames to start with, Node's own frames in grey, and the comment "Expected: it is the rows we build" on the garbage collector's box](images/skill-perf.png)
+
+1. **Plan.** The exact profile command, with where the profiles go (a folder outside the repo), and a **Runs** slider for how often it runs. Node gets `--cpu-prof`; Python `py-spy`; native code `perf`; a local URL the repo's server under `--cpu-prof` with `curl` to `localhost` only. **Run** approves exactly that; **Change** shows the plan again.
+2. **Profile.** The command runs as shown, as many times as the slider says.
+3. **Flame.** The skill's helper, `flame.mjs`, draws the profile: one box per function, as wide as its share of the time, the functions it calls below it. Frames under 0.5 % merge into their caller, at most 400 boxes. The recommendation names the three frames of your own code with the most time in the function itself. Comment on a box to ask about it or to say it is expected.
+4. **Ideas.** One card per idea, with the frames it is about, the exact diff and what it can save, two sliders for gain and cost set to Claude's guess, and **Try**, **Later** or **Drop**. The check that runs after each try (your test script) is on the screen too. Send applies only the diffs you mark **Try**.
+
+   ![Idea cards: i1 "Build each sort key once" with its diff, gain 5 and cost 1, Try picked; i2 below it](images/skill-perf-ideas.png)
+
+5. **Try.** A board that updates while it works: per try the diff, the same profile command, the check, and before, after and gain. A red check reverts that diff at once. At the end you **Keep** or **Revert** each, and a second flame graph shows the kept state.
+6. **Record.** `perf-<slug>.md`: the command, the baseline, each idea with its sliders and pick, each try with its gain and whether you kept it. The kept changes are in your tree, uncommitted.
+
 ## Files the skills write
 
 All of these sit in the session's artifact folder (see [Screens](guide.md#screens)), except the decision record, which goes into the project.
@@ -201,5 +218,6 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `onboard-<slug>.md` | `/vc:onboard` | The role and task, the route with each stop's mark, the stops still open |
 | `ONBOARDING.md` | `/vc:onboard`, only when you turn it on | The same, in the project; never committed by vc |
 | `testgap-<folder>.md` | `/vc:testgap` | The coverage source, and each gap's risk, pick, note and test sketch |
+| `perf-<slug>.md` | `/vc:perf` | The profile command, the baseline, each idea's pick and sliders, each try's gain and whether it was kept |
 
 The `.md` records are written by vc's `save_skill_record` tool, one per skill and slug (a later run replaces it), and each save adds a `skill-record` line to `results.jsonl`. To write a skill of your own on the same parts, see [Writing a vc skill](writing-skills.md).
