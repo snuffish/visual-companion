@@ -25,7 +25,7 @@ export type CheckReport = {
   /** Files `--base` found changed. */
   changed: string[] | null;
   base: string | null;
-  live?: unknown;
+  live?: import("./check-live.js").LiveRecord[];
   /** Set when the check could not run (code 2). */
   setupError?: string;
 };

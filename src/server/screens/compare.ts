@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { GENERATED_SCREEN, type ContractRowState, type ContractStore } from "../decisions/contract.js";
+import type { Shot } from "./browser.js";
 import type { Probe, ShootFn } from "./browser.js";
 import { writeDecisions } from "../decisions/decisions.js";
 import type { SessionFiles } from "../session/session-files.js";
@@ -43,8 +44,11 @@ export type RowCheck = { id: string; label: string; selector: string; ok: boolea
 const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 const wantDark = (look: string) => (/\bdark\b/i.test(look) ? true : /\blight\b/i.test(look) ? false : null);
 
+/** What checkRow reads of a contract row. */
+export type CheckableRow = Pick<ContractRowState, "id" | "label" | "look" | "selector">;
+
 /** A contract row with a selector, judged on the running page: its label text, and dark or light. */
-export function checkRow(row: ContractRowState, page: Probe, mockup: Probe): RowCheck {
+export function checkRow(row: CheckableRow, page: Probe, mockup: Probe): RowCheck {
   const base = { id: row.id, label: row.label, selector: row.selector!, page, mockup };
   if (!page) return { ...base, ok: false, why: "not found on the page" };
   if (row.label && !norm(page.text).includes(norm(row.label))) return { ...base, ok: false, why: `text is "${page.text}"` };
@@ -75,6 +79,53 @@ export type CompareResult =
   | { status: "sent"; file: string; approved: boolean; pairs: { width: number; theme: string; percent: number; grid: number[][] }[]; rows: { id: string; ok: boolean; why: string }[]; message: string; choices: string[] }
   | { status: "superseded" | "cancelled"; file: string };
 
+export type ShotPair = { width: number; theme: "light" | "dark"; mockupPng: Buffer; pagePng: Buffer; diffPng: Buffer; diff: Omit<Diff, "diff"> };
+
+export type RunCompareInput = {
+  shoot: ShootFn;
+  /** Where the browser opens the mockup. */
+  mockupUrl: string;
+  /** The page, already checked with checkCompareUrl. */
+  page: URL;
+  widths: number[];
+  themes: ("light" | "dark")[];
+  /** Contract rows; those with a selector are probed on both and judged on the first pair. */
+  rows: CheckableRow[];
+  /** Ports the page may not land on (vc's own). */
+  reservedPorts: () => number[];
+};
+
+/**
+ * The headless part of a compare: shoots the mockup and the page at every width and theme, diffs each
+ * pair, and judges the rows with selectors on the first pair. Throws when the page redirects off this
+ * machine or onto a reserved port. compare_screen and `vc check --url` both use it.
+ */
+export async function runCompare(o: RunCompareInput): Promise<{ pairs: ShotPair[]; rows: RowCheck[] }> {
+  const probeRows = o.rows.filter((r) => r.selector);
+  const selectors = [...new Set(probeRows.map((r) => r.selector!))];
+  const pairs: ShotPair[] = [];
+  let rows: RowCheck[] = [];
+  for (const width of o.widths) {
+    for (const theme of o.themes) {
+      const opts = { width, height: SHOT_HEIGHT, theme, selectors };
+      const mock: Shot = await o.shoot(o.mockupUrl, { ...opts, kind: "mockup" });
+      const page: Shot = await o.shoot(o.page.href, { ...opts, kind: "page" });
+      const landed = (() => {
+        try {
+          return checkCompareUrl(page.finalUrl);
+        } catch {
+          return null;
+        }
+      })();
+      if (!landed || o.reservedPorts().includes(portOf(landed))) throw new Error(`The page redirected off this machine (to ${page.finalUrl}); nothing was compared.`);
+      const { diff: diffPng, ...summary } = diffPngs(mock.png, page.png);
+      pairs.push({ width, theme, mockupPng: mock.png, pagePng: page.png, diffPng, diff: summary });
+      if (pairs.length === 1) rows = probeRows.map((r) => checkRow(r, page.probes[r.selector!] ?? null, mock.probes[r.selector!] ?? null));
+    }
+  }
+  return { pairs, rows };
+}
+
 /** compare_screen: screenshots the mockup and the running page, diffs them, and asks the user to approve. */
 export async function compareScreen(deps: CompareDeps, raw: unknown): Promise<CompareResult> {
   const parsed = CompareInputSchema.safeParse(raw);
@@ -93,39 +144,20 @@ export async function compareScreen(deps: CompareDeps, raw: unknown): Promise<Co
   }
 
   const contract = deps.contracts.get(screen);
-  const probeRows = (contract?.rows ?? []).filter((r) => r.selector);
-  const selectors = [...new Set(probeRows.map((r) => r.selector!))];
   const stem = screen.replace(/\.html$/, "").slice(0, 60);
   let n = 1;
   while (deps.files.hasScreen(`compare-${stem}-${n}.html`)) n++;
   const file = `compare-${stem}-${n}.html`;
 
-  const pairs: Pair[] = [];
-  let rows: RowCheck[] = [];
-  for (const width of widths) {
-    for (const theme of themes) {
-      const opts = { width, height: SHOT_HEIGHT, theme, selectors };
-      const mock = await deps.shoot(deps.mockupUrl(mockupId), { ...opts, kind: "mockup" });
-      const page = await deps.shoot(target.href, { ...opts, kind: "page" });
-      const landed = (() => {
-        try {
-          return checkCompareUrl(page.finalUrl);
-        } catch {
-          return null;
-        }
-      })();
-      if (!landed || deps.reservedPorts().includes(portOf(landed))) throw new Error(`The page redirected off this machine (to ${page.finalUrl}); nothing was compared.`);
-      const d = diffPngs(mock.png, page.png);
-      const base = `compare-${stem}-${n}-${width}-${theme}`;
-      deps.files.writeFile(`${base}-mockup.png`, mock.png);
-      deps.files.writeFile(`${base}-page.png`, page.png);
-      deps.files.writeFile(`${base}-diff.png`, d.diff);
-      const { diff: _, ...summary } = d;
-      pairs.push({ width, theme, mockup: `${base}-mockup.png`, page: `${base}-page.png`, diffFile: `${base}-diff.png`, diff: summary });
-      // Rows are judged on the first pair (the first width and theme).
-      if (pairs.length === 1) rows = probeRows.map((r) => checkRow(r, page.probes[r.selector!] ?? null, mock.probes[r.selector!] ?? null));
-    }
-  }
+  const run = await runCompare({ shoot: deps.shoot, mockupUrl: deps.mockupUrl(mockupId), page: target, widths, themes, rows: contract?.rows ?? [], reservedPorts: deps.reservedPorts });
+  const pairs: Pair[] = run.pairs.map((p) => {
+    const base = `compare-${stem}-${n}-${p.width}-${p.theme}`;
+    deps.files.writeFile(`${base}-mockup.png`, p.mockupPng);
+    deps.files.writeFile(`${base}-page.png`, p.pagePng);
+    deps.files.writeFile(`${base}-diff.png`, p.diffPng);
+    return { width: p.width, theme: p.theme, mockup: `${base}-mockup.png`, page: `${base}-page.png`, diffFile: `${base}-diff.png`, diff: p.diff };
+  });
+  const rows = run.rows;
 
   if (contract && (contract.state === "agreed" || contract.state === "built")) deps.contracts.advance(screen, "compared");
   const outcome = await deps.broker.show(file, renderCompare(screen, target.href, pairs, rows));

@@ -104,3 +104,38 @@ describe("vc check, static mode", () => {
     expect(() => parseArgs(["check", "--x"])).toThrow(/Unknown argument/);
   });
 });
+
+describe("vc check, live mode without a browser", () => {
+  it("skips records it cannot shoot, keeps paths on the origin, and fails setup without a runtime", async () => {
+    const { liveCheck, LiveSetupError } = await import("../../../src/server/decisions/check-live.js");
+    const root = tempDir();
+    const compare = { path: "/a", widths: [400], themes: ["light" as const], pairs: [{ width: 400, theme: "light" as const, percent: 90 }], screen: "c.html" };
+    write(root, {
+      [`${D}/0001-a.json`]: JSON.stringify(rec("0001")),
+      [`${D}/0002-b.json`]: JSON.stringify(rec("0002", { mockup: { screen: "b.html", contractVersion: 1, path: "0002-b/mockup.html" } })),
+      [`${D}/0003-c.json`]: JSON.stringify(rec("0003", { mockup: { screen: "c.html", contractVersion: 1, path: "0003-c/mockup.html" }, compare: { ...compare, path: "//evil.example/x" } })),
+      [`${D}/0003-c/mockup.html`]: "<p>c</p>",
+      [`${D}/0004-d.json`]: JSON.stringify(rec("0004", { mockup: { screen: "d.html", contractVersion: 1, path: "0004-d/mockup.html" }, compare })),
+      [`${D}/0004-d/mockup.html`]: "<p>d</p>",
+    });
+    const runtime = tempDir();
+    write(runtime, { "frame.css": "", "runtime.js": "" });
+    const { PNG } = await import("pngjs");
+    const png = PNG.sync.write(new PNG({ width: 4, height: 4 }));
+    const shots: string[] = [];
+    const shoot = async (url: string) => (shots.push(url), { png, finalUrl: url.includes("/cap/") ? url : "http://localhost:3000/a", probes: {} });
+    const found = loadRecords(root) as JsonRecord[];
+    const r = await liveCheck(root, found, "http://localhost:3000", 2, { runtimeDir: runtime, shoot });
+    expect(r.live.map((l) => [l.id, l.skipped ?? "shot"])).toEqual([
+      ["0001", "it has no mockup copy (left out)"],
+      ["0002", "its mockup copy is missing"],
+      ["0003", "its page path leaves the origin"],
+      ["0004", "shot"],
+    ]);
+    expect(shots.filter((u) => !u.includes("/cap/"))).toEqual(["http://localhost:3000/a"]);
+    expect(r.live[3]!.pairs).toEqual([{ width: 400, theme: "light", percent: 100, approved: 90, drop: -10 }]);
+    expect(r.findings.filter((f) => f.level === "error").map((f) => f.record)).toEqual(["0003"]);
+    await expect(liveCheck(root, found, "http://localhost:3000", 2, { runtimeDir: tempDir(), shoot })).rejects.toBeInstanceOf(LiveSetupError);
+    await expect(liveCheck(root, found, "https://example.com", 2, { runtimeDir: runtime, shoot })).rejects.toThrow(/on this machine/);
+  });
+});

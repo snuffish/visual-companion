@@ -12,6 +12,7 @@ import { repoRoot } from "../decisions/decision-record.js";
 import { repoPath, why } from "../decisions/why.js";
 import { annotations, formatReport } from "../decisions/check.js";
 import { runCheck } from "./check.js";
+import { formatLive } from "../decisions/check-live.js";
 import { writeRunFile, type RunFile } from "./running.js";
 import { runShow } from "./show.js";
 import { cliShow } from "../screens/cli-show.js";
@@ -132,7 +133,7 @@ async function main(): Promise<number> {
   }
   if (args.check) {
     const r = await runCheck(args.check, { cwd: process.cwd(), root });
-    process.stdout.write(args.check.json ? JSON.stringify(r, null, 2) + "\n" : formatReport(r));
+    process.stdout.write(args.check.json ? JSON.stringify(r, null, 2) + "\n" : formatReport(r) + (r.live ? formatLive(r.live) : ""));
     if (process.env.GITHUB_ACTIONS === "true" && !args.check.json) process.stdout.write(annotations(r.findings));
     process.exitCode = r.code;
     return 0;
