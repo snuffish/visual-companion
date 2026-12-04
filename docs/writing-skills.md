@@ -12,6 +12,7 @@ Each part is a short Markdown file the skill names by its relative path, such as
 | `resume.md` | What to read before the first screen: `decisions.md`, the skill's record, `why` on the files it touches; skip what is decided | Its skill and slug, and the files for `why` |
 | `mix.md` | A result with a `mix`: build it, or show the combined version first | The screen the combined version replaces |
 | `cards.md` | One card per item for verdicts on a list: ids `<p><k>`, values `<p><k>-<verdict>`, a note field, at most 15 cards per page, no pick takes the recommendation | Its prefix `<p>` and its verdicts |
+| `graph.md` | The files under an area and the imports between them (codegraph, else `rg` import edges), dependents, and lanes and boxes for a map | Its area and what it uses the edges for |
 | `record.md` | The note it saves at the end, with `save_skill_record` | Its slug and what the record holds besides the sections |
 
 A skill keeps its own frontmatter, its own steps and a Sources list. Where its rule differs from a part (`/vc:triage`'s reply field is `t<k>-text`, not a note field), it says so next to the pointer.

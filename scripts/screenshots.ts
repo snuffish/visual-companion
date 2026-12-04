@@ -21,6 +21,7 @@ import { SessionFiles } from "../src/server/session/session-files.js";
 import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
+import * as testgap from "../tests/e2e/testgap-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "docs", "images");
@@ -819,6 +820,40 @@ const STAGES: Stage[] = [
       await frame.locator('[data-choice="s2-confused"]').click();
       await frame.locator('textarea[name="s2-note"]').fill("Where does the total come from?");
       await frame.locator("#s2 .wf-note").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-testgap",
+    setup: (hub) => {
+      intro(hub, "/vc:testgap src", "The heat map is on screen: each file coloured by lines changed in six months times the lines without coverage. Comment on a box to skip it or to say it matters.", [
+        "Read coverage/coverage-summary.json",
+        "Read coverage/coverage-final.json",
+      ]);
+      void hub.screens.show("testgap-src-map.html", testgap.mapScreen(testgap.AREA, testgap.LANES, testgap.FILES, "2026-06-05", testgap.MAP_WHY, testgap.MAP_NOTE));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await frame.locator("#n-tax").click();
+      await frame.locator(".vc-comment textarea").fill("This matters: wrong VAT is a legal problem");
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-testgap-gaps",
+    setup: (hub) => {
+      intro(hub, "/vc:testgap src", "Three gaps are on screen, tax.js first as you asked. Each has its untested code, a test sketch and the file it goes in.");
+      void hub.screens.show("testgap-src-p1.html", testgap.gapsPage(1, 1, testgap.GAPS_WHY, testgap.GAPS));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="g1-write"]').click();
+      await frame.locator('[data-choice="g2-write"]').click();
+      await frame.locator('textarea[name="g2-note"]').fill("Discounts first; render can wait");
+      await frame.locator('[data-choice="g3-later"]').click();
+      await frame.locator("#g2").evaluate((el) => el.scrollIntoView({ block: "start" }));
       await page.mouse.move(100, 500);
     },
   },
