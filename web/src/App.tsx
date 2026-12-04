@@ -1,6 +1,6 @@
 import { useChat } from "@tanstack/ai-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
-import type { Card, ClientMsg, QuestionCard } from "../../server/protocol";
+import type { Card, ClientMsg } from "../../server/protocol";
 import { clampRail, Splitter, useRailWidth } from "./Splitter";
 import { matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
 import { AppHotkeysRoot, ShortcutsDialog } from "./hotkeys";
@@ -15,7 +15,6 @@ import {
   Composer,
   HandoverPage,
   partText,
-  QuestionStub,
   TopBar,
   TrustCardView,
 } from "./components";
@@ -24,7 +23,7 @@ import { HistoryPanel } from "./HistoryPanel";
 import { clearScreenDraft, screenDraftKey } from "./screen-draft";
 import { ComparePane, previousVersion } from "./ComparePane";
 import { Connection, type Dropped } from "./connection";
-import { QuestionPane } from "./QuestionPane";
+import { QuestionPrompt } from "./QuestionPane";
 import { ScreenPane, type ScreenPaneHandle } from "./ScreenPane";
 import { contextLine, diffKey, initialState, reduce, type State } from "./state";
 import { useAttention } from "./attention";
@@ -137,7 +136,7 @@ function Rail(props: {
           ) : card.kind === "trust" ? (
             <TrustCardView key={card.id} card={card} onAnswer={(trusted) => send({ type: "answer", id: card.id, answer: { trusted } })} />
           ) : (
-            <QuestionStub key={card.id} count={card.questions.length} />
+            <QuestionPrompt key={card.id} card={card} onAnswer={(answer) => send({ type: "answer", id: card.id, answer })} />
           ),
         )}
         {working && <Working messages={messages} results={results} since={since} onStop={stop} />}
@@ -318,7 +317,6 @@ function AppBody({ connect }: { connect: boolean }) {
     send({ type: "back-to-cli" });
   };
 
-  const question = state.cards.find((c): c is QuestionCard => c.kind === "question");
   const live = !state.stopped && state.auth !== "failed";
 
   // Stepping back through earlier screens: `viewing` is the earlier screen in view, null for the current one.
@@ -374,8 +372,8 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
   useHotkey(hotkeys["chat.end"], () => scrollChat(false), { enabled: inApp });
   useHotkey(hotkeys["screen.send"], () => void sendScreen(), { enabled: inApp && live && Boolean(state.screen) });
-  useHotkey(hotkeys["screen.back"], () => stepScreen(-1), { enabled: inApp && !question && state.screens.length > 0 });
-  useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && !question && state.screens.length > 0 });
+  useHotkey(hotkeys["screen.back"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
+  useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp });
@@ -396,8 +394,8 @@ function AppBody({ connect }: { connect: boolean }) {
     if (e.key === "Escape") return void (maximized && setMaximized(false));
     const views: [AppHotkey, () => void, boolean][] = [
       [hotkeys["layout.maximize"], () => setMaximized((m) => !m), true],
-      [hotkeys["screen.back"], () => stepScreen(-1), !question && state.screens.length > 0],
-      [hotkeys["screen.forward"], () => stepScreen(1), !question && state.screens.length > 0],
+      [hotkeys["screen.back"], () => stepScreen(-1), state.screens.length > 0],
+      [hotkeys["screen.forward"], () => stepScreen(1), state.screens.length > 0],
       [hotkeys["app.shortcuts"], () => setShowShortcuts(true), true],
     ];
     for (const [h, run, on] of views) {
@@ -463,84 +461,78 @@ function AppBody({ connect }: { connect: boolean }) {
             </div>
           )}
           <Splitter width={railWidth} onChange={setRailWidth} />
-          {question ? (
-            <QuestionPane key={question.id} card={question} onAnswer={(answer) => send({ type: "answer", id: question.id, answer })} />
-          ) : (
-            <>
-              {active && (
-                // The same element for a waiting and a sent screen, so the frame stays loaded after Send.
-                // Hidden, not unmounted, while an earlier screen is previewed: the picks so far survive.
-                <ScreenPane
-                  ref={pane}
-                  screen={active}
-                  sent={state.screen ? null : { busy: state.busy }}
-                  disabled={!live}
-                  onSend={() => void sendScreen()}
-                  onEvent={onScreenEvent}
-                  onSelection={onScreenSelection}
-                  nav={previewed ? undefined : nav}
-                  hidden={previewed !== null || inCompare}
-                  onCompare={openCompare}
-                  onMaximize={() => setMaximized((m) => !m)}
-                  onFrameKey={onFrameKey}
-                  maximized={maximized}
-                  draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
-                />
-              )}
-              {inCompare && (
-                <ComparePane
-                  screens={state.screens}
-                  before={compareBefore!}
-                  after={compareAfter!}
-                  onChange={(before, after) => setComparing({ before, after })}
-                  onExit={() => setComparing(null)}
-                  diff={state.diffs[diffKey(compareBefore!.id, compareAfter!.id)]}
-                  onDiff={(width) => {
-                    dispatch({ type: "diff-requested", before: compareBefore!.id, after: compareAfter!.id });
-                    send({ type: "diff-screens", before: compareBefore!.id, after: compareAfter!.id, width });
-                  }}
-                  exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
-                />
-              )}
-              {previewed && !inCompare && (
-                <ScreenPane
-                  key={previewed.id}
-                  onCompare={openCompare}
-                  onMaximize={() => setMaximized((m) => !m)}
-                  onFrameKey={onFrameKey}
-                  maximized={maximized}
-                  screen={previewed}
-                  disabled
-                  onSend={() => {}}
-                  onEvent={() => {}}
-                  onSelection={onScreenSelection}
-                  nav={nav}
-                  preview={{ onExit: () => setViewing(null), exitLabel: active ? "Back to the current screen" : "Close" }}
-                />
-              )}
-              {!active && !previewed && (
-                <div className="pane">
-                  <div className="pane-empty">
-                    {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
-                    {state.stopped && state.resumable && (
-                      <div className="resume-actions">
-                        <button className="btn-blue" onClick={() => send({ type: "resume-session" })}>
-                          Resume session
-                        </button>
-                        <button className="btn-ghost step-back" onClick={() => send({ type: "new-session" })}>
-                          New session
-                        </button>
-                      </div>
-                    )}
-                    {state.screens.length > 0 && (
-                      <button className="btn-ghost step-back" onClick={() => stepScreen(-1)}>
-                        ‹ Step back to the last screen
-                      </button>
-                    )}
+          {active && (
+            // The same element for a waiting and a sent screen, so the frame stays loaded after Send.
+            // Hidden, not unmounted, while an earlier screen is previewed: the picks so far survive.
+            <ScreenPane
+              ref={pane}
+              screen={active}
+              sent={state.screen ? null : { busy: state.busy }}
+              disabled={!live}
+              onSend={() => void sendScreen()}
+              onEvent={onScreenEvent}
+              onSelection={onScreenSelection}
+              nav={previewed ? undefined : nav}
+              hidden={previewed !== null || inCompare}
+              onCompare={openCompare}
+              onMaximize={() => setMaximized((m) => !m)}
+              onFrameKey={onFrameKey}
+              maximized={maximized}
+              draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
+            />
+          )}
+          {inCompare && (
+            <ComparePane
+              screens={state.screens}
+              before={compareBefore!}
+              after={compareAfter!}
+              onChange={(before, after) => setComparing({ before, after })}
+              onExit={() => setComparing(null)}
+              diff={state.diffs[diffKey(compareBefore!.id, compareAfter!.id)]}
+              onDiff={(width) => {
+                dispatch({ type: "diff-requested", before: compareBefore!.id, after: compareAfter!.id });
+                send({ type: "diff-screens", before: compareBefore!.id, after: compareAfter!.id, width });
+              }}
+              exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+            />
+          )}
+          {previewed && !inCompare && (
+            <ScreenPane
+              key={previewed.id}
+              onCompare={openCompare}
+              onMaximize={() => setMaximized((m) => !m)}
+              onFrameKey={onFrameKey}
+              maximized={maximized}
+              screen={previewed}
+              disabled
+              onSend={() => {}}
+              onEvent={() => {}}
+              onSelection={onScreenSelection}
+              nav={nav}
+              preview={{ onExit: () => setViewing(null), exitLabel: active ? "Back to the current screen" : "Close" }}
+            />
+          )}
+          {!active && !previewed && (
+            <div className="pane">
+              <div className="pane-empty">
+                {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
+                {state.stopped && state.resumable && (
+                  <div className="resume-actions">
+                    <button className="btn-blue" onClick={() => send({ type: "resume-session" })}>
+                      Resume session
+                    </button>
+                    <button className="btn-ghost step-back" onClick={() => send({ type: "new-session" })}>
+                      New session
+                    </button>
                   </div>
-                </div>
-              )}
-            </>
+                )}
+                {state.screens.length > 0 && (
+                  <button className="btn-ghost step-back" onClick={() => stepScreen(-1)}>
+                    ‹ Step back to the last screen
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
       )}

@@ -312,10 +312,6 @@ export function TrustCardView({ card, onAnswer }: { card: TrustCard; onAnswer: (
   );
 }
 
-export function QuestionStub({ count }: { count: number }) {
-  return <div className="stub">❓ Question 1 of {count} · answer in the pane →</div>;
-}
-
 const MENU_MAX = 8;
 
 /** The commands a `/token` typed at the start of the box could mean: prefix matches first, then substring. */

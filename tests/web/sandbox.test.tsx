@@ -5,7 +5,7 @@ import type { QuestionCard, ScreenCard } from "../../server/protocol";
 import { App } from "../../web/src/App";
 import { ApprovalCardView, BackToCliDialog, HandoverPage } from "../../web/src/components";
 import { previewDoc, screenMessage, screenOrigin } from "../../web/src/frame-protocol";
-import { QuestionPane } from "../../web/src/QuestionPane";
+import { QuestionPane, QuestionPrompt } from "../../web/src/QuestionPane";
 import { ScreenPane } from "../../web/src/ScreenPane";
 
 afterEach(cleanup);
@@ -246,6 +246,31 @@ describe("web components per Build contract", () => {
     fireEvent.click(screen.getByText("Checklist"));
     fireEvent.click(screen.getByText("Answer"));
     expect(onAnswer).toHaveBeenCalledWith({ answers: { "Which empty state?": "Checklist" } });
+  });
+
+  it("question prompt: opens beside its stub, Esc folds it into the stub, the stub opens it again", () => {
+    const q: QuestionCard = {
+      id: "q",
+      kind: "question",
+      questions: [
+        { question: "First?", header: "One", multiSelect: false, options: [{ label: "A", description: "" }] },
+        { question: "Second?", header: "Two", multiSelect: false, options: [{ label: "B", description: "" }] },
+      ],
+    };
+    const onAnswer = vi.fn();
+    render(<QuestionPrompt card={q} onAnswer={onAnswer} />);
+    const dialog = screen.getByRole("dialog", { name: "Question" });
+    expect(dialog.parentElement).toBe(document.body);
+    expect(screen.getByRole("button", { expanded: true }).textContent).toBe("❓ Question 1 of 2 · answer beside →");
+    fireEvent.click(screen.getByText("A"));
+    fireEvent.click(screen.getByText("Answer"));
+    expect(screen.getByRole("button", { expanded: true }).textContent).toBe("❓ Question 2 of 2 · answer beside →");
+    fireEvent.keyDown(screen.getByText("Second?"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    fireEvent.click(screen.getByText("B"));
+    fireEvent.click(screen.getByText("Answer"));
+    expect(onAnswer).toHaveBeenCalledWith({ answers: { "First?": "A", "Second?": "B" } });
   });
 
   it("Back to CLI confirm lists what gets denied and cancelled", () => {

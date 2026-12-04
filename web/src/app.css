@@ -151,7 +151,9 @@ body.resizing iframe { pointer-events: none; }
 .card-text { font-size: 12px; color: #d1d1d6; margin-bottom: 8px; }
 .row { display: flex; gap: 6px; flex-wrap: wrap; }
 .deny-note { width: 100%; margin: 6px 0; background: #1d1d1f; border: 1px solid #424245; border-radius: 6px; color: #f5f5f7; padding: 5px 7px; font: inherit; font-size: 12px; }
-.stub { border: 1px solid #0a84ff; background: rgba(10,132,255,.12); border-radius: 8px; padding: 8px 10px; color: #cfe3ff; }
+.stub { display: block; width: 100%; text-align: left; font: inherit; border: 1px solid #0a84ff; background: rgba(10,132,255,.12); border-radius: 8px; padding: 8px 10px; color: #cfe3ff; cursor: pointer; }
+.stub:hover { background: rgba(10,132,255,.2); }
+.stub.open { background: rgba(10,132,255,.24); }
 
 .compose { position: relative; padding: 8px 12px; border-top: 1px solid #424245; background: #2d2d2f; }
 .compose textarea { width: 100%; resize: none; background: #1d1d1f; border: 1px solid #424245; border-radius: 6px; padding: 6px 8px; color: #f5f5f7; font: inherit; max-height: 160px; }
@@ -186,7 +188,12 @@ body.resizing iframe { pointer-events: none; }
 .mode-on { background: #ff9f0a; color: #1d1d1f; border: none; border-radius: 5px; padding: 3px 8px; font-size: 11px; font-weight: 700; text-transform: none; letter-spacing: 0; }
 .mode-off { background: transparent; color: #6e6e73; border: 1px solid #d1d1d6; border-radius: 5px; padding: 3px 8px; font-size: 11px; text-transform: none; letter-spacing: 0; }
 
-/* Question in the pane */
+/* Question: a popover beside its stub in the chat, over the pane */
+.q-pop { position: fixed; z-index: 40; overflow: auto; background: #f5f5f7; color: #1d1d1f; border: 1px solid #c7c7cc; border-radius: 10px; padding: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+.q-pop[hidden] { display: none; }
+.q-step { display: inline-flex; align-items: center; gap: 8px; }
+.q-hide { background: transparent; border: none; color: #6e6e73; font-size: 16px; line-height: 1; padding: 0 2px; cursor: pointer; }
+.q-hide:hover { color: #1d1d1f; }
 .q-text { font-size: 15px; font-weight: 600; margin: 0 0 10px; color: #1d1d1f; }
 .q-opts { display: flex; gap: 10px; flex-wrap: wrap; }
 .q-opt { flex: 1 1 200px; background: #fff; border: 1px solid #d1d1d6; border-radius: 8px; padding: 8px; color: #1d1d1f; text-align: left; }
