@@ -63,7 +63,7 @@ export type AgentConfig = {
   /** Stop hook: may send the turn back once with a reason (the build contract reminder). */
   onStop?: (input: StopHookInput) => SyncHookJSONOutput | Promise<SyncHookJSONOutput>;
   /** A file edit finished (Edit, Write, MultiEdit, NotebookEdit). */
-  onEdit?: () => void;
+  onEdit?: (input: EditInput) => void;
   /** A file edit is about to run: `{}` lets it through, a PreToolUse deny stops it with a reason. */
   beforeEdit?: (input: EditInput) => SyncHookJSONOutput | Promise<SyncHookJSONOutput>;
   /** The bundled plugin folder (`src/plugin`): its skills show as `/vc:<name>`. */
@@ -143,8 +143,8 @@ export function hooksFor(cfg: Pick<AgentConfig, "onStop" | "onEdit" | "beforeEdi
       {
         matcher: EDIT_TOOLS,
         hooks: [
-          async () => {
-            onEdit();
+          async (input) => {
+            if (input.hook_event_name === "PostToolUse") onEdit({ toolName: input.tool_name, toolInput: input.tool_input });
             return {};
           },
         ],

@@ -137,7 +137,18 @@ export async function compareScreen(deps: CompareDeps, raw: unknown): Promise<Co
   if (approved) {
     const head = await deps.head().catch(() => null);
     if (deps.contracts.get(screen)) deps.contracts.advance(screen, "approved");
-    deps.files.appendLog({ type: "compare-approved", screen, compare: file, head, timestamp: Date.now() });
+    // What the decision record and `vc check` need to redo this compare: the page path, sizes and scores.
+    deps.files.appendLog({
+      type: "compare-approved",
+      screen,
+      compare: file,
+      head,
+      path: target.pathname + target.search + target.hash,
+      widths,
+      themes,
+      pairs: pairs.map((p) => ({ width: p.width, theme: p.theme, percent: p.diff.percent })),
+      timestamp: Date.now(),
+    });
     try {
       writeDecisions(deps.files.dir, deps.files.inherited);
     } catch {

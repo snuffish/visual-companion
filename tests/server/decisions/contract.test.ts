@@ -143,6 +143,29 @@ describe("server/contract.ts ContractStore", () => {
     expect(store.stopCheck({}, true)).toEqual({});
   });
 
+  it("keeps the files edits wrote until approval, once each", () => {
+    const store = agreed();
+    store.markBuilt("/repo/a.ts");
+    store.markBuilt("/repo/a.ts");
+    store.advance("layout.html", "compared");
+    store.markBuilt("/repo/b.ts");
+    expect(store.get("layout.html")).toMatchObject({ state: "compared", edited: ["/repo/a.ts", "/repo/b.ts"] });
+    store.advance("layout.html", "approved");
+    store.markBuilt("/repo/c.ts");
+    expect(store.get("layout.html")!.edited).toEqual(["/repo/a.ts", "/repo/b.ts"]);
+  });
+
+  it("an agreed contract keeps the commit it was agreed at, and the topic Claude named", async () => {
+    const { hub, files, tab } = setup();
+    await showMockup(hub, tab);
+    const p = submitContract(hub.screens, hub.contracts, files, { screen: "layout.html", rows: [row(0)], topic: "settings-page" }, { head: async () => "abc123" });
+    await tick();
+    hub.handle(tab, { type: "screen-submit", id: hub.screens.current()!.id, result: { fields: { r0: "true" } } });
+    await p;
+    expect(hub.contracts.get("layout.html")).toMatchObject({ state: "agreed", agreedHead: "abc123", topic: "settings-page" });
+    await expect(submitContract(hub.screens, hub.contracts, files, { screen: "layout.html", rows: [row(0)], topic: "Bad Topic" })).rejects.toThrow(/topic/);
+  });
+
   it("a proposed contract is not reminded about and not built", () => {
     const files = new SessionFiles(tempDir(), "s1");
     const store = new ContractStore(files);

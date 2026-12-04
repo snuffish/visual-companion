@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, hasPluginCommands } from "../agent/agent.js";
+import { Agent, editTarget, hasPluginCommands } from "../agent/agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
@@ -367,11 +367,16 @@ async function main(): Promise<number> {
           compare,
           confirm: (tool, detail) => hub.cards.confirm(tool, detail),
           drawings,
+          head: () => headSha(hub.context.cwd),
         }),
         canUseTool: hub.cards.canUseTool,
         threadId: hub.threadId,
         onStop: (input) => (live() ? hub.onStop(input) : {}),
-        onEdit: () => live() && hub.contracts.markBuilt(),
+        onEdit: (input) => {
+          if (!live()) return;
+          const target = editTarget(input.toolName, input.toolInput);
+          hub.contracts.markBuilt(target ? resolve(hub.context.cwd, target) : null);
+        },
         beforeEdit: (input) => (live() ? hub.onBeforeEdit(input) : {}),
         pluginDir,
       },

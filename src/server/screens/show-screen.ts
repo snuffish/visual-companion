@@ -340,6 +340,8 @@ export type ToolDeps = {
   compare?: (input: unknown) => Promise<unknown>;
   /** Crops the boxes a user drew out of a screenshot of the screen; without it they come back as text only. */
   drawings?: (file: string, shapes: DrawingShape[]) => Promise<CroppedDrawings>;
+  /** HEAD of the session's folder: a contract keeps the commit it was agreed at. */
+  head?: () => Promise<string | null>;
 };
 
 /**
@@ -363,7 +365,7 @@ export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolD
 }
 
 export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
-  const { contracts, files, compare, drawings, confirm } = deps;
+  const { contracts, files, compare, drawings, confirm, head } = deps;
   return createSdkMcpServer({
     name: "vc",
     version: "0.1.0",
@@ -414,10 +416,11 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
               {
                 screen: z.string().describe('The mockup\'s file name, e.g. "layout-v2.html"'),
                 rows: z.array(ContractRowSchema).describe("One row per element of the mockup"),
+                topic: z.string().optional().describe('Record topic, e.g. "settings-page"; default: the mockup name without -vN'),
               },
               async (input) => {
                 try {
-                  const result = await submitContract(broker, contracts, files, input);
+                  const result = await submitContract(broker, contracts, files, input, { head });
                   return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
                 } catch (e) {
                   return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
