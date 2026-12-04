@@ -544,8 +544,12 @@ function AppBody({ connect }: { connect: boolean }) {
           current={state.sessions?.current ?? state.context?.sessionId ?? null}
           currentCwd={state.context?.cwd ?? null}
           preview={state.preview}
+          previewError={state.previewRequest?.error ? { sessionId: state.previewRequest.sessionId, message: state.previewRequest.error } : null}
           matches={state.sessionMatches}
-          onPreview={(sessionId) => send({ type: "preview-session", sessionId })}
+          onPreview={(sessionId) => {
+            dispatch({ type: "preview-requested", sessionId });
+            send({ type: "preview-session", sessionId });
+          }}
           onSearch={(query) => send({ type: "search-sessions", query })}
           onContinue={(sessionId) => send({ type: "switch-session", sessionId })}
           onNew={() => send({ type: "new-session" })}
