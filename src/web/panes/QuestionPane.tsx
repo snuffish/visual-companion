@@ -129,7 +129,10 @@ function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, pop: RefObje
       const r = a.getBoundingClientRect();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const h = pop.current?.offsetHeight ?? 0;
+      // The content's full height, not the box's: the box is capped by the last placement's maxHeight,
+      // and reading it back would keep the popover squeezed after the window grows again.
+      const p = pop.current;
+      const h = p ? p.scrollHeight + p.offsetHeight - p.clientHeight : 0;
       const beside = vw - (r.right + GAP) - EDGE >= MIN_W;
       const left = beside ? r.right + GAP : Math.max(EDGE, r.left);
       const width = Math.min(MAX_W, vw - left - EDGE);
@@ -144,6 +147,8 @@ function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, pop: RefObje
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     ro?.observe(a);
     if (pop.current) ro?.observe(pop.current);
+    // The content can grow inside a capped box without the box resizing.
+    if (pop.current?.firstElementChild) ro?.observe(pop.current.firstElementChild);
     window.addEventListener("resize", schedule);
     document.addEventListener("scroll", schedule, true);
     return () => {
