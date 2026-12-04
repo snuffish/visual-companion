@@ -1,4 +1,4 @@
-import { EMPTY_USAGE, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
+import { EMPTY_USAGE, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type LiveCard, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
 
 /** A pixel diff of two screens in the compare view, keyed `before|after`. */
 export type DiffEntry = { loading: true } | { diff: ScreenDiffResult } | { error: string };
@@ -44,6 +44,8 @@ export type State = {
   settings: SessionSettings | null;
   /** This session's subagents, in start order. */
   subagents: SubagentInfo[];
+  /** The app open in the Live pane, if any. */
+  live: LiveCard | null;
 };
 
 export const initialState: State = {
@@ -73,6 +75,7 @@ export const initialState: State = {
   resumable: false,
   settings: null,
   subagents: [],
+  live: null,
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -111,6 +114,7 @@ export function reduce(s: State, a: Action): State {
         resumable: a.resumable ?? false,
         settings: a.settings ?? s.settings,
         subagents: a.subagents ?? [],
+        live: a.live ?? null,
       };
     case "subagent": {
       const at = s.subagents.findIndex((x) => x.id === a.subagent.id);
@@ -169,6 +173,8 @@ export function reduce(s: State, a: Action): State {
       return { ...s, sessions: { list: a.sessions, current: a.current } };
     case "contract":
       return { ...s, contract: a.contract };
+    case "live":
+      return { ...s, live: a.live };
     case "session-settings":
       return { ...s, settings: a.settings };
     case "session-preview":

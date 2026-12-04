@@ -271,6 +271,11 @@ async function main(): Promise<number> {
   });
   await server.listen(args.port);
   process.stdout.write(`Visual Companion: ${server.url}\n`);
+  hub.live.configure({
+    proxy: server.live,
+    reservedPorts: () => server!.ports,
+    askOrigin: (origin) => hub.cards.confirm("Live: show a local app in the pane", origin),
+  });
   try {
     runFile = writeRunFile(artifacts, { pid: process.pid, port: server.ports[0]!, token: cliToken, cwd, repo: gitCommonDir(cwd), at: Date.now() });
   } catch (e) {
@@ -367,6 +372,7 @@ async function main(): Promise<number> {
           compare,
           confirm: (tool, detail) => hub.cards.confirm(tool, detail),
           drawings,
+          openLive: (url) => hub.live.open(url, "claude"),
         }),
         canUseTool: hub.cards.canUseTool,
         threadId: hub.threadId,

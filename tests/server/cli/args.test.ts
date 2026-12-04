@@ -83,6 +83,7 @@ describe("server/args.ts vc", () => {
     mkdirSync(join(root, "dist", "runtime"), { recursive: true });
     writeFileSync(join(root, "dist", "web", "index.html"), "");
     writeFileSync(join(root, "dist", "runtime", "runtime.js"), "");
+    writeFileSync(join(root, "dist", "runtime", "live.js"), "");
     expect(missingBuild(root)).toBeNull();
   });
 });

@@ -52,6 +52,8 @@ export async function openApp(opts: Partial<HubOptions> = {}, app: { cliToken?: 
     frameCss: () => server!.frameCss(),
     diffScreens: (before, after, width) => diffScreens({ shoot: shots.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),
   });
+  // The Live pane as main.ts wires it; the origin card is answered by `askOrigin` (allow by default).
+  hub.live.configure({ proxy: server.live, reservedPorts: () => server!.ports, askOrigin: async () => true });
   hub.setAuth("subscription");
   hub.attachAgent({ sessionId: null, isClosed: false, send: () => {}, interrupt: async () => {}, close: () => {} } as never);
   const page = await (await browser()).newPage({ viewport: { width: 1280, height: 860 } });

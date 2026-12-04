@@ -147,3 +147,134 @@ export function previewDoc(html: string): string {
     `</head><body>${html}</body></html>`
   );
 }
+
+// ---- The Live pane: the user's own app, framed through the live port with the live runtime added.
+// The app's scripts share the page with that runtime, so they could post these too; the pane accepts
+// them only from the live frame's window and the live origin, and checks every field (`liveMessage`).
+
+/** The live frame's tools: Comment (C), Draw (D), Pick (P). */
+export const LIVE_MODES = ["comment", "draw", "pick"] as const;
+export type LiveMode = (typeof LIVE_MODES)[number];
+
+/** Where an element's code may be: a dev-tool attribute or React's debug source, as the page carries it. */
+export type SourceHint = { file: string; line?: number; column?: number; via: string };
+
+/** One element the user annotated in the live app: what Claude needs to find it in the code. */
+export type LiveElement = {
+  selector: string;
+  /** Its visible text, cut to 200 characters. */
+  text: string;
+  /** Its outerHTML, cut to LIVE_HTML_EXCERPT characters. */
+  html: string;
+  /** A few computed styles: colour, background, font, size and spacing. */
+  styles: Record<string, string>;
+  source?: SourceHint;
+};
+
+/** A comment pinned to an element, a drawn box or mark, or a picked element, on page `url`. */
+export type LiveAnnotation =
+  | { kind: "comment"; id: string; url: string; note: string; element: LiveElement }
+  | { kind: "pick"; id: string; url: string; note: string; element: LiveElement }
+  | { kind: "draw"; id: string; url: string; note: string; drawing: Drawing; elements: LiveElement[] };
+
+export const LIVE_HTML_EXCERPT = 2048;
+/** Annotations the pane queues before Send. */
+export const LIVE_MAX_ANNOTATIONS = 50;
+
+export type LiveMsg =
+  /** The page loaded (or its URL changed): `load` is new on each load of the frame. */
+  | { vc: "live"; type: "ready"; load: string; url: string; title: string }
+  /** Every annotation of this load of the page, after each change. */
+  | { vc: "live"; type: "annotations"; load: string; items: LiveAnnotation[] }
+  | { vc: "live"; type: "mode"; mode: LiveMode | null; tool?: DrawTool }
+  | { vc: "live"; type: "key"; key: string; code: string; shift: boolean; alt: boolean };
+
+export type LiveParentMsg =
+  | { vc: "parent"; type: "live-mode"; mode: LiveMode | null; tool?: DrawTool }
+  | { vc: "parent"; type: "view"; width: number | null; dark: boolean }
+  /** Drop one annotation of this load (its × in the pane's queue). */
+  | { vc: "parent"; type: "live-remove"; id: string }
+  /** Sent: the frame clears its pins, boxes and picks. */
+  | { vc: "parent"; type: "live-clear" };
+
+const str = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
+const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+function checkElement(v: unknown): LiveElement | null {
+  if (!isObj(v) || !str(v.selector, 1000) || !str(v.text, 400) || !str(v.html, LIVE_HTML_EXCERPT + 16) || !isObj(v.styles)) return null;
+  const styles: Record<string, string> = {};
+  for (const [k, s] of Object.entries(v.styles).slice(0, 16)) if (str(k, 40) && str(s, 200)) styles[k] = s;
+  const out: LiveElement = { selector: v.selector, text: v.text, html: v.html, styles };
+  const s = v.source;
+  if (isObj(s) && str(s.file, 500) && s.file && str(s.via, 40)) {
+    out.source = { file: s.file, via: s.via, ...(finite(s.line) ? { line: Math.round(s.line) } : {}), ...(finite(s.column) ? { column: Math.round(s.column) } : {}) };
+  }
+  return out;
+}
+
+function checkDrawing(v: unknown): Drawing | null {
+  if (!isObj(v) || ![v.x, v.y, v.w, v.h, v.width].every(finite) || !str(v.note, 2000) || !Array.isArray(v.elements)) return null;
+  const pts = (a: unknown): DrawPoint[] => (Array.isArray(a) ? a.filter((p): p is DrawPoint => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1])).slice(0, 200) : []);
+  const d: Drawing = { x: v.x as number, y: v.y as number, w: v.w as number, h: v.h as number, width: v.width as number, note: v.note, elements: v.elements.filter((e): e is string => str(e, 1000)).slice(0, 20) };
+  if (v.kind === "mark") {
+    d.kind = "mark";
+    d.strokes = Array.isArray(v.strokes) ? v.strokes.slice(0, 12).map(pts) : [];
+    d.arrows = Array.isArray(v.arrows)
+      ? v.arrows
+          .filter(isObj)
+          .slice(0, 12)
+          .flatMap((a) => {
+            const [from] = pts([a.from]);
+            const [to] = pts([a.to]);
+            return from && to ? [{ from, to, ...(str(a.fromElement, 1000) ? { fromElement: a.fromElement } : {}), ...(str(a.toElement, 1000) ? { toElement: a.toElement } : {}) }] : [];
+          })
+      : [];
+  }
+  return d;
+}
+
+/** One annotation as the frame sent it, every field checked; null when anything is off. */
+export function checkAnnotation(v: unknown): LiveAnnotation | null {
+  if (!isObj(v) || !str(v.id, 100) || !v.id || !str(v.url, 2000) || !str(v.note, 2000)) return null;
+  const base = { id: v.id, url: v.url, note: v.note };
+  if (v.kind === "comment" || v.kind === "pick") {
+    const element = checkElement(v.element);
+    return element ? { kind: v.kind, ...base, element } : null;
+  }
+  if (v.kind === "draw") {
+    const drawing = checkDrawing(v.drawing);
+    if (!drawing || !Array.isArray(v.elements)) return null;
+    const elements = v.elements.slice(0, 8).map(checkElement);
+    return elements.every(Boolean) ? { kind: "draw", ...base, drawing, elements: elements as LiveElement[] } : null;
+  }
+  return null;
+}
+
+/**
+ * A message from the live frame, checked against the protocol: its window must be the live frame's,
+ * its origin the live port's, and every field the right type and size. Anything else is dropped.
+ */
+export function liveMessage(e: MessageEvent, frame: Window | null | undefined, liveOrigin: string): LiveMsg | null {
+  if (!frame || e.source !== frame || e.origin !== liveOrigin) return null;
+  const d = e.data as Record<string, unknown> | null;
+  if (!isObj(d) || d.vc !== "live" || typeof d.type !== "string") return null;
+  switch (d.type) {
+    case "ready":
+      return str(d.load, 100) && str(d.url, 2000) && str(d.title, 500) ? { vc: "live", type: "ready", load: d.load, url: d.url, title: d.title } : null;
+    case "annotations": {
+      if (!str(d.load, 100) || !Array.isArray(d.items) || d.items.length > LIVE_MAX_ANNOTATIONS) return null;
+      const items = d.items.map(checkAnnotation);
+      return items.every(Boolean) ? { vc: "live", type: "annotations", load: d.load, items: items as LiveAnnotation[] } : null;
+    }
+    case "mode": {
+      const mode = d.mode === null || (LIVE_MODES as readonly unknown[]).includes(d.mode) ? (d.mode as LiveMode | null) : undefined;
+      if (mode === undefined) return null;
+      const tool = (DRAW_TOOLS as readonly unknown[]).includes(d.tool) ? (d.tool as DrawTool) : undefined;
+      return { vc: "live", type: "mode", mode, ...(tool ? { tool } : {}) };
+    }
+    case "key":
+      return str(d.key, 32) && str(d.code, 32) ? { vc: "live", type: "key", key: d.key, code: d.code, shift: d.shift === true, alt: d.alt === true } : null;
+  }
+  return null;
+}

@@ -174,7 +174,7 @@ export function readBrief(brief: string): string {
 
 /** null when the build is there, else the message `vc` prints before exiting 1. */
 export function missingBuild(root: string): string | null {
-  const needed = [join(root, "dist", "web", "index.html"), join(root, "dist", "runtime", "runtime.js")];
+  const needed = [join(root, "dist", "web", "index.html"), join(root, "dist", "runtime", "runtime.js"), join(root, "dist", "runtime", "live.js")];
   if (needed.every((f) => existsSync(f))) return null;
   return `vc: the web app is not built on this machine.\nBuild it once:\n  npm --prefix ${root} ci\n  npm --prefix ${root} run build`;
 }

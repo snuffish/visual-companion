@@ -331,7 +331,15 @@ export async function skipCombinedMockup(
   return { waived: true, message: `The user let you build ${screen} without the combined screen.` };
 }
 
+const OPEN_LIVE_DESCRIPTION = [
+  "Open a page of the app on this machine in the user's Live pane, where they use it and leave notes on it.",
+  "url: http(s)://localhost, 127.0.0.1 or [::1] only. Returns at once with {status: \"opened\"}; the first open of an origin asks the user.",
+  `${SEE_PROMPT}, section Live pane.`,
+].join(" ");
+
 export type ToolDeps = {
+  /** open_live's handler; the tool is left out without it. */
+  openLive?: (url: string) => Promise<unknown>;
   contracts?: ContractStore;
   files?: SessionFiles;
   /** The app's own approval card (CardBroker.confirm): the waiver tool is left out without it. */
@@ -363,7 +371,7 @@ export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolD
 }
 
 export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
-  const { contracts, files, compare, drawings, confirm } = deps;
+  const { contracts, files, compare, drawings, confirm, openLive } = deps;
   return createSdkMcpServer({
     name: "vc",
     version: "0.1.0",
@@ -440,6 +448,22 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
               async (input) => {
                 try {
                   return { content: [{ type: "text" as const, text: JSON.stringify(await compare(input)) }] };
+                } catch (e) {
+                  return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
+                }
+              },
+            ),
+          ]
+        : []),
+      ...(openLive
+        ? [
+            tool(
+              "open_live",
+              OPEN_LIVE_DESCRIPTION,
+              { url: z.string().describe("The page, e.g. http://localhost:5173/settings") },
+              async ({ url }) => {
+                try {
+                  return { content: [{ type: "text" as const, text: JSON.stringify(await openLive(url)) }] };
                 } catch (e) {
                   return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
                 }

@@ -15,6 +15,7 @@ import { ScreenController } from "./screen-controller.js";
 import { SettingsController } from "./settings-controller.js";
 import { handoverFor, HISTORY_TYPES, SessionSwitcher } from "./session-switcher.js";
 import { ChatController } from "./chat-controller.js";
+import { LiveController } from "./live-controller.js";
 import { Tabs } from "./tabs.js";
 import { AgentStatus } from "./agent-status.js";
 import type { AgentLike, Client, HubOptions, UsageUpdate } from "./hub-types.js";
@@ -53,6 +54,8 @@ export class Hub {
   private settings: SettingsController;
   private switcher: SessionSwitcher;
   private chat: ChatController;
+  /** The Live pane's app (open_live, or a URL the user typed). */
+  readonly live: LiveController;
 
   constructor(private opts: HubOptions) {
     this.clock = opts.clock ?? realClock;
@@ -97,6 +100,7 @@ export class Hub {
     this.settings = new SettingsController(core, opts.settings);
     this.switcher = new SessionSwitcher(core, this.screens);
     this.chat = new ChatController(core);
+    this.live = new LiveController(core);
   }
 
   /** The agent's Stop hook: the contract reminder, only while a tab is open to compare in. */
@@ -146,6 +150,7 @@ export class Hub {
       contract: this.contracts.status(),
       resumable: this.resumable,
       settings: this.sessionSettings(),
+      live: this.live.current(),
     };
   }
 
@@ -297,6 +302,9 @@ export class Hub {
       case "back-to-cli":
         void this.backToCli();
         return;
+      case "open-live":
+      case "close-live":
+        return this.live.handle(client, msg);
     }
   }
 

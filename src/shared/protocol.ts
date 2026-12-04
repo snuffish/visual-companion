@@ -48,6 +48,13 @@ export type ScreenCard = {
   rev?: number;
 };
 
+/**
+ * The app open in the Live pane. `url` is where the pane frames it (the live port, which forwards to
+ * the approved origin); `target` is the app's own URL as the user or Claude gave it. `rev` changes
+ * each time it is opened, so the pane reloads it.
+ */
+export type LiveCard = { url: string; target: string; origin: string; rev: number; by: "claude" | "user" };
+
 /** The parts of a sent result that carry over to a new version of the screen. */
 export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | CarriedFieldName>;
 
@@ -208,7 +215,11 @@ export type ServerMsg =
       settings?: SessionSettings;
       /** Subagents of this session so far, oldest first; changes arrive as "subagent". */
       subagents?: SubagentInfo[];
+      /** The app open in the Live pane, if any; changes arrive as "live". */
+      live?: LiveCard | null;
     }
+  /** The Live pane opened an app (open_live or the user), or closed it. */
+  | { type: "live"; live: LiveCard | null }
   /** One subagent started or changed: replaces the entry with its id, or adds it. */
   | { type: "subagent"; subagent: SubagentInfo }
   | { type: "usage"; usage: UsageInfo }
@@ -281,7 +292,10 @@ export type ClientMsg =
   | { type: "diff-screens"; before: string; after: string; width?: number }
   /** Write a decision record for an approved contract into the repository (asks once per repository). */
   | { type: "save-decision"; screen: string }
-  | { type: "export-session" };
+  | { type: "export-session" }
+  /** Open a local app in the Live pane: the same loopback rule and origin card as compare_screen. */
+  | { type: "open-live"; url: string }
+  | { type: "close-live" };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";

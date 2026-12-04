@@ -44,6 +44,12 @@ So D4 keeps "subagent screens in the inbox" (caller found from the stream), and 
 - Refuse a redirect off the approved origin, as Compare does (`compare.ts:117`).
 - Width presets and Dark from B3 apply to the live frame too.
 
+**Built (D1), with these changes from the text above:**
+- A URL the user types needs no card: typing it is the approval. Claude's `open_live` asks once per origin (localhost and 127.0.0.1 on one port count as one).
+- Dark cannot emulate `prefers-color-scheme` inside a frame; it sets `color-scheme: dark`, the `dark` and `vc-theme-dark` classes and `data-theme="dark"` on `<html>`, which covers the common setups.
+- The live runtime is its own small bundle (`dist/runtime/live.js`, `vite.live.config.ts`), served from the live origin at `/__vc/live.js` rather than inlined, so a `script-src 'self'` app needs no change; where the app's `script-src` uses nonces or `'strict-dynamic'`, the proxy adds its own nonce. The screen runtime's `frame.css` styles whole screens and is not added to the user's app.
+- The live port also refuses requests with a foreign Origin or `Sec-Fetch-Site: cross-site`: without that, any site could reach the user's dev server through vc with the app's own Origin (the proxy rewrites it).
+
 ## D2. Annotate the live app
 
 - Live mode runtime: Comment (C), Draw (D), and **Pick** (P): click elements, shift-click to add more.
