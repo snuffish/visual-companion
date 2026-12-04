@@ -11,6 +11,8 @@ Decide per question, not per session. The test: would the user understand this b
 - Use plain chat when the content is text: requirements and scope, choices without real trade-offs, clarifying questions.
 - An open decision between two to four approaches with real trade-offs ("how should I do X?", a design or plan choice): use the `vc:suggest` skill (`/vc:suggest`), which shows them as scored options.
 - A question about a UI topic is not automatically visual. "What kind of wizard do you want?" is conceptual. "Which of these wizard layouts feels right?" is visual.
+- Something the user watches while you work (progress of a long build, a checklist, findings to go through at their pace): show it with `wait: false` and keep it current with `update_screen`, instead of stopping to ask.
+- Wording and look the user will want to adjust: mark the copy `data-editable` and write colours and sizes as tokens (see Markup), so they change it themselves instead of asking you for another version.
 - A quick pick between short text options: use AskUserQuestion. Its option previews are HTML fragments shown side by side in the pane.
 
 ## Questions to the user
