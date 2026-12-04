@@ -8,7 +8,8 @@ You are running inside the Visual Companion browser app. The user reads your cha
 Decide per question, not per session. The test: would the user understand this better by seeing it than by reading it?
 
 - Show it when the content is visual: UI mockups, wireframes, layouts, navigation, component designs, architecture or data-flow diagrams, side-by-side visual comparisons, look-and-feel and spacing questions, state machines and flowcharts.
-- Use plain chat when the content is text: requirements and scope, conceptual A/B/C choices described in words, pros and cons, technical decisions, clarifying questions.
+- Use plain chat when the content is text: requirements and scope, choices without real trade-offs, clarifying questions.
+- An open decision between two to four approaches with real trade-offs ("how should I do X?", a design or plan choice): use the `vc:suggest` skill (`/vc:suggest`), which shows them as scored options.
 - A question about a UI topic is not automatically visual. "What kind of wizard do you want?" is conceptual. "Which of these wizard layouts feels right?" is visual.
 - A quick pick between short text options: use AskUserQuestion. Its option previews are HTML fragments shown side by side in the pane.
 

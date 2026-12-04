@@ -79,4 +79,19 @@ describe("web/src/screen-runtime/runtime.ts mix and match", () => {
     expect(use("c", "header").classList.contains("vc-part-use")).toBe(true);
     expect($('[data-choice="c"] [data-part="header"]').hasAttribute("data-vc-mixed")).toBe(true);
   });
+
+  it("scores and a mix come back together from one scored container (the /vc:suggest screen)", () => {
+    document.body.innerHTML = `
+<main id="vc-screen">
+  <div class="options" data-criteria="Effort, Risk">
+    <div class="option" data-choice="a"><h3>Cache</h3><div data-part="storage">Memory</div><div data-part="rollout">Flag</div></div>
+    <div class="option" data-choice="b"><h3>Table</h3><div data-part="storage">SQLite</div><div data-part="rollout">All at once</div></div>
+  </div>
+</main>`;
+    const rt = install(document, (m) => posted.push(m));
+    click($('[data-choice="b"] [aria-label="Effort for b"] [data-vc-score="2"]'));
+    click($('[data-choice="b"]'));
+    click(use("a", "rollout"));
+    expect(rt.state()).toMatchObject({ choices: ["b"], scores: { b: { Effort: 2 } }, mix: { rollout: "a" } });
+  });
 });
