@@ -38,7 +38,7 @@ The menu in the top bar switches the model, the effort level and the permission 
 
 **Compare** (`compare_screen`) needs Chrome or Chromium on the machine: vc looks at `VC_CHROME`, then `CHROME`, then the usual install paths (macOS `/Applications/Google Chrome.app`, Linux `/usr/bin/google-chrome`, `/usr/bin/chromium`, …). Without one, only that tool fails, with a message naming `VC_CHROME`. It screenshots only `http(s)` URLs on `localhost`, `127.0.0.1` or `[::1]`, never vc's own ports, and asks once per origin before the first shot.
 
-The server binds `127.0.0.1` only and prints a URL with a session key. Screens and mockups are saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<app-session>/`. Set `VC_BROWSER=brave` to pick the browser, `VC_ARTIFACT_DIR` to move the artifacts and `VC_CLAUDE` to pick the `claude` binary.
+The server binds `127.0.0.1` only and prints its URL; it needs no key. Screens and mockups are saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<app-session>/`. Set `VC_BROWSER=brave` to pick the browser, `VC_ARTIFACT_DIR` to move the artifacts and `VC_CLAUDE` to pick the `claude` binary.
 
 ## Develop
 

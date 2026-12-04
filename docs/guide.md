@@ -18,7 +18,7 @@ vc doctor                            # check Node, the build, the token, Claude 
 
 If vc won't start, or Compare and Diff fail, run `vc doctor` first. ✗ marks something vc can't run without, and ! marks something that only limits a feature, such as Chrome for Compare. Each problem comes with the fix.
 
-`vc` prints a URL with a session key and opens it. A new session first asks whether to load the folder's project settings and hooks (**Trust**), or to run with your user settings only.
+`vc` prints its URL (`http://127.0.0.1:<port>/`, no key) and opens it. A new session first asks whether to load the folder's project settings and hooks (**Trust**), or to run with your user settings only.
 
 ## Screens
 

@@ -37,7 +37,7 @@ export async function openApp(opts: Partial<HubOptions> = {}): Promise<App> {
   const files = new SessionFiles(tempDir("vc-e2e-"), "e2e");
   let server: AppServer | null = null;
   const hub = new Hub({ files, context: { cwd: tempDir(), forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id), headSha: async () => null, ...opts });
-  server = new AppServer({ hub, key: newSecret(), screenCap: newSecret(), webDist: join(ROOT, "web", "dist"), contentDir: files.content });
+  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(ROOT, "web", "dist"), contentDir: files.content });
   await server.listen(0);
   const shots = new CompareBrowser(
     () => CHROME,

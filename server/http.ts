@@ -4,16 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { extname, join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import {
-  appHeaders,
-  bootstrapHeaders,
-  isAllowedOrigin,
-  pathnameOf,
-  plainHeaders,
-  queryKey,
-  safeEqual,
-  screenHeaders,
-} from "./auth.js";
+import { appHeaders, isAllowedHost, isAllowedOrigin, pathnameOf, plainHeaders, safeEqual, screenHeaders } from "./auth.js";
 import { MIME_TYPES, safeFile } from "./files.js";
 import type { Client, Hub } from "./hub.js";
 import { CAPS } from "./protocol.js";
@@ -22,7 +13,6 @@ export const HOST = "127.0.0.1";
 
 export type AppServerOptions = {
   hub: Hub;
-  key: string;
   /** Separate secret for the screen frames: it reads screens and files, nothing else. */
   screenCap: string;
   webDist: string;
@@ -31,19 +21,10 @@ export type AppServerOptions = {
   dev?: boolean;
 };
 
-const FORBIDDEN_PAGE =
-  '<!DOCTYPE html><meta charset="utf-8"><title>Visual Companion</title>' +
-  '<body style="font:15px system-ui;padding:2rem"><h1 style="font-size:18px">No access</h1>' +
-  "<p>Open the link that <code>vc</code> printed; it carries the session key.</p></body>";
-
 const escapeAttr = (s: string) => s.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]!);
 
 function nonce(): string {
   return randomBytes(16).toString("base64");
-}
-
-export function cookieName(port: number): string {
-  return `vc-key-${port}`;
 }
 
 /** Wraps a screen fragment (or full document) in the frame CSS and the nonce'd runtime. */
@@ -59,7 +40,8 @@ export function screenDocument(fragment: string, css: string, runtimeJs: string,
 }
 
 /**
- * Two loopback listeners. `http` serves the app (key cookie, WebSocket). `screens` serves only
+ * Two loopback listeners. `http` serves the app and its WebSocket with no key: Host must name
+ * this loopback port, and Origin guards the socket. `screens` serves only
  * the screen frames and their files, behind the screen cap: its own port makes every screen
  * cross-origin to the app, so the frame needs no `sandbox` attribute to stay isolated.
  */
@@ -76,7 +58,7 @@ export class AppServer {
     this.screens = createServer((req, res) => this.screenRoute(req, res));
     this.wss = new WebSocketServer({ noServer: true, maxPayload: CAPS.wsPayload });
     this.http.on("upgrade", (req, socket, head) => {
-      if (pathnameOf(req.url ?? "") !== "/ws" || !this.authorized(req) || !isAllowedOrigin(req.headers, this.port)) {
+      if (pathnameOf(req.url ?? "") !== "/ws" || !isAllowedOrigin(req.headers, this.port)) {
         socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
         socket.destroy();
         return;
@@ -98,7 +80,7 @@ export class AppServer {
   }
 
   get url(): string {
-    return `http://${HOST}:${this.port}/?key=${encodeURIComponent(this.opts.key)}`;
+    return `http://${HOST}:${this.port}/`;
   }
 
   /** Where screen frames load from: a different port, so a different origin from the app. */
@@ -133,17 +115,6 @@ export class AppServer {
       server.closeAllConnections?.();
       if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  }
-
-  private authorized(req: IncomingMessage): boolean {
-    const fromQuery = queryKey(req.url ?? "");
-    if (fromQuery !== null) return Boolean(fromQuery) && safeEqual(fromQuery, this.opts.key);
-    const cookie = (req.headers.cookie ?? "")
-      .split(";")
-      .map((p) => p.trim())
-      .find((p) => p.startsWith(cookieName(this.port) + "="));
-    const value = cookie?.slice(cookieName(this.port).length + 1);
-    return Boolean(value) && safeEqual(value!, this.opts.key);
   }
 
   /** The screen frame's CSS (web/dist/runtime/frame.css). */
@@ -212,17 +183,9 @@ export class AppServer {
     const path = pathnameOf(url);
     if (req.method !== "GET" && req.method !== "HEAD") return this.send(res, 405, plainHeaders(), "Method not allowed");
 
-    if (!this.authorized(req)) return this.send(res, 403, this.appHeaders("text/html; charset=utf-8"), FORBIDDEN_PAGE);
+    // A foreign Host is a DNS-rebinding page; only 127.0.0.1 and localhost on this port get the app.
+    if (!isAllowedHost(req.headers, this.port)) return this.send(res, 403, plainHeaders(), "Forbidden");
 
-    const key = queryKey(url);
-    if (path === "/" && key) {
-      const n = nonce();
-      const page = `<!DOCTYPE html><meta charset="utf-8"><title>Visual Companion</title><script nonce="${n}">location.replace("/")</script>`;
-      return this.send(res, 200, {
-        ...bootstrapHeaders(n),
-        "Set-Cookie": `${cookieName(this.port)}=${this.opts.key}; HttpOnly; SameSite=Strict; Path=/`,
-      }, page);
-    }
     if (path === "/") {
       const index = join(this.opts.webDist, "index.html");
       if (!existsSync(index)) return this.send(res, 500, plainHeaders(), "web/dist is missing: run `npm run build` in the visual-companion project.");

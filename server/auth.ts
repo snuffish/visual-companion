@@ -13,24 +13,25 @@ export function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(ab, bb);
 }
 
-export function queryKey(url: string): string | null {
-  const q = url.indexOf("?");
-  if (q < 0) return null;
-  return new URLSearchParams(url.slice(q + 1)).get("key");
-}
-
 export function pathnameOf(url: string): string {
   const q = url.indexOf("?");
   return q >= 0 ? url.slice(0, q) : url;
 }
 
+/** Host must be this loopback port: refuses DNS-rebinding pages that reach 127.0.0.1 under another name. */
+export function isAllowedHost(headers: IncomingHttpHeaders, port: number): boolean {
+  const host = headers.host;
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+}
+
 /**
  * WebSocket upgrade guard (server.cjs:326-332, tightened): Host must be this loopback port,
  * and Origin, when sent, must be exactly that host. `null` and foreign origins are refused.
+ * With no session key, this is what keeps other sites in the browser off the socket.
  */
 export function isAllowedOrigin(headers: IncomingHttpHeaders, port: number): boolean {
+  if (!isAllowedHost(headers, port)) return false;
   const host = headers.host;
-  if (!host || (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)) return false;
   const origin = headers.origin;
   if (origin === undefined) return true;
   return origin === `http://${host}`;
@@ -56,16 +57,6 @@ export function appHeaders(contentType: string, screenOrigin: string, extra: Rec
       `default-src 'self'; frame-src 'self' ${screenOrigin}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; ` +
       "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     ...extra,
-  };
-}
-
-/** The bootstrap page: one inline script, allowed by nonce. */
-export function bootstrapHeaders(nonce: string): Record<string, string> {
-  return {
-    ...BASE_HEADERS,
-    "Content-Type": "text/html; charset=utf-8",
-    "X-Frame-Options": "DENY",
-    "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors 'none'`,
   };
 }
 

@@ -1,14 +1,14 @@
 import { linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { AppServer, cookieName, screenDocument } from "../../server/http.js";
+import { AppServer, screenDocument } from "../../server/http.js";
 import { Hub } from "../../server/hub.js";
 import { CAPS, type ServerMsg } from "../../server/protocol.js";
 import { SessionFiles } from "../../server/session-files.js";
 import { tempDir } from "./helpers.js";
 
-const KEY = "k".repeat(32);
 const CAP = "c".repeat(32);
 
 let server: AppServer;
@@ -28,7 +28,7 @@ beforeEach(async () => {
   writeFileSync(join(web, "runtime", "frame.css"), "body{}");
   files = new SessionFiles(root, "app-session");
   hub = new Hub({ files, context: { cwd: "/repo", forkOf: null, sessionId: null }, screenUrl: (id) => server.screenUrl(id), graceMs: 50 });
-  server = new AppServer({ hub, key: KEY, screenCap: CAP, webDist: web, contentDir: files.content });
+  server = new AppServer({ hub, screenCap: CAP, webDist: web, contentDir: files.content });
   port = await server.listen(0);
   base = `http://127.0.0.1:${port}`;
 });
@@ -40,14 +40,13 @@ afterEach(async () => {
 const get = (path: string, headers: Record<string, string> = {}) => fetch(/^https?:/.test(path) ? path : base + path, { headers, redirect: "manual" });
 /** A path on the screen-only listener. */
 const sget = (path: string) => get(server.screenOrigin + path);
-const cookie = () => ({ cookie: `${cookieName(port)}=${KEY}` });
 
 function wsOpen(opts: { path?: string; origin?: string | null; host?: string } = {}): Promise<{ ws: WebSocket; first: Promise<ServerMsg> } | number> {
   return new Promise((resolve) => {
     const headers: Record<string, string> = {};
     if (opts.origin !== null) headers.origin = opts.origin ?? base;
     if (opts.host) headers.host = opts.host;
-    const ws = new WebSocket(`ws://127.0.0.1:${port}${opts.path ?? "/ws?key=" + KEY}`, { headers });
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${opts.path ?? "/ws"}`, { headers });
     const first = new Promise<ServerMsg>((r) => ws.once("message", (d) => r(JSON.parse(d.toString()))));
     ws.once("open", () => resolve({ ws, first }));
     ws.once("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
@@ -55,28 +54,38 @@ function wsOpen(opts: { path?: string; origin?: string | null; host?: string } =
   });
 }
 
-describe("server/http.ts key", () => {
-  it("no key and wrong key get 403; right key bootstraps and sets the port cookie", async () => {
-    expect((await get("/")).status).toBe(403);
-    expect((await get("/?key=wrong")).status).toBe(403);
-    expect((await get("/?key=")).status).toBe(403);
-    const boot = await get(`/?key=${KEY}`);
-    expect(boot.status).toBe(200);
-    expect(boot.headers.get("set-cookie")).toContain(`${cookieName(port)}=${KEY}; HttpOnly; SameSite=Strict`);
-    expect(await boot.text()).not.toContain(KEY);
-    expect((await get("/", cookie())).status).toBe(200);
-    expect((await get("/", { cookie: `vc-key-1=${KEY}` })).status).toBe(403);
+describe("server/http.ts no key", () => {
+  it("serves the app at / with no key, no cookie and no redirect", async () => {
+    expect(server.url).toBe(`${base}/`);
+    const r = await get("/");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("set-cookie")).toBeNull();
+    expect(await r.text()).toContain('<div id=root>');
+    expect((await get("/", { host: `localhost:${port}` })).status).toBe(200);
   });
 
-  it("WS upgrade: right key 101 + hello, no key or wrong key 403", async () => {
+  it("refuses a foreign Host on the app routes (DNS rebinding)", async () => {
+    // fetch() won't override Host, so speak HTTP over a raw socket.
+    const raw = (host: string) =>
+      new Promise<string>((resolve, reject) => {
+        const s = connect(port, "127.0.0.1", () => s.end(`GET / HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`));
+        let out = "";
+        s.on("data", (d) => (out += d.toString()));
+        s.on("end", () => resolve(out.split("\r\n")[0]!));
+        s.on("error", reject);
+      });
+    expect(await raw(`evil.example:${port}`)).toContain("403");
+    expect(await raw(`127.0.0.1:${port + 1}`)).toContain("403");
+    expect(await raw(`127.0.0.1:${port}`)).toContain("200");
+  });
+
+  it("WS upgrade: /ws 101 + hello with no key; other paths 403", async () => {
     const ok = await wsOpen();
     expect(typeof ok).toBe("object");
     const { ws, first } = ok as { ws: WebSocket; first: Promise<ServerMsg> };
     expect((await first).type).toBe("hello");
     ws.close();
-    expect(await wsOpen({ path: "/ws" })).toBe(403);
-    expect(await wsOpen({ path: "/ws?key=wrong" })).toBe(403);
-    expect(await wsOpen({ path: "/other?key=" + KEY })).toBe(403);
+    expect(await wsOpen({ path: "/other" })).toBe(403);
   });
 });
 
@@ -106,7 +115,7 @@ describe("server/http.ts bind", () => {
 
 describe("server/http.ts headers", () => {
   it("app page is never framed", async () => {
-    const r = await get("/", cookie());
+    const r = await get("/");
     expect(r.headers.get("x-frame-options")).toBe("DENY");
     expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(r.headers.get("content-security-policy")).toContain(`frame-src 'self' ${server.screenOrigin};`);
@@ -131,25 +140,22 @@ describe("server/http.ts headers", () => {
     const nonce = /nonce-([^']+)/.exec(csp)![1]!;
     const body = await r.text();
     expect(body).toContain(`<script nonce="${nonce}">window.vcRuntime=1</script>`);
-    expect(body).not.toContain(KEY);
     hub.screens.cancel("stopped");
     await shown;
   });
-  it("screen route needs the screen cap, not the session key", async () => {
+  it("screen route needs the screen cap", async () => {
     void hub.screens.show("a.html", "<p>x</p>");
     const id = hub.screens.current()!.id;
-    expect((await sget(`/cap/${KEY}/${id}`)).status).toBe(403);
+    expect((await sget(`/cap/${"k".repeat(32)}/${id}`)).status).toBe(403);
     expect((await sget(`/cap/${CAP}/unknown-id`)).status).toBe(404);
     hub.screens.cancel("stopped");
   });
   it("the app port no longer serves screens; the screen port serves nothing else", async () => {
     void hub.screens.show("a.html", "<p>x</p>");
     const id = hub.screens.current()!.id;
-    expect((await get(`/cap/${CAP}/${id}`)).status).toBe(403);
-    expect((await get(`/cap/${CAP}/${id}`, cookie())).status).toBe(404);
+    expect((await get(`/cap/${CAP}/${id}`)).status).toBe(404);
     expect((await sget(`/cap/${CAP}/${id}`)).status).toBe(200);
     expect((await sget("/")).status).toBe(404);
-    expect((await sget(`/?key=${KEY}`)).status).toBe(404);
     expect((await sget("/assets/app.js")).status).toBe(404);
     hub.screens.cancel("stopped");
   });
@@ -175,8 +181,8 @@ describe("server/http.ts files", () => {
     expect([403, 404]).toContain(await f(""));
   });
   it("assets: traversal gets 404", async () => {
-    expect((await get("/assets/app.js", cookie())).status).toBe(200);
-    expect((await get("/assets/..%2Findex.html", cookie())).status).toBe(404);
+    expect((await get("/assets/app.js")).status).toBe(200);
+    expect((await get("/assets/..%2Findex.html")).status).toBe(404);
   });
 });
 
@@ -218,7 +224,7 @@ describe("server/http.ts dev mode", () => {
     expect(await screenHtml()).toContain("window.vcRuntime=1");
 
     await server.close();
-    server = new AppServer({ hub, key: KEY, screenCap: CAP, webDist, contentDir: files.content, dev: true });
+    server = new AppServer({ hub, screenCap: CAP, webDist, contentDir: files.content, dev: true });
     port = await server.listen(0);
     base = `http://127.0.0.1:${port}`;
     expect(await screenHtml()).toContain("window.vcRuntime=2");

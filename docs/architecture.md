@@ -15,7 +15,7 @@ flowchart LR
     Hub <--> Agent
   end
   SDK["Claude Agent SDK<br/>query()"]
-  App <-->|"/ws (session key)"| HTTP
+  App <-->|"/ws (Host + Origin)"| HTTP
   Frame -->|"screen HTML + files<br/>(screen port, screen cap)"| HTTP
   Agent <--> SDK
 ```
@@ -72,7 +72,7 @@ Each run also appends to `screens.jsonl` in its app-session folder: a `shown` li
 ## Security
 
 - The server binds `127.0.0.1` only; there is no `--host`.
-- The app needs the session key from the printed URL. The WebSocket also checks `Host` and `Origin`.
+- The app needs no key: any process on this machine can open it on loopback. Every app request must name `127.0.0.1:<port>` or `localhost:<port>` as `Host`, which stops DNS-rebinding pages, and the WebSocket also needs a matching `Origin`, which keeps other sites in the browser off it.
 - Screen frames load from a second loopback port, so they are cross-origin to the app and cannot reach its DOM, storage or WebSocket. That port serves only `/cap/<screen cap>/…`: a separate screen key that reads screens and files only. Their CSP allows only the nonce'd runtime script, blocks `connect-src` and form posts, and lets only the app's origins frame them, so scripts Claude writes into a screen do not run. The frame has no `sandbox` attribute: the Claude desktop app's browser never loads a sandboxed iframe.
 - Question previews render in a frame with an empty `sandbox`: no scripts at all.
 - `compare_screen` takes only `http(s)` URLs whose hostname is exactly `localhost`, `127.0.0.1` or `[::1]`, with no user name or password, and never vc's own two ports. The handler checks this (and the URL the page lands on after redirects) because `canUseTool` may be skipped in `auto` mode, and the browser checks it again: a route on its context aborts every request a page makes off loopback or to vc's ports, and only the mockup page may load the screen cap prefix. The first shot of each origin waits for an approval card. Screenshots are written with `wx`, mode 0600, under `content/`, where screens read them through the cap's `files/` route.

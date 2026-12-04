@@ -317,7 +317,7 @@ async function main(): Promise<void> {
       const files = new SessionFiles(scratch, stage.name);
       let server: AppServer | null = null;
       const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id) });
-      server = new AppServer({ hub, key: newSecret(), screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content });
+      server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content });
       hub.configure({ frameCss: () => server!.frameCss() });
       await server.listen(0);
       await stage.setup(hub);

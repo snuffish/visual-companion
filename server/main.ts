@@ -207,7 +207,7 @@ async function main(): Promise<number> {
     );
   installStopHandlers(process, shutdown);
 
-  server = new AppServer({ hub, key: newSecret(), screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content, dev: args.dev });
+  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content, dev: args.dev });
   await server.listen(args.port);
   process.stdout.write(`Visual Companion: ${server.url}\n`);
   if (args.dev) {
