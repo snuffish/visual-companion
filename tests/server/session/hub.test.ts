@@ -151,6 +151,21 @@ describe("server/hub.ts screens", () => {
     expect(await second).toMatchObject({ status: "cancelled" });
   });
 
+  it("images pasted with Send reach the outcome but not results.jsonl; bad ones are refused", async () => {
+    const { hub, files } = setup();
+    const a = tab();
+    hub.connect(a);
+    const shown = hub.screens.show("a.html", "<p>a</p>");
+    const id = hub.screens.current()!.id;
+    hub.handle(a, { type: "screen-submit", id, result: { choices: ["a"] }, images: [{ mimeType: "text/plain", data: "QUJD" }] });
+    expect(a.got.filter((m) => m.type === "error")).toHaveLength(1);
+    expect(hub.screens.current()?.id).toBe(id);
+    const images = [{ mimeType: "image/png", data: "iVBORw==" }];
+    hub.handle(a, { type: "screen-submit", id, result: { choices: ["a"] }, images });
+    expect(await shown).toMatchObject({ status: "sent", images });
+    expect(readFileSync(files.dir + "/results.jsonl", "utf8")).not.toContain("iVBORw");
+  });
+
   it("oversize screen input is rejected and the screen keeps waiting", () => {
     const { hub } = setup();
     const a = tab();

@@ -5,7 +5,7 @@ import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
 import { matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
 import { AppHotkeysRoot, ShortcutsDialog } from "./chrome/Hotkeys";
 import { toolResults, Working } from "./chat/Progress";
-import { attachmentProblem, readImage, type Attachment } from "./chat/images";
+import { useAttachments, type Attachments } from "./chat/attachments";
 import { appendQuote, QuoteButton, quoteBlock, useChatSelection, type QuoteSelection } from "./chat/Quote";
 import type { ContentPart } from "@tanstack/ai";
 import { ApprovalCardView } from "./chat/ApprovalCard";
@@ -41,21 +41,11 @@ function Rail(props: {
   live: boolean;
   send: (m: ClientMsg) => void;
   sendScreen: () => Promise<void>;
-  onError: (message: string) => void;
+  attachments: Attachments;
   focusSignal: number;
 }) {
   const { state, send } = props;
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const attach = async (files: File[]) => {
-    try {
-      const next = [...attachments, ...(await Promise.all(files.map(readImage)))];
-      const problem = attachmentProblem(next);
-      if (problem) props.onError(problem);
-      else setAttachments(next);
-    } catch (e) {
-      props.onError((e as Error).message);
-    }
-  };
+  const { attachments } = props.attachments;
   const { messages, sendMessage } = useChat({ connection: props.chatConn, threadId: props.threadId, live: true });
   const chatEnd = useRef<HTMLDivElement>(null);
   const results = useMemo(() => toolResults(messages), [messages]);
@@ -106,11 +96,11 @@ function Rail(props: {
       }
       return;
     }
-    if (attachments.length) {
-      const content: ContentPart[] = attachments.map((a) => ({ type: "image", source: { type: "data", value: a.data, mimeType: a.mimeType } }));
+    const images = props.attachments.take();
+    if (images.length) {
+      const content: ContentPart[] = images.map((a) => ({ type: "image", source: { type: "data", value: a.data, mimeType: a.mimeType } }));
       if (text.trim()) content.push({ type: "text", content: text });
       void sendMessage({ content });
-      setAttachments([]);
     } else void sendMessage(text);
     props.setDraft("");
   };
@@ -146,8 +136,8 @@ function Rail(props: {
         onSend={onComposerSend}
         onEscape={state.busy ? stop : undefined}
         attachments={attachments}
-        onAttach={(files) => void attach(files)}
-        onRemoveAttachment={(id) => setAttachments((list) => list.filter((a) => a.id !== id))}
+        onAttach={(files) => void props.attachments.attach(files)}
+        onRemoveAttachment={props.attachments.remove}
         focusSignal={props.focusSignal}
         commands={state.commands}
         history={sent}
@@ -289,6 +279,10 @@ function AppBody({ connect }: { connect: boolean }) {
 
   const send = useCallback((m: ClientMsg) => conn.current?.send(m), []);
   const onError = useCallback((message: string) => dispatch({ type: "error", message }), []);
+  const attachments = useAttachments(onError);
+  // Pasted images belong to the session they were pasted in.
+  const { take: dropAttachments } = attachments;
+  useEffect(() => void dropAttachments(), [state.threadId, dropAttachments]);
   const onScreenEvent = useCallback((event: unknown) => {
     if (state.screen) send({ type: "screen-event", id: state.screen.id, event });
   }, [send, state.screen]);
@@ -301,7 +295,8 @@ function AppBody({ connect }: { connect: boolean }) {
     const verdict = pane.current.verdict();
     const picks = await pane.current.collect();
     const message = [note, draft.trim()].filter(Boolean).join("\n\n");
-    send({ type: "screen-submit", id: screen.id, result: { ...picks, message, ...(verdict !== "decide" ? { verdict } : {}) } });
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    send({ type: "screen-submit", id: screen.id, result: { ...picks, message, ...(verdict !== "decide" ? { verdict } : {}) }, ...(images.length ? { images } : {}) });
     setDraft("");
   };
 
@@ -452,7 +447,7 @@ function AppBody({ connect }: { connect: boolean }) {
               live={live}
               send={send}
               sendScreen={sendScreen}
-              onError={onError}
+              attachments={attachments}
               focusSignal={focusSignal}
             />
           ) : (

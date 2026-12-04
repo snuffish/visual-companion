@@ -62,6 +62,18 @@ describe("server/drawings.ts", () => {
     expect(await screenToolContent({ status: "cancelled", file: "a.html" }, async () => Promise.reject(new Error("unused")))).toHaveLength(1);
   });
 
+  it("show_screen's result: pasted images come last, counted in the JSON and not inlined in it", async () => {
+    const pasted = { mimeType: "image/jpeg", data: "/9j/" };
+    const outcome = { status: "sent" as const, file: "a.html", result: { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [], message: "", drawings: [shape()] }, images: [pasted] };
+    const content = await screenToolContent(outcome, async (_f, s) => ({ drawings: s, images: ["QUJD"] }));
+    expect(content.slice(1)).toEqual([{ type: "image", data: "QUJD", mimeType: "image/png" }, { type: "image", ...pasted }]);
+    const json = JSON.parse((content[0] as { text: string }).text);
+    expect(json.pastedImages).toBe(1);
+    expect(json.images).toBeUndefined();
+    const plain = await screenToolContent({ ...outcome, result: { ...outcome.result, drawings: undefined } });
+    expect(plain).toHaveLength(2);
+  });
+
   it("paints a mark's strokes and arrowhead in purple, with no outline box", async () => {
     const dir = tempDir();
     // A flat stroke along y=300 from x=200 to x=260, and an arrow from 200,340 right to 260,340.

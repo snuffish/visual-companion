@@ -510,7 +510,7 @@ export class Hub {
 
   private answerRestored(o: ScreenOutcome): void {
     if (o.status !== "sent") return;
-    this.submit(restoredAnswerText(o.file, o.result));
+    this.submit(restoredAnswerText(o.file, o.result), undefined, o.images);
   }
 
   /** Every tab replaces its messages with the current transcript. */
@@ -649,7 +649,9 @@ export class Hub {
           if (!this.agent) return client.send({ type: "error", message: "Wait for Claude Code to start, then send the screen." });
           if (this.agent.isClosed) return client.send({ type: "error", message: AGENT_STOPPED });
         }
-        const r = this.screens.submit(msg.id, msg.result);
+        const images = checkImages(msg.images);
+        if (!images.ok) return client.send({ type: "error", message: images.error });
+        const r = this.screens.submit(msg.id, msg.result, images.value);
         if (!r.ok && this.screens.current()?.id === msg.id) client.send({ type: "error", message: r.error });
         return;
       }

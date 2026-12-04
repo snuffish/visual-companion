@@ -226,7 +226,7 @@ export type ClientMsg =
   /** `runId` is the id useChat made for this turn; the server puts it on the turn's chunks. */
   | { type: "send"; text: string; runId?: string; images?: ImageInput[] }
   | { type: "answer"; id: string; answer: ApprovalAnswer | QuestionAnswer | TrustAnswer }
-  | { type: "screen-submit"; id: string; result: unknown }
+  | { type: "screen-submit"; id: string; result: unknown; images?: ImageInput[] }
   | { type: "screen-event"; id: string; event: unknown }
   /** Stop the current turn: deny open cards, cancel a waiting screen, interrupt Claude. */
   | { type: "interrupt" }
