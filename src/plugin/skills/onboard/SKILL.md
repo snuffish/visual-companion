@@ -25,11 +25,11 @@ This skill reads and explains. It edits no project file, and its Bash calls only
    - A monorepo (workspaces in the manifest, or several `package.json`, `go.mod` or `Cargo.toml` one level down): a `<select name="package">` with each package and **The whole repo**. The tour then covers the package picked.
 2. **Read the repo.** In one or two Bash calls, since each call may show an approval card:
    - `README.md`, `CLAUDE.md` or `AGENTS.md`, `CONTRIBUTING.md`; the manifest's `main`, `bin` and scripts; the top folders (`git ls-files | cut -d/ -f1-2 | sort | uniq -c`).
-   - The import graph, with the commands of `/vc:explain` step 0 (`../explain/SKILL.md`): codegraph when a `.codegraph/` index is there, else the `rg` import edges; files alone when neither gives edges, and say so.
+   - The import graph, as `../_shared/graph.md` says (Files and edges): codegraph when a `.codegraph/` index is there, else the `rg` import edges; files alone when neither gives edges, and say so.
    - Rank the entry points: the manifest's `main` and `bin`, the server and app entry files, then the files with the most dependents. Then pick the stops for the role and goal: at most 12, fewer when the graph is small (about one stop per 10 source files, at least 3).
 3. **Route** (`onboard-<slug>-route.html`).
    - A recommendation block: why this order, in two or three sentences, for this role and goal.
-   - A map: one lane per top folder (`<section id="l-…">`), and each stop as a box in its lane (`<div id="s<k>">`) with its number, its files and one line on what it is. Follow the diagram rule in *Markup*. Lanes with no stop show only their name.
+   - A map: lanes as in `../_shared/graph.md`, one per top folder, and each stop as a box in its lane, with id `s<k>` instead of `n-…`: its number, its files and one line on what it is. Lanes with no stop show only their name.
    - The reading order as a rank list: `<ol data-rank="route">` with one `<li data-item="s<k>">` per stop. The person drags it to reorder.
    - A `<textarea name="add">` for stops to add ("how auth works").
    - One line under the title: drag the list to change the order; comment on a stop to drop it or ask about it; add stops below.
@@ -50,6 +50,5 @@ This skill reads and explains. It edits no project file, and its Bash calls only
 
 - Tools: `mcp__vc__show_screen`, `mcp__vc__why`, `mcp__vc__save_skill_record`, `mcp__vc__read_skill_record` (vc's MCP server, `src/server/screens/show-screen.ts`).
 - App prompt sections: *show_screen*, *Markup*, *Every option screen carries a recommendation*, *Decision records* (`src/server/agent/prompt.md`).
-- Shared parts: `../_shared/screens.md`, `resume.md`, `cards.md`, `record.md`.
-- Graph commands: `/vc:explain` step 0 (`../explain/SKILL.md`).
+- Shared parts: `../_shared/screens.md`, `resume.md`, `graph.md`, `cards.md`, `record.md`.
 - Rank lists and toggles in `ranks` and `fields`: `src/runtime/inputs.ts`, `ranks` and `fields`.
