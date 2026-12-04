@@ -61,10 +61,11 @@ describe("bundled plugin", () => {
   const USES: Record<string, string[]> = {
     suggest: ["screens.md", "mix.md"],
     redesign: ["screens.md", "resume.md", "mix.md", "record.md"],
-    explain: ["screens.md", "cards.md", "record.md"],
+    explain: ["screens.md", "graph.md", "cards.md", "record.md"],
     triage: ["screens.md", "resume.md", "cards.md", "record.md"],
     debug: ["screens.md", "resume.md", "cards.md", "mix.md", "record.md"],
-    onboard: ["screens.md", "resume.md", "cards.md", "record.md"],
+    onboard: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
+    testgap: ["screens.md", "resume.md", "graph.md", "cards.md", "record.md"],
     postmortem: ["screens.md", "resume.md", "cards.md", "record.md"],
   };
 
