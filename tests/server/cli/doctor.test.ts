@@ -11,6 +11,7 @@ function healthy(over: Partial<DoctorDeps> = {}): DoctorDeps {
   mkdirSync(join(root, "dist", "runtime"), { recursive: true });
   writeFileSync(join(root, "dist", "web", "index.html"), "");
   writeFileSync(join(root, "dist", "runtime", "runtime.js"), "");
+    writeFileSync(join(root, "dist", "runtime", "live.js"), "");
   const tokenFile = join(tempDir(), "settings.api-key.json");
   writeFileSync(tokenFile, JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-" + "x".repeat(40) } }));
   chmodSync(tokenFile, 0o600);

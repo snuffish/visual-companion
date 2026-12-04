@@ -119,7 +119,12 @@ describe("server/http.ts headers", () => {
     const r = await get("/");
     expect(r.headers.get("x-frame-options")).toBe("DENY");
     expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-    expect(r.headers.get("content-security-policy")).toContain(`frame-src 'self' ${server.screenOrigin};`);
+    expect(r.headers.get("content-security-policy")).toContain(`frame-src 'self' ${server.screenOrigin} ${server.live.origin};`);
+  });
+  it("the live port is one of vc's own ports, never proxied to or compared", () => {
+    expect(server.ports).toHaveLength(3);
+    expect(server.ports[2]).toBe(server.live.livePort);
+    expect(server.live.livePort).not.toBe(port);
   });
   it("screen route: on the screen port, CSP with nonce, no network, framed by the app only", async () => {
     const shown = hub.screens.show("layout.html", "<h2>Pick</h2><script>alert(1)</script>");

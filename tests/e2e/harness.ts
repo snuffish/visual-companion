@@ -7,6 +7,7 @@ import { AppServer } from "../../src/server/http/http.js";
 import { Hub, type HubOptions } from "../../src/server/session/hub.js";
 import { diffScreens } from "../../src/server/screens/screen-diff.js";
 import { cliShow } from "../../src/server/screens/cli-show.js";
+import { cropDrawings } from "../../src/server/screens/drawings.js";
 import { SessionFiles } from "../../src/server/session/session-files.js";
 import { tempDir } from "../server/helpers.js";
 
@@ -50,7 +51,22 @@ export async function openApp(opts: Partial<HubOptions> = {}, app: { cliToken?: 
   );
   hub.configure({
     frameCss: () => server!.frameCss(),
+    // The compare view's notes: boxes cropped as show_screen crops them (main.ts `drawings`).
+    cropScreen: (file, shapes) => {
+      const url = (f: string) => {
+        const id = hub.screens.idOf(f);
+        return id && hub.screens.html(id) !== null ? server!.screenUrl(id) : null;
+      };
+      return cropDrawings({ shoot: shots.shoot, screenUrl: url, dir: files.dir }, file, shapes);
+    },
     diffScreens: (before, after, width) => diffScreens({ shoot: shots.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),
+  });
+  // The Live pane as main.ts wires it; the origin card is answered by `askOrigin` (allow by default).
+  hub.live.configure({
+    proxy: server.live,
+    reservedPorts: () => server!.ports,
+    askOrigin: async () => true,
+    crop: (url, shapes) => cropDrawings({ shoot: shots.shoot, screenUrl: () => url, dir: files.dir, kind: "page" }, "live.html", shapes),
   });
   hub.setAuth("subscription");
   hub.attachAgent({ sessionId: null, isClosed: false, send: () => {}, interrupt: async () => {}, close: () => {} } as never);

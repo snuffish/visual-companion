@@ -48,6 +48,13 @@ export type ScreenCard = {
   rev?: number;
 };
 
+/**
+ * The app open in the Live pane. `url` is where the pane frames it (the live port, which forwards to
+ * the approved origin); `target` is the app's own URL as the user or Claude gave it. `rev` changes
+ * each time it is opened, so the pane reloads it.
+ */
+export type LiveCard = { url: string; target: string; origin: string; rev: number; by: "claude" | "user" };
+
 /** The parts of a sent result that carry over to a new version of the screen. */
 export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | CarriedFieldName>;
 
@@ -233,7 +240,15 @@ export type ServerMsg =
       settings?: SessionSettings;
       /** Subagents of this session so far, oldest first; changes arrive as "subagent". */
       subagents?: SubagentInfo[];
+      /** The app open in the Live pane, if any; changes arrive as "live". */
+      live?: LiveCard | null;
     }
+  /** The Live pane opened an app (open_live or the user), or closed it. */
+  | { type: "live"; live: LiveCard | null }
+  /** The Live pane's notes reached Claude: the tab that sent them clears its queue. */
+  | { type: "live-sent"; count: number }
+  /** The compare view's notes reached Claude: the tab that sent them reloads the newer screen clean. */
+  | { type: "compare-sent"; after: string }
   /** One subagent started or changed: replaces the entry with its id, or adds it. */
   | { type: "subagent"; subagent: SubagentInfo }
   | { type: "usage"; usage: UsageInfo }
@@ -309,7 +324,20 @@ export type ClientMsg =
   | { type: "diff-screens"; before: string; after: string; width?: number }
   /** Write a decision record for an approved contract into the repository (asks once per repository). */
   | { type: "save-decision"; screen: string }
-  | { type: "export-session" };
+  | { type: "export-session" }
+  /** Open a local app in the Live pane: the same loopback rule and origin card as compare_screen. */
+  | { type: "open-live"; url: string }
+  | { type: "close-live" }
+  /**
+   * Send to Claude from the Live pane: the queued annotations (LiveAnnotation, checked on the server),
+   * the note, and any pasted images. Goes to Claude as a chat message, mid-turn too.
+   */
+  | { type: "live-submit"; annotations: unknown[]; message: string; images?: ImageInput[] }
+  /**
+   * Send to Claude from the compare view: the comments and drawings on the newer screen `after`
+   * (a screen state, checked like a screen result), compared with `before`. Goes as a chat message.
+   */
+  | { type: "compare-submit"; before: string; after: string; result: unknown; message: string; images?: ImageInput[] };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";

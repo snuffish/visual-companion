@@ -147,3 +147,54 @@ export function previewDoc(html: string): string {
     `</head><body>${html}</body></html>`
   );
 }
+
+// ---- The Live pane: the user's own app, framed through the live port with the live runtime added.
+// The app's scripts share the page with that runtime, so they could post these too; the pane accepts
+// them only from the live frame's window and the live origin, and checks every field (`liveMessage`).
+
+export * from "./live-protocol";
+import { checkAnnotation, isObj, LIVE_MAX_ANNOTATIONS, LIVE_MODES, str, type LiveAnnotation, type LiveMode } from "./live-protocol";
+
+export type LiveMsg =
+  /** The page loaded (or its URL changed): `load` is new on each load of the frame. */
+  | { vc: "live"; type: "ready"; load: string; url: string; title: string }
+  /** Every annotation of this load of the page, after each change. */
+  | { vc: "live"; type: "annotations"; load: string; items: LiveAnnotation[] }
+  | { vc: "live"; type: "mode"; mode: LiveMode | null; tool?: DrawTool }
+  | { vc: "live"; type: "key"; key: string; code: string; shift: boolean; alt: boolean };
+
+export type LiveParentMsg =
+  | { vc: "parent"; type: "live-mode"; mode: LiveMode | null; tool?: DrawTool }
+  | { vc: "parent"; type: "view"; width: number | null; dark: boolean }
+  /** Drop one annotation of this load (its × in the pane's queue). */
+  | { vc: "parent"; type: "live-remove"; id: string }
+  /** Sent: the frame clears its pins, boxes and picks. */
+  | { vc: "parent"; type: "live-clear" };
+
+/**
+ * A message from the live frame, checked against the protocol: its window must be the live frame's,
+ * its origin the live port's, and every field the right type and size. Anything else is dropped.
+ */
+export function liveMessage(e: MessageEvent, frame: Window | null | undefined, liveOrigin: string): LiveMsg | null {
+  if (!frame || e.source !== frame || e.origin !== liveOrigin) return null;
+  const d = e.data as Record<string, unknown> | null;
+  if (!isObj(d) || d.vc !== "live" || typeof d.type !== "string") return null;
+  switch (d.type) {
+    case "ready":
+      return str(d.load, 100) && str(d.url, 2000) && str(d.title, 500) ? { vc: "live", type: "ready", load: d.load, url: d.url, title: d.title } : null;
+    case "annotations": {
+      if (!str(d.load, 100) || !Array.isArray(d.items) || d.items.length > LIVE_MAX_ANNOTATIONS) return null;
+      const items = d.items.map(checkAnnotation);
+      return items.every(Boolean) ? { vc: "live", type: "annotations", load: d.load, items: items as LiveAnnotation[] } : null;
+    }
+    case "mode": {
+      const mode = d.mode === null || (LIVE_MODES as readonly unknown[]).includes(d.mode) ? (d.mode as LiveMode | null) : undefined;
+      if (mode === undefined) return null;
+      const tool = (DRAW_TOOLS as readonly unknown[]).includes(d.tool) ? (d.tool as DrawTool) : undefined;
+      return { vc: "live", type: "mode", mode, ...(tool ? { tool } : {}) };
+    }
+    case "key":
+      return str(d.key, 32) && str(d.code, 32) ? { vc: "live", type: "key", key: d.key, code: d.code, shift: d.shift === true, alt: d.alt === true } : null;
+  }
+  return null;
+}

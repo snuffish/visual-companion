@@ -1,5 +1,8 @@
+import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useRef, useState } from "react";
-import type { ScreenCard } from "../../shared/protocol";
+import { Kbd } from "../chrome/Hotkeys";
+import { CAPS, type ScreenCard } from "../../shared/protocol";
+import { DRAW_TOOLS, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
 import type { DiffEntry } from "../state/state";
 import { earlierVersion, versionOf } from "../../shared/screen-versions";
 
@@ -42,7 +45,31 @@ type Props = {
   /** The pixel diff of this pair, if asked for; `onDiff` asks the server for it at a width in px. */
   diff?: DiffEntry;
   onDiff?: (width: number) => void;
+  /** Send to Claude: the comments and drawings on the newer screen, and the note. Absent: read-only. */
+  onSend?: (state: ScreenState, note: string) => void;
+  /** Bumped when the server took the notes: the newer screen reloads clean. */
+  sentSignal?: number;
+  disabled?: boolean;
+  /** Set to the pane's Send while it is mounted, for the app's Send hotkey. */
+  sendRef?: { current: (() => void) | null };
 };
+
+/** "2 comments · 1 drawing" */
+export function notesSummary(s: Pick<ScreenState, "comments" | "drawings">): string {
+  const parts: string[] = [];
+  const n = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  if (s.comments.length) parts.push(n(s.comments.length, "comment"));
+  if (s.drawings?.length) parts.push(n(s.drawings.length, "drawing"));
+  return parts.join(" · ");
+}
+
+const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
+// The frame handles these keys itself (src/runtime/index.ts), so they are labels here, not app hotkeys.
+const TOOLS: { tool: DrawTool; label: string; key: Hotkey }[] = [
+  { tool: "box", label: "▭ Box", key: "B" },
+  { tool: "pen", label: "〰 Pen", key: "W" },
+  { tool: "arrow", label: "↗ Arrow", key: "A" },
+];
 
 /** "92.4% match" grid, top row first, one cell per third of the width and height. */
 function DiffGrid({ grid }: { grid: number[][] }) {
@@ -63,9 +90,88 @@ function DiffGrid({ grid }: { grid: number[][] }) {
   );
 }
 
-/** Two screens side by side, as an onion skin or with a swipe line. Read-only: nothing here reaches Claude. */
-export function ComparePane({ screens, before, after, onChange, onExit, exitLabel, diff, onDiff }: Props) {
+/**
+ * Two screens side by side, as an onion skin or with a swipe line. Comment and Draw work on the newer
+ * screen; Send gives them to Claude as a chat message naming both screens.
+ */
+export function ComparePane({ screens, before, after, onChange, onExit, exitLabel, diff, onDiff, onSend, sentSignal = 0, disabled, sendRef }: Props) {
   const [mode, setMode] = useState<CompareMode>("side");
+  const hotkeys = useAppHotkeys();
+  const afterFrame = useRef<HTMLIFrameElement | null>(null);
+  const [notes, setNotes] = useState<ScreenState>(EMPTY);
+  const [commentMode, setCommentMode] = useState(false);
+  const [drawMode, setDrawMode] = useState(false);
+  const [tool, setTool] = useState<DrawTool>("box");
+  const [note, setNote] = useState("");
+  /** Bumped to load the newer screen again, clean, after Send. */
+  const [reload, setReload] = useState(0);
+  const waiters = useRef<((s: ScreenState) => void)[]>([]);
+
+  const post = (m: ParentMsg) => afterFrame.current?.contentWindow?.postMessage(m, screenOrigin(after.url));
+  // Another newer screen, or a clean reload: nothing annotated yet.
+  useEffect(() => {
+    setNotes(EMPTY);
+    setCommentMode(false);
+    setDrawMode(false);
+  }, [after.id, reload]);
+  const first = useRef(sentSignal);
+  useEffect(() => {
+    if (sentSignal === first.current) return;
+    setNote("");
+    setReload((n) => n + 1);
+  }, [sentSignal]);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const m = screenMessage(e, afterFrame.current?.contentWindow);
+      if (!m) return;
+      if (m.type === "state" || m.type === "collected") {
+        setNotes({ ...EMPTY, comments: Array.isArray(m.state.comments) ? m.state.comments : [], ...(Array.isArray(m.state.drawings) ? { drawings: m.state.drawings } : {}) });
+        if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
+      } else if (m.type === "comment-mode") setCommentMode(m.on === true);
+      else if (m.type === "draw-mode") {
+        setDrawMode(m.on === true);
+        if ((DRAW_TOOLS as readonly unknown[]).includes(m.tool)) setTool(m.tool!);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [after.id]);
+
+  const toggleComments = () => {
+    const on = !commentMode;
+    setCommentMode(on);
+    if (on) setDrawMode(false);
+    post({ vc: "parent", type: "comment-mode", on });
+  };
+  const toggleDraw = () => {
+    const on = !drawMode;
+    setDrawMode(on);
+    if (on) setCommentMode(false);
+    post({ vc: "parent", type: "draw-mode", on, tool });
+  };
+  const pickTool = (t: DrawTool) => {
+    setTool(t);
+    post({ vc: "parent", type: "draw-mode", on: true, tool: t });
+  };
+  const summary = notesSummary(notes);
+  const canSend = Boolean(onSend) && !disabled && (Boolean(summary) || note.trim().length > 0);
+  const send = () => {
+    if (!canSend || !onSend) return;
+    // The frame's own state, asked for at Send; the last one it reported if it does not answer.
+    const done = (s: ScreenState) => onSend({ ...EMPTY, comments: s.comments ?? [], ...(s.drawings?.length ? { drawings: s.drawings } : {}) }, note.trim());
+    const timer = setTimeout(() => {
+      waiters.current = [];
+      done(notes);
+    }, 1500);
+    waiters.current.push((s) => {
+      clearTimeout(timer);
+      done(s);
+    });
+    post({ vc: "parent", type: "collect" });
+  };
+  if (sendRef) sendRef.current = send;
+  useEffect(() => () => void (sendRef && (sendRef.current = null)), [sendRef]);
   const [mix, setMix] = useState(50);
   const body = useRef<HTMLDivElement>(null);
   // The diff is made once per pair, at the width the pane has when it is first asked for.
@@ -86,8 +192,15 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
     </label>
   );
   const frame = (s: ScreenCard, cls: string, style?: React.CSSProperties) => (
-    // Keyed by screen and side: a changed pick loads a fresh frame.
-    <iframe key={`${cls}-${s.id}`} className={`screen-frame ${cls}`} title={s.file} src={s.url} style={style} />
+    // Keyed by screen and side: a changed pick loads a fresh frame (the newer one again after Send).
+    <iframe
+      key={`${cls}-${s.id}${cls === "compare-after" ? `-${reload}` : ""}`}
+      ref={cls === "compare-after" ? afterFrame : undefined}
+      className={`screen-frame ${cls}`}
+      title={s.file}
+      src={s.url}
+      style={style}
+    />
   );
   const overlay = mode === "onion" ? { opacity: mix / 100 } : mode === "swipe" ? { clipPath: `inset(0 0 0 ${mix}%)` } : undefined;
   return (
@@ -97,6 +210,28 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
           {pick("Before", before, (id) => onChange(id, after.id))}
           {pick("After", after, (id) => onChange(before.id, id))}
         </span>
+        {onSend && mode !== "diff" && (
+          <span className="row compare-notes" style={{ alignItems: "center", gap: 4 }}>
+            <button className={commentMode ? "mode-on" : "mode-off"} title={`Click any element of ${after.file} and say what to change`} onClick={toggleComments}>
+              {commentMode ? "✎ Comment mode on" : "✎ Comment"}
+              <Kbd hotkey="C" />
+            </button>
+            <button className={drawMode ? "mode-on" : "mode-off"} title={`Drag a box over an area of ${after.file}; Claude gets the note and a cropped image`} onClick={toggleDraw}>
+              {drawMode ? "▭ Drawing (Esc to stop)" : "▭ Draw"}
+              <Kbd hotkey="D" />
+            </button>
+            {drawMode && (
+              <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool" style={{ gap: 4 }}>
+                {TOOLS.map((t) => (
+                  <button key={t.tool} role="radio" aria-checked={tool === t.tool} className={tool === t.tool ? "mode-on" : "mode-off"} onClick={() => pickTool(t.tool)}>
+                    {t.label}
+                    <Kbd hotkey={t.key} />
+                  </button>
+                ))}
+              </span>
+            )}
+          </span>
+        )}
         <span className="compare-modes" role="group" aria-label="Compare mode">
           {modes.map((m) => (
             <button key={m.mode} className={mode === m.mode ? "mode-on" : "mode-off"} aria-pressed={mode === m.mode} title={m.title} onClick={() => setMode(m.mode)}>
@@ -137,7 +272,11 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
         </div>
       )}
       <div className="sfoot">
-        <span>Comparing · read-only, nothing here reaches Claude</span>
+        {onSend ? (
+          <span className="compare-sum">{summary ? `${summary} on ${after.file}` : `Comment or draw on ${after.file} to send Claude notes`}</span>
+        ) : (
+          <span>Comparing · read-only, nothing here reaches Claude</span>
+        )}
         {(mode === "onion" || mode === "swipe") && (
           <label className="compare-mix">
             {mode === "onion" ? "Show through" : "Swipe"}
@@ -151,7 +290,30 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
             />
           </label>
         )}
-        <button className="send" onClick={onExit}>
+        {onSend && (
+          <>
+            <input
+              className="screen-note"
+              aria-label={`Message about ${after.file}`}
+              placeholder="Anything to add about the newer screen…"
+              value={note}
+              maxLength={CAPS.message}
+              disabled={disabled}
+              onChange={(e) => setNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+            />
+            <button className="send" onClick={send} disabled={!canSend}>
+              Send to Claude
+              <Kbd hotkey={hotkeys["screen.send"]} />
+            </button>
+          </>
+        )}
+        <button className={onSend ? "mode-off live-exit" : "send"} onClick={onExit}>
           {exitLabel}
         </button>
       </div>

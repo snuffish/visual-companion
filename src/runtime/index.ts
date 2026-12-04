@@ -1,6 +1,7 @@
 // Runs inside the screen frame (served from the screen port, cross-origin to the app; CSP: no network).
 // It reports screen state to the parent with postMessage and nothing else.
 import "./frame.css";
+import "./overlay.css";
 import { DOUBLE_ESC_MS, DRAW_TOOLS, type DrawTool, type ParentMsg, type ScreenState } from "../shared/frame-protocol";
 import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "../shared/limits";
 import { namedChoices, summaryParts } from "../shared/result-fields";

@@ -1,9 +1,10 @@
 import { useChat } from "@tanstack/ai-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import type { Card, ClientMsg } from "../shared/protocol";
+import type { LiveAnnotation, ScreenState } from "../shared/frame-protocol";
 import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
-import { matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
-import { AppHotkeysRoot, ShortcutsDialog } from "./chrome/Hotkeys";
+import { HotkeysProvider, matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
+import { AppHotkeysRoot, Kbd, ShortcutsDialog } from "./chrome/Hotkeys";
 import { toolResults, Working } from "./chat/Progress";
 import { useAttachments, type Attachments } from "./chat/attachments";
 import { appendQuote, QuoteButton, quoteBlock, useChatSelection, type QuoteSelection } from "./chat/Quote";
@@ -23,6 +24,7 @@ import { ComparePane, previousVersion } from "./panes/ComparePane";
 import { Connection, type Dropped } from "./state/connection";
 import { QuestionPrompt } from "./panes/QuestionPane";
 import { ScreenPane, type ScreenPaneHandle } from "./panes/ScreenPane";
+import { LIVE_KEY, LivePane } from "./panes/LivePane";
 import { contextLine, diffKey, initialState, reduce, type State } from "./state/state";
 import { useAttention } from "./state/attention";
 import { AlertsToggle } from "./chrome/AlertsToggle";
@@ -322,6 +324,24 @@ function AppBody({ connect }: { connect: boolean }) {
     setDraft("");
   };
 
+  /** Send to Claude from the Live pane: its notes and note, then any composer text and pasted images. */
+  const liveSend = useRef<(() => void) | null>(null);
+  const sendLive = (annotations: LiveAnnotation[], note: string) => {
+    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    send({ type: "live-submit", annotations, message, ...(images.length ? { images } : {}) });
+    setDraft("");
+  };
+
+  /** Send to Claude from the compare view: notes on the newer screen, then any composer text and images. */
+  const compareSend = useRef<(() => void) | null>(null);
+  const sendCompare = (before: string, after: string, result: ScreenState, note: string) => {
+    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    send({ type: "compare-submit", before, after, result, message, ...(images.length ? { images } : {}) });
+    setDraft("");
+  };
+
   const goBack = async () => {
     setConfirming(false);
     if (state.screen && pane.current) {
@@ -338,11 +358,18 @@ function AppBody({ connect }: { connect: boolean }) {
   const [viewing, setViewing] = useState<string | null>(null);
   /** Two screens in the compare view, older first; null when not comparing. */
   const [comparing, setComparing] = useState<{ before: string; after: string } | null>(null);
+  /** The Live pane is in view (the user's running app); the screen stays mounted underneath. */
+  const [liveOpen, setLiveOpen] = useState(false);
   // A new screen from Claude takes the pane back.
   useEffect(() => {
     setViewing(null);
     setComparing(null);
+    setLiveOpen(false);
   }, [state.screen?.id]);
+  // Claude opening an app (open_live) brings the Live pane up; a closed app leaves it as it is.
+  useEffect(() => {
+    if (state.liveRaised) setLiveOpen(true);
+  }, [state.liveRaised]);
   const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
   const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
   const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
@@ -358,7 +385,7 @@ function AppBody({ connect }: { connect: boolean }) {
   const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
   const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
   const compareAfter = comparing ? state.screens.find((s) => s.id === comparing.after) : undefined;
-  const inCompare = Boolean(compareBefore && compareAfter);
+  const inCompare = Boolean(compareBefore && compareAfter) && !liveOpen;
   const nav =
     shownIndex >= 0
       ? {
@@ -385,7 +412,9 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["chat.stop"], () => send({ type: "interrupt" }), { enabled: inApp && state.busy });
   useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
   useHotkey(hotkeys["chat.end"], () => scrollChat(false), { enabled: inApp });
-  useHotkey(hotkeys["screen.send"], () => void sendScreen(), { enabled: inApp && live && Boolean(state.screen) });
+  useHotkey(hotkeys["screen.send"], () => (liveOpen ? liveSend.current?.() : inCompare ? compareSend.current?.() : void sendScreen()), {
+    enabled: inApp && live && (liveOpen || inCompare || Boolean(state.screen)),
+  });
   useHotkey(hotkeys["screen.back"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.back.arrow"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
@@ -416,6 +445,8 @@ function AppBody({ connect }: { connect: boolean }) {
       [hotkeys["screen.forward.arrow"], () => stepScreen(1), state.screens.length > 0],
       [hotkeys["app.shortcuts"], () => setShowShortcuts(true), true],
     ];
+    // The pane's own key: Live on and off, from the screen frame or the live frame alike.
+    if (matchesKeyboardEvent(e, LIVE_KEY)) return setLiveOpen((o) => !o);
     for (const [h, run, on] of views) {
       // Sequences (G G) are left out: a chord at a time is all the frame passes.
       if (on && typeof h.hotkey === "string" && matchesKeyboardEvent(e, h.hotkey)) return run();
@@ -479,6 +510,9 @@ function AppBody({ connect }: { connect: boolean }) {
             </div>
           )}
           <Splitter width={railWidth} onChange={setRailWidth} />
+          <HotkeysProvider scope="pane">
+            <PaneHotkeys enabled={inApp && !state.stopped} onLive={() => setLiveOpen((o) => !o)} />
+          </HotkeysProvider>
           {active && (
             // The same element for a waiting and a sent screen, so the frame stays loaded after Send.
             // Hidden, not unmounted, while an earlier screen is previewed: the picks so far survive.
@@ -491,8 +525,9 @@ function AppBody({ connect }: { connect: boolean }) {
               onEvent={onScreenEvent}
               onSelection={onScreenSelection}
               nav={previewed ? undefined : nav}
-              hidden={previewed !== null || inCompare}
+              hidden={previewed !== null || inCompare || liveOpen}
               onCompare={openCompare}
+              onLive={() => setLiveOpen(true)}
               onMaximize={() => setMaximized((m) => !m)}
               onFrameKey={onFrameKey}
               maximized={maximized}
@@ -512,12 +547,33 @@ function AppBody({ connect }: { connect: boolean }) {
                 send({ type: "diff-screens", before: compareBefore!.id, after: compareAfter!.id, width });
               }}
               exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+              onSend={(result, note) => sendCompare(compareBefore!.id, compareAfter!.id, result, note)}
+              sentSignal={state.compareSent}
+              disabled={!live || !state.connected}
+              sendRef={compareSend}
             />
           )}
-          {previewed && !inCompare && (
+          {liveOpen && (
+            <LivePane
+              live={state.live}
+              onOpen={(url) => send({ type: "open-live", url })}
+              onCloseApp={() => send({ type: "close-live" })}
+              onExit={() => setLiveOpen(false)}
+              exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+              onSend={sendLive}
+              sentSignal={state.liveSent}
+              disabled={!live || !state.connected}
+              sendRef={liveSend}
+              onFrameKey={onFrameKey}
+              onMaximize={() => setMaximized((m) => !m)}
+              maximized={maximized}
+            />
+          )}
+          {previewed && !inCompare && !liveOpen && (
             <ScreenPane
               key={previewed.id}
               onCompare={openCompare}
+              onLive={() => setLiveOpen(true)}
               onMaximize={() => setMaximized((m) => !m)}
               onFrameKey={onFrameKey}
               maximized={maximized}
@@ -530,7 +586,7 @@ function AppBody({ connect }: { connect: boolean }) {
               preview={{ onExit: () => setViewing(null), exitLabel: active ? "Back to the current screen" : "Close" }}
             />
           )}
-          {!active && !previewed && (
+          {!active && !previewed && !liveOpen && (
             <div className="pane">
               <div className="pane-empty">
                 {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
@@ -547,6 +603,12 @@ function AppBody({ connect }: { connect: boolean }) {
                 {state.screens.length > 0 && (
                   <button className="btn-ghost step-back" onClick={() => stepScreen(-1)}>
                     ‹ Step back to the last screen
+                  </button>
+                )}
+                {!state.stopped && (
+                  <button className="btn-ghost step-back" title="Use your running app here and leave notes on it" onClick={() => setLiveOpen(true)}>
+                    ● Open your app live
+                    <Kbd hotkey={LIVE_KEY} />
                   </button>
                 )}
               </div>
@@ -588,6 +650,12 @@ function AppBody({ connect }: { connect: boolean }) {
       )}
     </div>
   );
+}
+
+/** The pane's own keys, in its hotkey scope (not app hotkeys): L shows or hides the Live pane. */
+function PaneHotkeys({ enabled, onLive }: { enabled: boolean; onLive: () => void }) {
+  useHotkey(LIVE_KEY, onLive, { enabled });
+  return null;
 }
 
 /** Hands `text` to the browser as a file download. */

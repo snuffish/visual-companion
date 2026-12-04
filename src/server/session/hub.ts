@@ -16,6 +16,7 @@ import { SettingsController } from "./settings-controller.js";
 import { handoverFor, HISTORY_TYPES, RECORD_TYPES, SessionSwitcher } from "./session-switcher.js";
 import { RecordsView } from "./records-view.js";
 import { ChatController } from "./chat-controller.js";
+import { LiveController } from "./live-controller.js";
 import { Tabs } from "./tabs.js";
 import { AgentStatus } from "./agent-status.js";
 import type { AgentLike, Client, HubOptions, UsageUpdate } from "./hub-types.js";
@@ -54,6 +55,8 @@ export class Hub {
   private settings: SettingsController;
   private switcher: SessionSwitcher;
   private chat: ChatController;
+  /** The Live pane's app (open_live, or a URL the user typed). */
+  readonly live: LiveController;
   /** The Decisions tab and the chip's "supersedes NNNN". */
   readonly records: RecordsView;
 
@@ -104,6 +107,7 @@ export class Hub {
     this.settings = new SettingsController(core, opts.settings);
     this.switcher = new SessionSwitcher(core, this.screens);
     this.chat = new ChatController(core);
+    this.live = new LiveController(core);
     this.records = new RecordsView(core);
     this.contracts.supersedeHint = (c) => this.records.supersedes(c);
   }
@@ -166,6 +170,7 @@ export class Hub {
       contract: this.contracts.status(),
       resumable: this.resumable,
       settings: this.sessionSettings(),
+      live: this.live.current(),
     };
   }
 
@@ -207,7 +212,7 @@ export class Hub {
   }
 
   /** History and switching are wired after construction: they need the agent launcher in main. */
-  configure(extra: Pick<HubOptions, "history" | "onSwitch" | "diffScreens" | "frameCss">): void {
+  configure(extra: Pick<HubOptions, "history" | "onSwitch" | "diffScreens" | "frameCss" | "cropScreen">): void {
     Object.assign(this.opts, extra);
   }
 
@@ -297,6 +302,7 @@ export class Hub {
       case "diff-screens":
       case "save-decision":
       case "export-session":
+      case "compare-submit":
         return this.screenCtl.handle(client, msg);
       case "bash":
         return this.chat.bash(client, msg);
@@ -319,6 +325,10 @@ export class Hub {
       case "back-to-cli":
         void this.backToCli();
         return;
+      case "open-live":
+      case "close-live":
+      case "live-submit":
+        return this.live.handle(client, msg);
     }
   }
 

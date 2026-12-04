@@ -72,6 +72,12 @@ When a pick will become code, the build must look like the mockup, not like a pa
 3. Judge every contract row element by element (label text, dark or light, icon or text, number of lines), not only the probed ones. Fix every ✗, or list it as an open question when fixing it needs a decision, then compare again.
 4. The result is `{status, file, approved, pairs: [{width, theme, percent, grid}], rows: [{id, ok, why}], message, choices}`. The phase is done when it says `approved: true` (the user picked Approve). Report done only then, and name any row they accepted as a ✗.
 
+## Live pane
+
+`mcp__vc__open_live({url})` opens a page of the running app (`http(s)://localhost`, `127.0.0.1` or `[::1]`, a dev server is fine) in the user's Live pane and returns `{status: "opened", url, origin}` at once. vc serves it through its own port, so the app reloads on save as usual; the first open of an origin asks the user. Use it when the user should look at or try the real app rather than a mockup. The user can also open one themselves.
+
+There the user comments on elements, draws boxes and marks, and picks elements, then presses Send. It reaches you as a chat message, mid-turn too, starting "The user sent notes from the Live pane": the note, then per item the page, the element's selector, text, computed styles, an HTML excerpt and a source hint when the page carries one (`data-inspector-*`, `data-source`, React's debug source); drawn areas come as images after the text. Find each element's code from its source hint, or by searching for its text and selector; say which file you will change before you edit it.
+
 ## Decision records
 
 When the user saves an approved build (**Save to repo** on the contract chip), vc writes a decision record to `docs/decisions/NNNN-<mockup>.json` and `.md`, with the mockup copied beside it. A record owns the files its build changed. Read the `.json` for facts (`status`, `topic`, `pick`, `rows`, `code.files`); only `active` records bind. A `.md` with no `.json` is a legacy record: read it, but vc does not check it.

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import type { ShootFn } from "./browser.js";
+import type { ShootFn, ShotKind } from "./browser.js";
 import { SHOT_HEIGHT } from "../util/png-diff.js";
 import type { ScreenResult } from "../../shared/protocol.js";
 
@@ -13,6 +13,8 @@ export type DrawingDeps = {
   screenUrl: (file: string) => string | null;
   /** The app-session folder; crops go to its `drawings/`. */
   dir: string;
+  /** `page` for the user's live app (loopback only, through the page policy); screens are `mockup`. */
+  kind?: ShotKind;
 };
 
 export type CroppedDrawings = {
@@ -104,7 +106,7 @@ export async function cropDrawings(deps: DrawingDeps, file: string, shapes: Draw
       const width = Math.min(2560, Math.max(320, s.width));
       let img = shots.get(width);
       if (!img) {
-        const shot = await deps.shoot(url, { width, height: SHOT_HEIGHT, theme: "light", kind: "mockup", selectors: [], fullPage: true });
+        const shot = await deps.shoot(url, { width, height: SHOT_HEIGHT, theme: "light", kind: deps.kind ?? "mockup", selectors: [], fullPage: true });
         img = PNG.sync.read(shot.png);
         shots.set(width, img);
       }

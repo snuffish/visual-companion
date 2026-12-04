@@ -33,6 +33,7 @@ import { SessionFiles } from "../session/session-files.js";
 import { showScreenServer } from "../screens/show-screen.js";
 import { CompareBrowser, resolveChrome } from "../screens/browser.js";
 import { compareScreen } from "../screens/compare.js";
+import { codeSince } from "../screens/compare-code.js";
 import { diffScreens } from "../screens/screen-diff.js";
 import { cropDrawings, type DrawingShape } from "../screens/drawings.js";
 import { findContracts, findDecisionLines, lineage } from "../session/session-history.js";
@@ -267,6 +268,7 @@ async function main(): Promise<number> {
         approvedOrigins,
         askOrigin: (origin) => hub.cards.confirm("Compare: screenshot a local page", origin),
         head: () => headSha(hub.context.cwd),
+        code: async (base) => codeSince(await repoRoot(hub.context.cwd), base),
       },
       input,
     );
@@ -297,6 +299,13 @@ async function main(): Promise<number> {
   });
   await server.listen(args.port);
   process.stdout.write(`Visual Companion: ${server.url}\n`);
+  hub.live.configure({
+    proxy: server.live,
+    reservedPorts: () => server!.ports,
+    askOrigin: (origin) => hub.cards.confirm("Live: show a local app in the pane", origin),
+    // Drawn areas on the live app, cut from a shot of the page through compare_screen's browser.
+    crop: (url, shapes) => cropDrawings({ shoot: browser.shoot, screenUrl: () => url, dir: files.dir, kind: "page" }, "live.html", shapes),
+  });
   try {
     runFile = writeRunFile(artifacts, { pid: process.pid, port: server.ports[0]!, token: cliToken, cwd, repo: gitCommonDir(cwd), at: Date.now() });
   } catch (e) {
@@ -402,6 +411,7 @@ async function main(): Promise<number> {
           compare,
           confirm: (tool, detail) => hub.cards.confirm(tool, detail),
           drawings,
+          openLive: (url) => hub.live.open(url, "claude"),
           head: () => headSha(hub.context.cwd),
           why: async ({ path, line }) => {
             const here = hub.context.cwd;
@@ -598,6 +608,8 @@ async function main(): Promise<number> {
     },
     onSwitch: switchTo,
     frameCss: () => server!.frameCss(),
+    // The compare view's notes: drawn boxes cropped as show_screen crops them.
+    cropScreen: drawings,
     // The compare view's Diff: two of this session's own screens, through compare_screen's browser.
     diffScreens: (before, after, width) =>
       diffScreens({ shoot: browser.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),
