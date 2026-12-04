@@ -1,6 +1,6 @@
 # vc phase C: decisions that last
 
-**Status:** plan only, nothing built. Branch `claude/visual-companion-phase-c`, stacked on PR #15 (`f12d7de`). Open questions: user accepted every Rec.
+**Status:** C1–C7 built and dogfooded on branch `claude/visual-companion-phase-c`, draft PR #16 (base `claude/visual-companion-roadmap-gm4702`; #15 has since merged into `main`, and its last two commits are merged in here). Record 0002 is the dogfood record. Not run here: a full Claude session (no vc token in the build container), so C5's prompt index and edit note are checked by unit tests and the bundled CLI's types, not a live turn. Open questions: user accepted every Rec.
 **Inputs:** roadmap theme 3; code read at `f12d7de`.
 
 ## Goal
@@ -136,4 +136,7 @@ An approved decision stays true after the session:
 - **C1 `code.files`:** not `git diff agreedHead..approvedHead`. At approval the build is usually not committed yet (the user commits it with the record), so that range is often empty. The list is the files of the branch's own commits since `agreedHead` (`git log --first-parent --no-merges`, so a branch merged in meanwhile does not count; the dogfood showed a plain `git diff <agreedHead>` picking up all of #15's merge) plus uncommitted changes, joined with the files Claude's edit tools wrote while the contract was open (the PostToolUse hook now passes the file), minus `docs/decisions/`.
 - **C1 mockup copy:** `mockup.html` is the fragment exactly as Claude wrote it, not a wrapped page. `vc check --url` wraps it in the frame CSS and runtime from `dist/runtime`, as the app does, so the match is comparable with the approved one.
 - **C3 line rule:** a line belongs to a record when git blame's commit is after `agreedHead` and at or before the commit that added the record's JSON (any commit, or an uncommitted line, while the record is not committed). `approvedHead` is too early an upper bound for the same reason as above.
+- **C5 index order:** an index line lists code files before docs, tests and images, so the three it shows say where the decision lives.
+- **C6 chip hint:** the repository is looked up only when a contract reaches Approved unsaved (or the Decisions tab opens), not at Hub start: a git process at start made an existing `vc show` test race.
+- **Dogfood without `vc --dev`:** `vc` needs the token file before it listens, so the stand-in app was the real `AppServer` and web build on canned data (as `docs:screenshots` and the e2e harness run it), and the record came from the real Save to repo flow driven by a script.
 - **C3 "rows touching it":** rows have no file link, so `why` lists rows whose label or selector name (`#id`, `.class`, attribute value) appears in the file, or in the line asked about.

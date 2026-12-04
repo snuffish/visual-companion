@@ -15,8 +15,13 @@ const shortPick = (r: JsonRecord["record"]) => {
   return `picked ${p.choices.map((c) => p.labels?.[c] ?? c).join(", ")}`;
 };
 
-const fileList = (files: string[]) =>
-  files.length ? files.slice(0, FILES_PER_LINE).map((f) => `\`${f}\``).join(", ") + (files.length > FILES_PER_LINE ? ` +${files.length - FILES_PER_LINE}` : "") : "no files listed";
+/** Docs, tests and images say less about where a decision lives than code does: they go last. */
+const minor = (f: string) => /^(docs|tests?|scripts)\/|\.(md|png|jpe?g|svg)$|\.test\.|\.e2e\./.test(f);
+
+const fileList = (all: string[]) => {
+  const files = [...all.filter((f) => !minor(f)), ...all.filter(minor)];
+  return files.length ? files.slice(0, FILES_PER_LINE).map((f) => `\`${f}\``).join(", ") + (files.length > FILES_PER_LINE ? ` +${files.length - FILES_PER_LINE}` : "") : "no files listed";
+};
 
 /** One index line: id, topic, files, the pick. */
 export const indexLine = (f: JsonRecord) => `- ${f.id} ${f.record.topic}: ${fileList(f.record.code.files)}; ${shortPick(f.record)}`;

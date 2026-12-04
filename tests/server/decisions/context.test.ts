@@ -33,13 +33,13 @@ describe("server/decisions/context.ts", () => {
     expect(recordsIndex(tempDir())).toBe("");
     const root = repo([
       rec(1, { status: "superseded", supersededBy: "0002" }),
-      rec(2, { code: { agreedHead: null, approvedHead: null, files: ["a.ts", "b.ts", "c.ts", "d.ts"] } }),
+      rec(2, { code: { agreedHead: null, approvedHead: null, files: ["README.md", "a.ts", "b.ts", "docs/x.md", "c.ts"] } }),
       rec(3, { pick: null }),
     ]);
     const text = recordsIndex(root);
     expect(text).toContain("## Decisions already made in this repository");
     const lines = text.split("\n").filter((l) => l.startsWith("- "));
-    expect(lines).toEqual(["- 0003 topic-3: `src/f3.ts`; mockup agreed as shown", "- 0002 topic-2: `a.ts`, `b.ts`, `c.ts` +1; picked Icons"]);
+    expect(lines).toEqual(["- 0003 topic-3: `src/f3.ts`; mockup agreed as shown", "- 0002 topic-2: `a.ts`, `b.ts`, `c.ts` +2; picked Icons"]);
     const many = recordsIndex(repo(Array.from({ length: INDEX_MAX_LINES + 5 }, (_, i) => rec(i + 1))));
     const manyLines = many.split("\n").filter((l) => l.startsWith("- "));
     expect(manyLines).toHaveLength(INDEX_MAX_LINES + 1);
