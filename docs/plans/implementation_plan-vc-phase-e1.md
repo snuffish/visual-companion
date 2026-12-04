@@ -1,6 +1,7 @@
 # vc phase E1: a shared skill framework, then /vc:debug
 
 **Status:** built (E1.0 to E1.4 and docs); the checks under "Still open" need a real model session. User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
+**PRs:** #22 was merged (squash, `ce3d7e8`) at E1.3 `explain`; E1.3 `triage`, E1.4 and docs follow in a second PR from the same branch.
 **Inputs:** roadmap theme 6 and the skills ranking; the four skills in `src/plugin/skills/` read at `ce6599a`.
 
 ## Goal
