@@ -214,10 +214,11 @@ export class ScreenController {
     if (!found.screens.length) return;
     this.screens.restore(found, (o) => this.answerRestored(o));
     const n = found.screens.length;
-    const last = found.screens[n - 1]!.file;
+    const waiting = found.screens.filter((s) => s.waiting).map((s) => s.file);
+    const names = waiting.length > 1 ? `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)} are` : `${waiting[0]} is`;
     this.hub.transcript().addNotice(
-      found.pending
-        ? `Brought back ${n === 1 ? "the screen" : `${n} screens`} from before vc stopped. ${last} is waiting again: Send gives your answer to Claude as a message.`
+      waiting.length
+        ? `Brought back ${n === 1 ? "the screen" : `${n} screens`} from before vc stopped. ${names} waiting again: Send gives your answer to Claude as a message.`
         : `Brought back ${n === 1 ? "the screen" : `${n} screens`} from before vc stopped.`,
     );
     this.hub.rehello();

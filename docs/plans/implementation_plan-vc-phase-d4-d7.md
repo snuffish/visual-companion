@@ -147,6 +147,12 @@
 - The card sits under the pick in the queue, not beside it: the queue runs the pane's full width.
 - "Update the roadmap page" (step 9): there is no roadmap page in the repository; the user guide gained the inbox, Accept recommended, confidence, the subagent Stop and note, and the Live pane's records instead.
 
+## Follow-ups after #20
+
+- **Restore:** every screen of main's that still waited comes back after a restart, not only the last one shown. Before, a subagent's screen shown after main's made main's look closed, and the subagent's came back as main's. The shown log line now says `asker: "subagent"` (never brought back) and `done: true` for a restored screen that no longer waits, so a later restart leaves it closed. Since main has one open screen at a time, in practice that is main's screen plus nothing else; restored ones keep their first `at` for inbox order.
+- **Live why:** a pick matched by selector whose page has gone from the frame says "Its page is no longer open…" instead of "Looking…" forever.
+- **Shortcuts dialog:** a fixed "Pane" section lists L, I and Shift+R. The keys live in `src/web/chrome/pane-keys.ts`; they stay in the pane scope and cannot be rebound.
+
 ## Security notes
 
 - The asker label comes from the SDK stream, not from the screen's HTML. A screen cannot claim to be from main.

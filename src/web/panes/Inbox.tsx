@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Asker, ScreenCard } from "../../shared/protocol";
 import { Kbd } from "../chrome/Hotkeys";
 
-/** The pane's own key for the inbox list (pane scope, not an app hotkey). */
-export const INBOX_KEY = "I";
+import { INBOX_KEY } from "../chrome/pane-keys";
+/** The pane's own key (src/web/chrome/pane-keys.ts). */
+export { INBOX_KEY };
 
 /** Main, a subagent's description, or Terminal. */
 export function askerTag(a: Asker | undefined): string {

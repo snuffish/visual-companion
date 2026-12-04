@@ -4,8 +4,9 @@ import { Kbd } from "../chrome/Hotkeys";
 import { CAPS, type LiveCard, type LiveWhyRecord } from "../../shared/protocol";
 import { LIVE_MAX_ANNOTATIONS, VIEWPORTS, frameKeyEvent, liveMessage, type DrawTool, type LiveAnnotation, type LiveMode, type LiveParentMsg } from "../../shared/frame-protocol";
 
-/** The pane's key for Live (the pane's hotkey scope, not an app hotkey). */
-export const LIVE_KEY = "L";
+import { LIVE_KEY } from "../chrome/pane-keys";
+/** The pane's own key (src/web/chrome/pane-keys.ts). */
+export { LIVE_KEY };
 
 type Props = {
   live: LiveCard | null;
@@ -51,8 +52,10 @@ export function whyRecords(answer: LiveWhyAnswer, hits: string[] | undefined): L
 }
 
 /** The card beside a picked element: the decision records that put it there, or why there are none. */
-function WhyCard({ answer, hits, onOpenRecord }: { answer: LiveWhyAnswer | undefined; hits: string[] | undefined; onOpenRecord?: (id: string) => void }) {
+function WhyCard({ answer, hits, gone, onOpenRecord }: { answer: LiveWhyAnswer | undefined; hits: string[] | undefined; gone: boolean; onOpenRecord?: (id: string) => void }) {
   const records = answer ? whyRecords(answer, hits) : null;
+  // Matching by selector needs the element's page; once the frame has moved on there is nothing to test.
+  if (answer && !records && gone) return <div className="live-why muted">Its page is no longer open, so it cannot be matched. Pick it again on that page to see its decision.</div>;
   if (!answer || !records) return <div className="live-why muted">Looking for the decision behind it…</div>;
   if (!records.length) return <div className="live-why muted">{answer.note ?? "No decision record is behind this element."}</div>;
   return (
@@ -207,7 +210,7 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
     for (const { load, item } of items) {
       const a = why[item.id];
       if (item.kind !== "pick" || !a || a.via !== "selector" || matchAsked.current.has(item.id)) continue;
-      // Only this load's frame has the element; a pick on an earlier page keeps "looking" until it is gone.
+      // Only this load's frame has the element; a pick on an earlier page says so on its card.
       if (load !== queue.current) continue;
       matchAsked.current.add(item.id);
       const rows = a.records.flatMap((r) => r.rows.flatMap((row) => (row.selector ? [{ key: `${r.id}:${row.id}`, selector: row.selector }] : [])));
@@ -341,7 +344,7 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
               <button aria-label={`Remove note ${i + 1}`} title="Remove" onClick={() => remove(load, item)}>
                 ×
               </button>
-              {item.kind === "pick" && onWhy && <WhyCard answer={why?.[item.id]} hits={hits[item.id]} onOpenRecord={onOpenRecord} />}
+              {item.kind === "pick" && onWhy && <WhyCard answer={why?.[item.id]} hits={hits[item.id]} gone={load !== queue.current} onOpenRecord={onOpenRecord} />}
             </li>
           ))}
         </ol>

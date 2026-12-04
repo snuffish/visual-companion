@@ -24,8 +24,9 @@ export type ScreenPaneHandle = {
   accept: () => Promise<Collected | null>;
 };
 
-/** The pane's own key for Accept recommended (pane scope; never from inside the frame, since it sends). */
-export const ACCEPT_KEY = "Shift+R";
+import { ACCEPT_KEY } from "../chrome/pane-keys";
+/** The pane's own key (src/web/chrome/pane-keys.ts). */
+export { ACCEPT_KEY };
 
 /** What the user has put on a screen, to tell a touched one from a fresh one (ranks and sliders start set). */
 function inputSig(s: ScreenState): string {
