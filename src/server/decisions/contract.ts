@@ -25,9 +25,14 @@ export const ContractRowSchema = z.strictObject({
 });
 export type ContractRow = z.infer<typeof ContractRowSchema>;
 
+/** A record topic: what the decision is about, shared by the records that supersede each other. */
+export const TOPIC = /^[a-z0-9][a-z0-9-]{0,59}$/;
+
 export const ContractInputSchema = z.strictObject({
   screen: z.string(),
   rows: z.array(ContractRowSchema).min(1).max(CONTRACT_MAX_ROWS),
+  topic: z.string().regex(TOPIC, "topic: lower-case letters, digits and -, at most 60").optional(),
+  supersedes: z.string().regex(/^\d{1,4}$/, "supersedes: a record number such as 0003").optional(),
 });
 
 export type ContractRowState = ContractRow & { agreed: boolean; note: string };
@@ -46,7 +51,18 @@ export type Contract = {
   session?: string | null;
   /** Where "Save to repo" wrote its decision record, relative to the repository root. */
   recorded?: string;
+  /** HEAD when the user agreed the contract (null outside git): the build's changes are counted from here. */
+  agreedHead?: string | null;
+  /** Files Claude's edit tools wrote while the contract was agreed and not yet approved (absolute paths). */
+  edited?: string[];
+  /** The record topic Claude named; else the mockup's stem without `-vN`. */
+  topic?: string;
+  /** The record number Claude said this build replaces; else Save to repo looks for one by topic. */
+  supersedes?: string;
 };
+
+/** Most edited files a contract keeps; the record also reads the git diff. */
+const MAX_EDITED = 500;
 
 const ORDER: ContractState[] = ["proposed", "agreed", "built", "compared", "approved"];
 
@@ -54,6 +70,8 @@ const ORDER: ContractState[] = ["proposed", "agreed", "built", "compared", "appr
 export class ContractStore {
   private byScreen = new Map<string, Contract>();
   private active: string | null = null;
+  /** The decision record a save of an approved contract would supersede (set by the Hub). */
+  supersedeHint: (c: Contract) => string | null = () => null;
 
   constructor(
     private files: SessionFiles,
@@ -79,6 +97,8 @@ export class ContractStore {
     if (!c) return null;
     const status: ContractStatus = { screen: c.screen, state: c.state, rows: c.rows.length, open: c.rows.filter((r) => !r.agreed).length };
     if (c.recorded) status.recorded = c.recorded;
+    const supersedes = c.state === "approved" && !c.recorded ? this.supersedeHint(c) : null;
+    if (supersedes) status.supersedes = supersedes;
     return status;
   }
 
@@ -113,10 +133,17 @@ export class ContractStore {
     return true;
   }
 
-  /** Code was written after the active contract was agreed. */
-  markBuilt(): void {
+  /**
+   * Code was written after the active contract was agreed: it moves to built, and the file is kept
+   * for the decision record (until the build is approved).
+   */
+  markBuilt(path: string | null = null): void {
     const c = this.current();
-    if (c?.state === "agreed") this.advance(c.screen, "built");
+    if (!c || (c.state !== "agreed" && c.state !== "built" && c.state !== "compared")) return;
+    const edited = c.edited ?? [];
+    const add = path && !edited.includes(path) && edited.length < MAX_EDITED;
+    if (c.state === "agreed") this.save({ ...c, state: "built", updatedAt: Date.now(), ...(add ? { edited: [...edited, path] } : {}) });
+    else if (add) this.save({ ...c, edited: [...edited, path] });
   }
 
   /** A new session: the chip starts empty. Saved contracts stay on disk. */
@@ -186,10 +213,16 @@ const zodMessage = (e: z.ZodError) =>
     .join("; ");
 
 /** submit_contract: checks the rows, shows them as a screen and stores what the user agreed. */
-export async function submitContract(broker: ScreenBroker, store: ContractStore, files: SessionFiles, raw: unknown): Promise<ContractToolResult> {
+export async function submitContract(
+  broker: ScreenBroker,
+  store: ContractStore,
+  files: SessionFiles,
+  raw: unknown,
+  opts: { head?: () => Promise<string | null> } = {},
+): Promise<ContractToolResult> {
   const parsed = ContractInputSchema.safeParse(raw);
   if (!parsed.success) throw new Error(`The contract is malformed: ${zodMessage(parsed.error)}`);
-  const { screen, rows } = parsed.data;
+  const { screen, rows, topic, supersedes } = parsed.data;
   if (!SCREEN_FILE.test(screen) || GENERATED_SCREEN.test(screen)) throw new Error(`screen must be the file name of a mockup you showed, got "${screen}"`);
   if (!broker.history().some((s) => s.file === screen)) throw new Error(`${screen} has not been shown in this session; show the mockup with show_screen first`);
   const ids = new Set(rows.map((r) => r.id));
@@ -207,7 +240,20 @@ export async function submitContract(broker: ScreenBroker, store: ContractStore,
   const f = outcome.result.fields;
   const merged: ContractRowState[] = rows.map((r, i) => ({ ...r, agreed: f[`r${i}`] === "true", note: (f[`r${i}-note`] ?? "").trim() }));
   const state: ContractState = merged.every((r) => r.agreed) ? "agreed" : "proposed";
-  store.save({ screen, version: (before?.version ?? 0) + 1, state, reminded: false, file, rows: merged, updatedAt: Date.now() });
+  // The build is counted from the commit the contract was agreed at.
+  const agreedHead = state === "agreed" ? await (opts.head ?? (async () => null))().catch(() => null) : null;
+  store.save({
+    screen,
+    version: (before?.version ?? 0) + 1,
+    state,
+    reminded: false,
+    file,
+    rows: merged,
+    updatedAt: Date.now(),
+    ...(state === "agreed" ? { agreedHead } : {}),
+    ...(topic ? { topic } : before?.topic ? { topic: before.topic } : {}),
+    ...(supersedes ? { supersedes: supersedes.padStart(4, "0") } : before?.supersedes ? { supersedes: before.supersedes } : {}),
+  });
   return {
     status: "sent",
     file,

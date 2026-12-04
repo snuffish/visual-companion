@@ -575,6 +575,10 @@ function AppBody({ connect }: { connect: boolean }) {
           onContinue={(sessionId) => send({ type: "switch-session", sessionId })}
           onNew={() => send({ type: "new-session" })}
           onClose={() => setHistoryOpen(false)}
+          records={state.records}
+          record={state.record}
+          onListRecords={() => send({ type: "list-records" })}
+          onOpenRecord={(id) => send({ type: "open-record", id })}
         />
       )}
       {state.error && (

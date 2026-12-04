@@ -1,4 +1,4 @@
-import { EMPTY_USAGE, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
+import { EMPTY_USAGE, type RecordSummary, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
 
 /** A pixel diff of two screens in the compare view, keyed `before|after`. */
 export type DiffEntry = { loading: true } | { diff: ScreenDiffResult } | { error: string };
@@ -38,6 +38,9 @@ export type State = {
   hellos: number;
   /** The current build contract, for the header chip. */
   contract: ContractStatus | null;
+  /** History's Decisions tab: the repository's records (null until asked) and the record opened last. */
+  records: { root: string; list: RecordSummary[] } | null;
+  record: { id: string; md: string; mockupUrl: string | null } | null;
   /** Stopped, and the session can be started again in place: the pane offers Resume. */
   resumable: boolean;
   /** Model, effort and mode in effect, for the session menu; null until the first hello. */
@@ -69,6 +72,8 @@ export const initialState: State = {
   sessionMatches: null,
   hellos: 0,
   contract: null,
+  records: null,
+  record: null,
   exported: null,
   resumable: false,
   settings: null,
@@ -175,6 +180,10 @@ export function reduce(s: State, a: Action): State {
       return { ...s, preview: { sessionId: a.sessionId, cwd: a.cwd, messages: a.messages }, previewRequest: s.previewRequest?.sessionId === a.sessionId ? null : s.previewRequest };
     case "session-matches":
       return { ...s, sessionMatches: { query: a.query, matches: a.matches } };
+    case "records":
+      return { ...s, records: { root: a.root, list: a.records } };
+    case "record":
+      return { ...s, record: { id: a.id, md: a.md, mockupUrl: a.mockupUrl } };
   }
 }
 
