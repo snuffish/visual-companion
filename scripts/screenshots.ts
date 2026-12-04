@@ -22,6 +22,7 @@ import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
 import { BOXES, GAPS, GAPS_WHY, gapsPage, MAP_LANES, MAP_TOP, mapScreen } from "../tests/e2e/testgap-screens.js";
+import { atPort, checkBoard, CHECKS, DESIGN_WHY, DESIGNS, FIRST_RUN, LABELS, optionsScreen, RESOURCE } from "../tests/e2e/api-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "docs", "images");
@@ -852,6 +853,42 @@ const STAGES: Stage[] = [
       await frame.locator('[data-choice="g2-later"]').click();
       await frame.locator('textarea[name="g2-note"]').fill("Discounts are being rewritten next sprint");
       await frame.locator("#g1 pre").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-api",
+    setup: (hub) => {
+      intro(hub, "/vc:api orders: page GET /orders, at most 50 per page", "Three designs are on screen, one block per endpoint. Take an endpoint from another design with its Use this button.", [
+        "Read openapi.json",
+        "Bash rg -l /orders --glob '!src/**' .",
+      ]);
+      void hub.screens.show("api-orders-options.html", optionsScreen(RESOURCE, LABELS, DESIGNS, DESIGN_WHY));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="a"] h3').first().click();
+      await frame.locator("#post-orders-b").hover();
+      await frame.locator("#post-orders-b .vc-part-use").click();
+      await frame.locator('[data-choice="a"]').scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-api-check",
+    setup: (hub) => {
+      intro(hub, "/vc:api orders: page GET /orders, at most 50 per page", "The check board is on screen: each request of the plan against the build on 127.0.0.1, one row per contract row. GET /orders?limit=51 should be a 400.", [
+        "Bash PORT=0 npm start",
+        "Bash curl -sS -X GET -w '\\n%{http_code}' http://127.0.0.1:41873/orders?limit=2",
+      ]);
+      const checks = atPort(CHECKS, "41873").map((c, i) => ({ ...c, got: FIRST_RUN[i] }));
+      void hub.screens.show("api-orders-check.html", checkBoard(RESOURCE, checks), undefined, { wait: false });
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="c1-fix"]').click();
+      await frame.locator('textarea[name="c1-note"]').fill("51 must be a 400");
+      await frame.locator("#c1").scrollIntoViewIfNeeded();
       await page.mouse.move(100, 500);
     },
   },

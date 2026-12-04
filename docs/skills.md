@@ -11,6 +11,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:debug <symptom>`](#vcdebug) | Finding a bug's cause before fixing it | The cause, a fix you picked and its regression test | Only the probes you send, removed again; then the fix |
 | [`/vc:onboard [<role or goal>]`](#vconboard) | Learning a repo you are new to | A route you marked stop by stop, and your first task | No, unless you ask for `ONBOARDING.md` |
 | [`/vc:testgap [<folder>]`](#vctestgap) | Finding where tests are missing, riskiest first | Gaps you marked Write, Later or Skip, each with a test sketch | No |
+| [`/vc:api <route or resource>`](#vcapi) | Changing an HTTP API: paths, shapes, status codes | An agreed contract, and the build checked against it request by request | Yes, after the contract is agreed |
 
 The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
 
@@ -184,6 +185,22 @@ Claude edits nothing in the project, except `ONBOARDING.md` when you turn the sw
 
 4. **Record.** `testgap-<folder>.md`: where the coverage came from, and each gap with its risk, pick, note and sketch. Claude lists the **Write** gaps in chat; writing the tests is a separate request. Run `/vc:testgap` on the same folder again and skipped files stay out unless they changed since, and gaps that have a test now are done.
 
+## /vc:api
+
+`/vc:api <route, resource or OpenAPI file>` changes an HTTP API with you: its endpoints and shapes first, then designs to pick or mix per endpoint, a contract you agree row by row, and the build checked against it with real requests. With no argument, Claude asks in chat which API and what should change. Nothing in the project changes before the contract is agreed.
+
+![Three designs for the orders API, one block per endpoint; A, cursor pages, is picked, and its POST /orders is taken from B, which keeps the error string the mobile app shows](images/skill-api.png)
+
+1. **Read.** The OpenAPI file when there is one, otherwise the route handlers; the files that call each endpoint; and how the repo starts the API. No screen.
+2. **Endpoints.** One box per endpoint with its parameters, request body, each status code with its response shape, and who calls it. Comment on an endpoint to say what must not change or who depends on it, draw an arrow to move a field, and correct the change in the field below.
+3. **Designs.** Two to four designs, each with one block per endpoint it touches, breaking changes marked with the callers they break. Rate them, and take one endpoint from another design with **Use this …**; with **Show combined** on, Claude goes on with that combination, otherwise it shows it first (see [Mixed picks](guide.md#mixed-picks-are-shown-before-they-are-built)).
+4. **Contract.** The agreed design with its check plan: the command that starts the API, and each request it will send afterwards, as an exact `curl` to `127.0.0.1`, with the status and fields it expects; requests that write are marked. Your send approves exactly these. Then the [build contract](guide.md#build-contract), one row per endpoint: the path as the region, method and path as the label, the request and response shape as the content, the status codes as the look, and the old shape it replaces. Flag wrong rows until every row is agreed.
+5. **Build, then check.** Claude builds the handlers, the OpenAPI file and the tests, starts the API on a free local port and sends the plan's requests, filling in a board as they come back: per row ✓ when the status and fields match, ✗ with what differs. Each ✗ row gets a card: **Fix** changes the build and checks again on a new version of the board; **Accept** keeps it, with your note. Requests go only to `localhost`, `127.0.0.1` or `[::1]`. There is no pixel compare for an API, so the contract chip stays at **Built** and **Save to repo** is not offered.
+
+   ![The check board: six requests in three contract rows; GET /orders?limit=51 expected 400 and got 200, so row 1 is ✗ with a card picked Fix and the note "51 must be a 400"](images/skill-api-check.png)
+
+6. **Record.** `api-<slug>.md`: the endpoints before, the design and any mix, the agreed rows, each check with its result, the ✗ rows you accepted, and the callers a breaking change touches. Run `/vc:api` on the same resource again and a board with open ✗ rows picks up there.
+
 ## Files the skills write
 
 All of these sit in the session's artifact folder (see [Screens](guide.md#screens)), except the decision record, which goes into the project.
@@ -201,5 +218,6 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `onboard-<slug>.md` | `/vc:onboard` | The role and task, the route with each stop's mark, the stops still open |
 | `ONBOARDING.md` | `/vc:onboard`, only when you turn it on | The same, in the project; never committed by vc |
 | `testgap-<folder>.md` | `/vc:testgap` | The coverage source, and each gap's risk, pick, note and test sketch |
+| `api-<slug>.md` | `/vc:api` | The design and mix, the agreed contract rows, each check with its result, accepted ✗ rows |
 
 The `.md` records are written by vc's `save_skill_record` tool, one per skill and slug (a later run replaces it), and each save adds a `skill-record` line to `results.jsonl`. To write a skill of your own on the same parts, see [Writing a vc skill](writing-skills.md).
