@@ -22,6 +22,7 @@ import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
 import { BOXES, GAPS, GAPS_WHY, gapsPage, MAP_LANES, MAP_TOP, mapScreen } from "../tests/e2e/testgap-screens.js";
+import { CAUSES_REC, causesScreen, FACTORS, INCIDENT, TITLE, timelineEvents, timelineScreen } from "../tests/e2e/postmortem-screens.js";
 import { batches, CARD_INFO, packages, packagesPage, planScreen, type Outdated } from "../tests/e2e/upgrade-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -860,6 +861,53 @@ const STAGES: Stage[] = [
       await frame.locator('[data-choice="g2-later"]').click();
       await frame.locator('textarea[name="g2-note"]').fill("Discounts are being rewritten next sprint");
       await frame.locator("#g1 pre").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-postmortem",
+    setup: (hub) => {
+      intro(hub, "/vc:postmortem checkout-prices", "The timeline is on screen: the commits, deploy tags, your log and the alert, by time in UTC. Correct anything in place with Edit.", [
+        "Bash git log --since=2026-11-20T13:09Z --until=2026-11-20T14:36Z",
+      ]);
+      void hub.screens.show(`postmortem-${INCIDENT}-timeline.html`, timelineScreen(TITLE, timelineEvents({ badSha: "d5c87f5", revertSha: "bab63fe", tag1: "deploy-2026-11-20.1", tag2: "deploy-2026-11-20.2" })));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await page.getByRole("button", { name: "✏ Edit", exact: true }).click();
+      await frame.locator("#t4-time").click();
+      await page.keyboard.press("End");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("2");
+      await page.keyboard.press("Enter");
+      await frame.locator("body").press("Escape");
+      await frame.locator('textarea[name="missing"]').fill("14:20 Support reported customers charged the old price");
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-postmortem-causes",
+    setup: (hub) => {
+      intro(hub, "/vc:postmortem checkout-prices", "The causes are on screen: the events above, three factors below with my weights. f1 looks like the root. Draw an arrow from a cause to what it caused.");
+      const events = timelineEvents({ badSha: "d5c87f5", revertSha: "bab63fe", tag1: "deploy-2026-11-20.1", tag2: "deploy-2026-11-20.2" })
+        .filter((e) => [1, 3, 4, 6, 7].includes(e.k))
+        .map((e) => (e.k === 4 ? { ...e, time: "14:12" } : e));
+      void hub.screens.show(`postmortem-${INCIDENT}-causes.html`, causesScreen(TITLE, events, FACTORS, CAUSES_REC));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="f1-root"]').click();
+      await frame.locator("#l-events").scrollIntoViewIfNeeded();
+      await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
+      await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
+      const from = (await frame.locator("#t1").boundingBox())!;
+      const to = (await frame.locator("#f1 > h3.wf-title").boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height - 8);
+      await page.mouse.down();
+      await page.mouse.move(to.x + 160, to.y + to.height / 2, { steps: 8 });
+      await page.mouse.up();
+      await frame.locator(".vc-box-note textarea").fill("this commit brought the cache");
+      await page.getByRole("button", { name: /Drawing/ }).click();
       await page.mouse.move(100, 500);
     },
   },
