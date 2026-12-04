@@ -12,8 +12,8 @@ const C = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
 const now = Date.now();
 // Both active a moment ago, so both are Today; B is the newer one.
 const sessions: SessionSummary[] = [
-  { sessionId: B, title: "Other project work", cwd: "/p/other", lastModified: now - 1000, gitBranch: "feat" },
-  { sessionId: A, title: "This one", cwd: "/p/here", lastModified: now - 2000, gitBranch: null },
+  { sessionId: B, title: "Other project work", cwd: "/p/other", lastModified: now - 1000, gitBranch: "feat", screens: 2 },
+  { sessionId: A, title: "This one", cwd: "/p/here", lastModified: now - 2000, gitBranch: null, screens: 0 },
 ];
 
 describe("history state", () => {
@@ -49,7 +49,7 @@ describe("history state", () => {
 
   it("groups by time: Today, This week, Older, newest first, empty groups left out", () => {
     const noon = new Date(2026, 11, 4, 12).getTime();
-    const at = (id: string, t: number): SessionSummary => ({ sessionId: id, title: id, cwd: "/p", lastModified: t, gitBranch: null });
+    const at = (id: string, t: number): SessionSummary => ({ sessionId: id, title: id, cwd: "/p", lastModified: t, gitBranch: null, screens: 0 });
     const list = [at("old", noon - 30 * 86_400_000), at("morning", noon - 3600_000), at("tuesday", noon - 2 * 86_400_000), at("lunch", noon - 60_000)];
     expect(groupByTime(list, noon).map(([k, l]) => [k, l.map((s) => s.sessionId)])).toEqual([
       ["Today", ["lunch", "morning"]],
@@ -165,7 +165,7 @@ describe("HistoryPanel", () => {
   });
 
   it("folds and unfolds a time group; Older starts folded with its count", () => {
-    const old: SessionSummary = { sessionId: C, title: "Ancient", cwd: "/p/here", lastModified: now - 60 * 86_400_000, gitBranch: null };
+    const old: SessionSummary = { sessionId: C, title: "Ancient", cwd: "/p/here", lastModified: now - 60 * 86_400_000, gitBranch: null, screens: 0 };
     panel({ sessions: [...sessions, old] });
     const older = screen.getByRole("button", { name: /Older/ });
     expect(older.getAttribute("aria-expanded")).toBe("false");
@@ -273,6 +273,14 @@ describe("HistoryPanel", () => {
     box().blur();
     fireEvent.keyDown(document.body, { key: "/", code: "Slash" });
     expect(document.activeElement).toBe(box());
+  });
+
+  it("marks sessions that showed screens, in the list and the preview", () => {
+    panel();
+    expect(itemOf(B).querySelector(".history-screens")?.getAttribute("aria-label")).toBe("2 screens");
+    expect(itemOf(A).querySelector(".history-screens")).toBeNull();
+    fireEvent.click(screen.getByText("Other project work"));
+    expect(document.querySelector(".history-preview .history-screens")?.textContent).toContain("2");
   });
 
   it("scrolls a loaded conversation to its end", () => {

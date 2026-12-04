@@ -141,7 +141,15 @@ export const EMPTY_USAGE: UsageInfo = {
 export type SlashCommandInfo = { name: string; description: string; argumentHint: string };
 
 /** A past Claude Code session, as the History panel lists it. */
-export type SessionSummary = { sessionId: string; title: string; cwd: string; lastModified: number; gitBranch: string | null };
+export type SessionSummary = {
+  sessionId: string;
+  title: string;
+  cwd: string;
+  lastModified: number;
+  gitBranch: string | null;
+  /** Screens vc showed in the session whose files still exist: what a Continue here brings back. */
+  screens: number;
+};
 
 /** A past session whose conversation mentions the searched words, with the words in context. */
 export type SessionMatch = { sessionId: string; snippet: string };
@@ -218,7 +226,7 @@ export type ClientMsg =
   /** `runId` is the id useChat made for this turn; the server puts it on the turn's chunks. */
   | { type: "send"; text: string; runId?: string; images?: ImageInput[] }
   | { type: "answer"; id: string; answer: ApprovalAnswer | QuestionAnswer | TrustAnswer }
-  | { type: "screen-submit"; id: string; result: unknown }
+  | { type: "screen-submit"; id: string; result: unknown; images?: ImageInput[] }
   | { type: "screen-event"; id: string; event: unknown }
   /** Stop the current turn: deny open cards, cancel a waiting screen, interrupt Claude. */
   | { type: "interrupt" }

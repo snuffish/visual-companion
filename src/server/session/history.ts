@@ -14,8 +14,11 @@ export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export type ListFn = (opts: { limit: number }) => Promise<SDKSessionInfo[]>;
 export type MessagesFn = (id: string) => Promise<SessionMessage[]>;
 
-/** Every project's sessions, newest first; sessions with no folder are left out (nothing to continue in). */
-export async function listHistory(list: ListFn = (o) => listSessions(o)): Promise<SessionSummary[]> {
+/**
+ * Every project's sessions, newest first; sessions with no folder are left out (nothing to continue in).
+ * `screens` counts the screens vc showed per session.
+ */
+export async function listHistory(list: ListFn = (o) => listSessions(o), screens: ReadonlyMap<string, number> = new Map()): Promise<SessionSummary[]> {
   const all = await list({ limit: LIST_LIMIT });
   return all
     .filter((s) => typeof s.cwd === "string" && s.cwd)
@@ -25,6 +28,7 @@ export async function listHistory(list: ListFn = (o) => listSessions(o)): Promis
       cwd: s.cwd!,
       lastModified: s.lastModified,
       gitBranch: s.gitBranch ?? null,
+      screens: screens.get(s.sessionId) ?? 0,
     }))
     .sort((a, b) => b.lastModified - a.lastModified);
 }

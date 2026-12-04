@@ -42,10 +42,10 @@ describe("server/history.ts", () => {
         { sessionId: "x", summary: "No folder", lastModified: 9 },
       ] as SDKSessionInfo[],
     );
-    const out = await listHistory(list);
+    const out = await listHistory(list, new Map([[ID2, 3]]));
     expect(out.map((s) => s.title)).toEqual(["New one", "Old one"]);
-    expect(out[0]).toMatchObject({ cwd: "/b", gitBranch: "main" });
-    expect(out[1]!.gitBranch).toBeNull();
+    expect(out[0]).toMatchObject({ cwd: "/b", gitBranch: "main", screens: 3 });
+    expect(out[1]).toMatchObject({ gitBranch: null, screens: 0 });
   });
 
   it("findInTranscript matches conversation text in any case, never tool output, harness text or subagent turns", () => {
@@ -99,7 +99,7 @@ describe("server/hub.ts history", () => {
     const { hub, client, got } = setup();
     hub.configure({
       history: {
-        list: async () => [{ sessionId: ID2, title: "t", cwd: "/b", lastModified: 1, gitBranch: null }],
+        list: async () => [{ sessionId: ID2, title: "t", cwd: "/b", lastModified: 1, gitBranch: null, screens: 0 }],
         preview: async () => ({ cwd: "/b", messages: [] }),
       },
     });

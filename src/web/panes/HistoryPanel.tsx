@@ -3,7 +3,7 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SEARCH_MIN, type SessionMatch, type SessionSummary } from "../../shared/protocol";
 import { ChatItem } from "../chat/ChatItem";
-import { OverlayScope } from "../chrome/Hotkeys";
+import { Kbd, OverlayScope } from "../chrome/Hotkeys";
 
 export type HistoryProps = {
   sessions: SessionSummary[] | null;
@@ -79,6 +79,17 @@ export function HistoryPanel(props: HistoryProps) {
     <OverlayScope scope="history">
       <HistoryBody {...props} />
     </OverlayScope>
+  );
+}
+
+/** Marks a session that showed screens; Fork and continue brings them back. Nothing for a session with none. */
+function ScreensBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  const label = count === 1 ? "1 screen" : `${count} screens`;
+  return (
+    <span className="history-screens" title={`${label}: Fork and continue brings them back`} aria-label={label}>
+      ▣ {count}
+    </span>
   );
 }
 
@@ -291,6 +302,7 @@ function HistoryBody(props: HistoryProps) {
             </button>
             <button className="btn-ghost" onClick={props.onClose} aria-label="Close history">
               ✕
+              <Kbd hotkey="Escape" />
             </button>
           </div>
           <div className="history-folder-row">
@@ -354,6 +366,7 @@ function HistoryBody(props: HistoryProps) {
                       >
                         <span className="history-row">
                           <span className="history-title">{s.title}</span>
+                          <ScreensBadge count={s.screens} />
                           <span className="history-time">{ago(s.lastModified)}</span>
                         </span>
                         <span className="history-meta">
@@ -413,7 +426,10 @@ function HistoryBody(props: HistoryProps) {
           <>
             <div className="history-preview-head">
               <div>
-                <div className="history-preview-title">{chosen.title}</div>
+                <div className="history-title-row">
+                  <div className="history-preview-title">{chosen.title}</div>
+                  <ScreensBadge count={chosen.screens} />
+                </div>
                 <div className="history-meta">
                   {chip(chosen.cwd)}
                   {[chosen.gitBranch, ago(chosen.lastModified)].filter(Boolean).join(" · ")}
@@ -430,6 +446,7 @@ function HistoryBody(props: HistoryProps) {
                 </div>
                 <button className="btn-blue history-fork" disabled={!canContinue} onClick={continueChosen}>
                   {switching ? "Forking…" : "Fork and continue"}
+                  <Kbd hotkey="Enter" />
                 </button>
               </div>
             </div>

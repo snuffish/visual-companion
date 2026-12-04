@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,7 @@ import { Hub, type SwitchTarget } from "../session/hub.js";
 import { IdleWatch, installStopHandlers } from "./lifecycle.js";
 import { lockFork } from "./lock.js";
 import { openBrowser } from "./open.js";
-import { findScreens } from "../screens/screen-log.js";
+import { findScreens, screenCounts } from "../screens/screen-log.js";
 import { SessionFiles } from "../session/session-files.js";
 import { showScreenServer } from "../screens/show-screen.js";
 import { CompareBrowser, resolveChrome } from "../screens/browser.js";
@@ -59,6 +59,19 @@ export function artifactRoot(cwd: string, env = process.env): string {
     /* not a git repo: use the folder name */
   }
   return join(env.AGENT_ARTIFACTS_DIR || join(homedir(), ".cache", "agent-artifacts"), repo);
+}
+
+/** Every repo's `<artifact-dir>`, for counting screens across projects in the History panel. */
+export function artifactRoots(env = process.env): string[] {
+  if (env.VC_ARTIFACT_DIR) return [env.VC_ARTIFACT_DIR];
+  const base = env.AGENT_ARTIFACTS_DIR || join(homedir(), ".cache", "agent-artifacts");
+  try {
+    return readdirSync(base, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => join(base, d.name));
+  } catch {
+    return [];
+  }
 }
 
 export function claudePath(env = process.env): string {
@@ -482,7 +495,7 @@ async function main(): Promise<number> {
   hub.configure({
     history: {
       list: async () => {
-        const sessions = await listHistory();
+        const sessions = await listHistory(undefined, screenCounts([...artifactRoots(), files.root]));
         listed = sessions.map((s) => s.sessionId);
         return sessions;
       },

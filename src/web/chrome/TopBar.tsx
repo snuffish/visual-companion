@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useAppHotkeys, useFormatForDisplay } from "@tanstack/react-hotkeys";
 import type { AuthState, UsageInfo } from "../../shared/protocol";
-import { HotkeyHint } from "./Hotkeys";
+import { Kbd } from "./Hotkeys";
 import { UsageMeter } from "./UsageMeter";
 
 export function TopBar(props: {
@@ -72,17 +72,19 @@ export function TopBar(props: {
       )}
       {props.onShortcuts && (
         <button
-          className="btn-ghost"
+          className="btn-ghost btn-shortcuts"
           onClick={props.onShortcuts}
           aria-label="Keyboard shortcuts"
           title={shortcutsKey ? `Keyboard shortcuts (${format(shortcutsKey)})` : "Keyboard shortcuts"}
         >
-          ⌨
+          {/* The key is the icon; with no key bound, the keyboard sign stands in. */}
+          {shortcutsKey ? <Kbd hotkey={shortcutsKey} /> : "⌨"}
         </button>
       )}
       {!props.handedOver && (
         <button className={props.backPressed ? "btn-ghost pressed" : "btn-ghost"} onClick={props.onBack} disabled={props.stopped}>
-          ⟲ Back to CLI<HotkeyHint hotkey={hotkeys["app.back"]} />
+          ⟲ Back to CLI
+          <Kbd hotkey={hotkeys["app.back"]} />
         </button>
       )}
     </div>

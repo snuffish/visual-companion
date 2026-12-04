@@ -2,3 +2,6 @@
 - Run `npm run build` before `npm run test:e2e`.
 - Regenerate `docs/images` with `npm run docs:screenshots`.
 - Run `npm run build` once before `vc --dev`; server changes still need a vc restart.
+- Every button with a keyboard shortcut shows it with `<Kbd>` (`src/web/chrome/Hotkeys.tsx`) as the button's last child (first for a button that points right, like ›). Pass the `appHotkeys` entry so a rebinding shows, or the view's own key. Never put the key in the label text, like "Draw (D)".
+- After a visible UI change (CSS, a new element in a button or bar), screenshot the affected part in headless Chrome with playwright-core against `dist/web` (as `scripts/screenshots.ts` does) and look at it before reporting. Unit tests do not catch wrapping, spacing or inherited text styles.
+- A hotkey asked for in a view is registered only in that view's scope, not in `appHotkeys`, unless a global one is asked for.

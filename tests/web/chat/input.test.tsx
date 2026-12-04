@@ -116,6 +116,24 @@ describe("pasted images", () => {
     expect(screen.queryByAltText("Pasted image 1")).toBeNull();
   });
 
+  it("Enter while a screen waits sends the pasted image with the screen and clears it", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    await s.push({ ...hello, screen: { id: "s1", file: "a.html", url: "/cap/c/s1", index: 1, total: 1 } });
+    await tick();
+    const box = screen.getByLabelText("Message Claude");
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
+    fireEvent.paste(box, { clipboardData: { files: [file], getData: () => "" } });
+    await tick(50);
+    fireEvent.change(box, { target: { value: "like this" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    // No frame answers the collect in jsdom, so the pane falls back after its 1.5 s wait.
+    await vi.waitFor(() => expect(s.sent.find((m) => m.type === "screen-submit")).toBeTruthy(), { timeout: 3000 });
+    expect(s.sent.find((m) => m.type === "screen-submit")).toMatchObject({ id: "s1", result: { message: "like this" }, images: [{ mimeType: "image/png", data: "iVBORw==" }] });
+    expect(screen.queryByAltText("Pasted image 1")).toBeNull();
+  });
+
   it("lastUserImages reads the data images of the last user message", () => {
     const msgs = [{ id: "u", role: "user", parts: [{ type: "image", source: { type: "data", value: "AA==", mimeType: "image/gif" } }, { type: "text", content: "x" }] }];
     expect(lastUserImages(msgs)).toEqual([{ mimeType: "image/gif", data: "AA==" }]);

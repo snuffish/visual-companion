@@ -5,7 +5,6 @@ import {
   useCustomHotkeys,
   useFormatForDisplay,
   useHotkey,
-  useHotkeyHint,
   useHotkeyRecorder,
   type AppHotkey,
   type AppHotkeyId,
@@ -29,14 +28,16 @@ export const appHotkeys = defineAppHotkeys({
   "screen.send": { hotkey: "Mod+Shift+Enter", meta: { name: "Send the screen to Claude", group: "Screen" } },
   "screen.back": { hotkey: "Alt+[BracketLeft]", meta: { name: "Step back to the previous screen", group: "Screen" } },
   "screen.forward": { hotkey: "Alt+[BracketRight]", meta: { name: "Step forward to the next screen", group: "Screen" } },
+  // Arrow pair for the same steps: Alt keeps them out of text fields, where Alt+Arrow moves by word.
+  "screen.back.arrow": { hotkey: "Alt+ArrowLeft", meta: { name: "Step back to the previous screen (arrow)", group: "Screen" } },
+  "screen.forward.arrow": { hotkey: "Alt+ArrowRight", meta: { name: "Step forward to the next screen (arrow)", group: "Screen" } },
   "layout.narrower": { hotkey: "Mod+Alt+[BracketLeft]", meta: { name: "Narrow the chat", group: "Layout" } },
   "layout.wider": { hotkey: "Mod+Alt+[BracketRight]", meta: { name: "Widen the chat", group: "Layout" } },
   "layout.maximize": { hotkey: "F", meta: { name: "Maximize the screen (hide the chat), or restore", group: "Layout" } },
   // Escape keys reach text fields, so this works while typing; the screen frame does the same for its own fields.
   "field.leave": { hotkey: ["Escape", "Escape"], meta: { name: "Leave the text field (unfocus it)", group: "App" }, options: { timeout: DOUBLE_ESC_MS } },
   "app.back": { hotkey: "Mod+Shift+E", meta: { name: "Back to CLI", group: "App" } },
-  "app.shortcuts": { hotkey: "?", meta: { name: "Show keyboard shortcuts", group: "App" } },
-});
+  "app.shortcuts": { hotkey: "?", meta: { name: "Show keyboard shortcuts", group: "App" } },});
 
 declare module "@tanstack/react-hotkeys" {
   interface Register {
@@ -83,19 +84,20 @@ export function OverlayScope({ scope, children }: { scope: string; children: Rea
   );
 }
 
-/** The hotkey's platform label, e.g. ⌘K on macOS and Ctrl+K elsewhere. */
-export function Kbd({ hotkey }: { hotkey: Hotkey | null | undefined }) {
+/**
+ * The hotkey's platform label, e.g. ⌘K on macOS and Ctrl+K elsewhere. Every button with a shortcut
+ * shows one: pass the app hotkey (so a rebinding shows) or the view's own key. Hidden from screen
+ * readers, so the button's name stays its words.
+ */
+export function Kbd({ hotkey }: { hotkey: AppHotkey | Hotkey | null | undefined }) {
   const format = useFormatForDisplay();
-  if (!hotkey) return null;
-  return <kbd className="kbd">{format(hotkey)}</kbd>;
-}
-
-/** A label that shows only while the hotkey's modifiers are held and it can fire. */
-export function HotkeyHint({ hotkey }: { hotkey: AppHotkey | Hotkey | null | undefined }) {
-  const visible = useHotkeyHint(hotkey);
-  if (!visible || !hotkey) return null;
-  const binding = typeof hotkey === "object" && "~appHotkey" in hotkey ? hotkey.hotkey : (hotkey as Hotkey);
-  return <Kbd hotkey={binding} />;
+  const binding = typeof hotkey === "object" && hotkey !== null && "~appHotkey" in hotkey ? hotkey.hotkey : (hotkey as Hotkey | null | undefined);
+  if (!binding) return null;
+  return (
+    <kbd className="kbd" aria-hidden="true">
+      {format(binding)}
+    </kbd>
+  );
 }
 
 const REJECTIONS: Record<RecorderRejection["reason"], string> = {
@@ -219,6 +221,7 @@ function ShortcutsBody({ onClose }: { onClose: () => void }) {
           </button>
           <button className="btn-blue" onClick={onClose} disabled={recorder.isRecording}>
             Done
+            <Kbd hotkey="Escape" />
           </button>
         </div>
       </div>

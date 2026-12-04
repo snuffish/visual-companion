@@ -6,13 +6,14 @@ import { z } from "zod";
 import { checkScreenResult } from "../session/caps.js";
 import { followedRecommendation, writeDecisions } from "../decisions/decisions.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
-import type { ScreenCard, ScreenResult, ScreenStatus } from "../../shared/protocol.js";
+import type { ImageInput, ScreenCard, ScreenResult, ScreenStatus } from "../../shared/protocol.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { earlierVersion } from "../../shared/screen-versions.js";
 import { MIX_WAIVED } from "../decisions/mix-gate.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
 
-export type ScreenOutcome = { status: "sent"; file: string; result: ScreenResult } | { status: "superseded" | "cancelled"; file: string };
+/** `images`: what the user pasted in the composer with Send; kept out of results.jsonl. */
+export type ScreenOutcome = { status: "sent"; file: string; result: ScreenResult; images?: ImageInput[] } | { status: "superseded" | "cancelled"; file: string };
 
 export type ScreenEvents = { onScreen: (card: ScreenCard) => void; onClosed: (id: string, status: ScreenStatus) => void };
 
@@ -139,7 +140,8 @@ export class ScreenBroker {
     });
   }
 
-  submit(id: string, raw: unknown): { ok: true } | { ok: false; error: string } {
+  /** `images` must be checked already (checkImages). */
+  submit(id: string, raw: unknown, images: ImageInput[] = []): { ok: true } | { ok: false; error: string } {
     if (!this.waiting || this.waiting.card.id !== id) return { ok: false, error: "that screen is no longer waiting" };
     const checked = checkScreenResult(raw);
     if (!checked.ok) return checked;
@@ -161,7 +163,7 @@ export class ScreenBroker {
       process.stderr.write(`vc: could not write decisions.md: ${(e as Error).message}\n`);
     }
     this.results.set(file, v);
-    this.finish("sent", v);
+    this.finish("sent", v, undefined, images);
     return { ok: true };
   }
 
@@ -182,13 +184,13 @@ export class ScreenBroker {
     this.files.appendScreenLog({ t: "shown", id: card.id, file: card.file, path: this.paths.get(card.id)!, session: this.session!, at: Date.now() });
   }
 
-  private finish(status: ScreenStatus, result?: ScreenResult, reason?: CancelReason): boolean {
+  private finish(status: ScreenStatus, result?: ScreenResult, reason?: CancelReason, images: ImageInput[] = []): boolean {
     const w = this.waiting;
     if (!w) return false;
     this.waiting = null;
     if (this.restoredId === w.card.id) this.restoredId = null;
     this.files.appendScreenLog({ t: "closed", id: w.card.id, status, ...(reason ? { reason } : {}), at: Date.now() });
-    w.resolve(status === "sent" ? { status, file: w.card.file, result: result! } : { status, file: w.card.file });
+    w.resolve(status === "sent" ? { status, file: w.card.file, result: result!, ...(images.length ? { images } : {}) } : { status, file: w.card.file });
     this.events.onClosed(w.card.id, status);
     return true;
   }
@@ -213,6 +215,7 @@ const DESCRIPTION = [
   "of that area after the JSON (the screen as you wrote it, without the user's picks), and elements names what the box covers.",
   "A drawing with kind: \"mark\" is pen strokes and arrows the user drew, with one note: its image shows the strokes painted on,",
   "and each of its arrows[{from, to, fromElement?, toElement?}] points from one element to another; read it as \"from X to Y\".",
+  "pastedImages counts the images the user pasted with their message; they come last, after the drawings' crops.",
 ].join(" ");
 
 const CONTRACT_DESCRIPTION = [
@@ -263,17 +266,24 @@ export type ToolDeps = {
   drawings?: (file: string, shapes: DrawingShape[]) => Promise<CroppedDrawings>;
 };
 
-/** show_screen's tool result: the outcome as JSON, then one image per drawn box that could be cropped. */
+/**
+ * show_screen's tool result: the outcome as JSON, then one image per drawn box that could be cropped,
+ * then the images the user pasted with Send.
+ */
 export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolDeps["drawings"]) {
   const text = (v: unknown) => ({ type: "text" as const, text: JSON.stringify(v) });
-  const shapes = outcome.status === "sent" ? outcome.result.drawings : undefined;
-  if (outcome.status !== "sent" || !shapes?.length) return [text(outcome)];
+  if (outcome.status !== "sent") return [text(outcome)];
+  const { images: pasted = [], ...sent } = outcome;
+  const pastedBlocks = pasted.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }));
+  const base = { ...sent, ...(pasted.length ? { pastedImages: pasted.length } : {}) };
+  const shapes = sent.result.drawings;
+  if (!shapes?.length) return [text(base), ...pastedBlocks];
   // Pen strokes reach Claude as the painted crop only; their point lists would only cost tokens.
   const withoutStrokes = (list: DrawingShape[]) => list.map(({ strokes: _strokes, ...d }) => d);
-  if (!drawings) return [text({ ...outcome, result: { ...outcome.result, drawings: withoutStrokes(shapes) } })];
-  const c = await drawings(outcome.file, shapes).catch((e: Error) => ({ drawings: shapes, images: [] as string[], error: e.message }));
-  const body = { ...outcome, result: { ...outcome.result, drawings: withoutStrokes(c.drawings) }, ...(c.error ? { drawingImages: `not made: ${c.error}` } : {}) };
-  return [text(body), ...c.images.map((data) => ({ type: "image" as const, data, mimeType: "image/png" }))];
+  if (!drawings) return [text({ ...base, result: { ...sent.result, drawings: withoutStrokes(shapes) } }), ...pastedBlocks];
+  const c = await drawings(sent.file, shapes).catch((e: Error) => ({ drawings: shapes, images: [] as string[], error: e.message }));
+  const body = { ...base, result: { ...sent.result, drawings: withoutStrokes(c.drawings) }, ...(c.error ? { drawingImages: `not made: ${c.error}` } : {}) };
+  return [text(body), ...c.images.map((data) => ({ type: "image" as const, data, mimeType: "image/png" })), ...pastedBlocks];
 }
 
 export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
