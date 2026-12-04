@@ -1,6 +1,6 @@
 # vc phase E1: a shared skill framework, then /vc:debug
 
-**Status:** being built (E1.0 to E1.2 done). User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
+**Status:** being built (E1.0 to E1.3 done). User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
 **Inputs:** roadmap theme 6 and the skills ranking; the four skills in `src/plugin/skills/` read at `ce6599a`.
 
 ## Goal
@@ -106,6 +106,22 @@ Short reference files a skill points to by name. Each says what it covers and ad
 - No behaviour change, checked by:
   - the existing e2e and runtime tests (`tests/runtime/runtime.test.ts` "triage card");
   - one scripted run per skill against the stand-in CLI, which shows its first screen with the same file name and markup as before.
+
+### Built (E1.3), with these changes
+
+- One commit per skill: `suggest`, `redesign`, `explain`, `triage` (with `card.md`). Each removed sentence is in a part, as the skill had it (the diff of each commit shows it go). What each skill keeps is its own text, with a pointer and its own names: the file-name prefix, the `<slug>`, the card prefix and verdicts, the record's skill and slug.
+- Two skills did not fit the parts as E1.1 wrote them, so the parts changed, not the skills:
+  - File names: `suggest` uses `suggest-<slug>.html` and `redesign` the page's slug (`settings-pains.html`), not `<skill>-<slug>-<step>.html`. `screens.md` now says "the skill's prefix", and each skill names its own. No screen file name changes.
+  - `triage` cards have a reply field `t<k>-text`, not `t<k>-note`: `cards.md` takes "unless the skill names its own field".
+  - `resume.md` calls `why` only when the skill names the files it touches (`triage` does not know them before its fetch).
+- Changes in behaviour that the move brings, on purpose (the plan's):
+  - `explain` saves its plan with `save_skill_record` as `explain-<slug>.md`, not `refactor-<slug>.md` written with the Write tool. `triage` saves `triage-<pr>.md` the same way (same name).
+  - `redesign` and `triage` resume through `read_skill_record`, so they also find a record an earlier run of a continued session saved. `redesign` saves no record yet, so it finds none.
+  - Rules a part holds now reach the skills that lacked them: "do not stack two steps on one screen" (was `redesign`'s only); `explain`'s move cards get the 15-cards cap and "no pick takes the recommended one" (were `triage`'s).
+  - `redesign`'s how-to now reads as `suggest`'s ("take a part from another option with its "Use this …" button" for "mix by hovering a part … and pressing its "Use this …" button"): the same steps.
+- `suggest` keeps its own Frame step (`decisions.md` only): it does not take `resume.md`, which would add `read_skill_record` and `why` calls it does not make today.
+- Checks: the existing e2e and runtime tests ("triage card" included) pass unchanged. `plugin.test.ts` now checks that each skill names the parts it relies on, and that every `../_shared/` name in any of a skill's `.md` files exists.
+- **Not done: the scripted run per skill against the stand-in CLI.** The stand-in plays a fixed script and never reads `SKILL.md`, so its first screen would be whatever the script says: it cannot show that a skill behaves as before. That check needs a model session; it is open (see E1.0).
 
 ## E1.4 `/vc:debug`
 
