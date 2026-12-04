@@ -48,6 +48,8 @@ export type ResultFieldValues = {
   viewport?: number;
   /** The theme the user looked at, when it was not light. */
   theme?: "dark";
+  /** The user sent the recommendation as it was, with Accept recommended (one click, D4). */
+  acceptedDefault?: true;
 };
 
 export type TextEdit = { selector: string; choice?: string; before: string; after: string };
@@ -169,6 +171,7 @@ export const FIELD_VIEWS: { [K in ResultFieldName]: FieldView<K> } = {
   tokens: { summary: { slot: "end", text: (v) => count(Object.keys(v).length, "token") } },
   viewport: { summary: { slot: "end", text: (v) => `${v} px` } },
   theme: { summary: { slot: "end", text: () => "dark" } },
+  acceptedDefault: {},
 };
 
 // --- the fields -------------------------------------------------------------------------------
@@ -395,8 +398,20 @@ const theme = {
   html: () => ({ item: "<li><b>Theme:</b> dark</li>" }),
 } satisfies ResultField<"theme">;
 
+const acceptedDefault = {
+  name: "acceptedDefault",
+  carries: false,
+  check: (raw) => {
+    if (raw === false) return undefined;
+    if (raw !== true) throw new Error("acceptedDefault must be true or false");
+    return true;
+  },
+  log: () => ({ item: "- **Accepted the recommendation** in one click (Accept recommended)" }),
+  html: () => ({ item: "<li><b>Accepted the recommendation</b> in one click</li>" }),
+} satisfies ResultField<"acceptedDefault">;
+
 /** Every optional field, in the order renderers list them. */
-export const RESULT_FIELDS = [mix, mixSeen, verdict, drawings, scores, edits, tokens, viewport, theme] as const;
+export const RESULT_FIELDS = [mix, mixSeen, verdict, drawings, scores, edits, tokens, viewport, theme, acceptedDefault] as const;
 
 type AnyField = { [K in ResultFieldName]: ResultField<K> }[ResultFieldName];
 const fields = RESULT_FIELDS as readonly AnyField[];

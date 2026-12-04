@@ -54,10 +54,14 @@ export class SubagentTracker {
   private byToolUse = new Map<string, string>();
   /** Steps of a parent tool call that arrived before its task_started. */
   private early = new Map<string, SubagentStep[]>();
+  /** Tool calls a subagent made before its task_started told us its task id, by its Agent call. */
+  private earlyCalls = new Map<string, string[]>();
 
   constructor(
     private onChange: (s: SubagentInfo) => void,
     private now: () => number = Date.now,
+    /** A subagent made the tool call `toolUseId` (the inbox's asker, D4). */
+    private onCall: (toolUseId: string, taskId: string) => void = () => {},
   ) {}
 
   list(): SubagentInfo[] {
@@ -83,6 +87,8 @@ export class SubagentTracker {
       return;
     }
     if (msg.type === "assistant") {
+      const agentId = (msg as { agent_id?: string }).agent_id;
+      for (const b of blocks(content)) if (b.type === "tool_use" && b.id) this.noteCall(parent, b.id, agentId);
       for (const b of blocks(content)) {
         if (b.type === "tool_use" && b.id) this.addStep(parent, { kind: "tool", id: b.id, name: b.name ?? "tool", detail: toolDetail(b.input), status: "running" });
         else if (b.type === "text" && b.text?.trim()) this.addStep(parent, { kind: "text", text: cap(b.text.trim(), TEXT_CAP) });
@@ -90,6 +96,15 @@ export class SubagentTracker {
     } else {
       for (const b of blocks(content)) if (b.type === "tool_result" && b.tool_use_id) this.settleStep(parent, b.tool_use_id, b.is_error ? "error" : "done");
     }
+  }
+
+  /** Who made a tool call: the message's own `agent_id`, else the task its Agent call started (maybe later). */
+  private noteCall(parent: string, toolUseId: string, agentId: string | undefined): void {
+    const taskId = agentId || this.byToolUse.get(parent);
+    if (taskId) return this.onCall(toolUseId, taskId);
+    const list = this.earlyCalls.get(parent) ?? [];
+    if (list.length < EARLY_CAP) list.push(toolUseId);
+    this.earlyCalls.set(parent, list);
   }
 
   private onSystem(m: SDKMessage & { subtype: string }): void {
@@ -136,6 +151,8 @@ export class SubagentTracker {
         const early = this.early.get(t.tool_use_id);
         this.early.delete(t.tool_use_id);
         for (const st of early ?? []) push(s, st);
+        for (const call of this.earlyCalls.get(t.tool_use_id) ?? []) this.onCall(call, s.id);
+        this.earlyCalls.delete(t.tool_use_id);
       }
       return this.onChange(copy(s));
     }

@@ -42,7 +42,7 @@ const hello = (extra: Record<string, unknown> = {}) => ({
     { id: "u2", role: "user", parts: [{ type: "text", content: "second idea" }] },
   ],
   cards: [],
-  screen: null,
+  openScreens: [],
   busy: false,
   handover: null,
   stopped: false,
@@ -146,7 +146,7 @@ describe("stepping back through screens", () => {
     const s = fakeSocket();
     render(<App />);
     await tick();
-    await s.push(hello({ screens: [card(1), card(2), card(3)], screen: card(3), busy: true }));
+    await s.push(hello({ screens: [card(1), card(2), card(3)], openScreens: [card(3)], busy: true }));
     await tick();
     expect(screen.getByText("screen 3 of 3")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Previous screen" }));
@@ -166,7 +166,7 @@ describe("stepping back through screens", () => {
     const s = fakeSocket();
     render(<App />);
     await tick();
-    await s.push(hello({ screens: [card(1), card(2), card(3)], screen: card(3), busy: true }));
+    await s.push(hello({ screens: [card(1), card(2), card(3)], openScreens: [card(3)], busy: true }));
     await tick();
     const alt = (key: string, code: string) => fireEvent.keyDown(document.body, { key, code, altKey: true });
     alt("ArrowLeft", "ArrowLeft");

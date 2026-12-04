@@ -40,7 +40,7 @@ async function mount(opts: { live?: LiveCard | null; screen?: ScreenCard | null 
     threadId: "t1",
     messages: [],
     cards: [],
-    screen: opts.screen ?? null,
+    openScreens: opts.screen ? [opts.screen] : [],
     screens: opts.screen ? [opts.screen] : [],
     busy: false,
     handover: null,

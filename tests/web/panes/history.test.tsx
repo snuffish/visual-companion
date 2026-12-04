@@ -23,7 +23,7 @@ describe("history state", () => {
     s = reduce(s, { type: "session-preview", sessionId: B, cwd: "/p/other", messages: [] });
     expect(s.preview?.sessionId).toBe(B);
     const sent = { ...s, threadId: "t1", sentScreen: { id: "x", file: "a.html", url: "/x" } as never };
-    const hello = { type: "hello", context: { cwd: "/p/other", forkOf: B, sessionId: null }, auth: "starting", threadId: "t2", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false, usage: EMPTY_USAGE } satisfies Extract<Action, { type: "hello" }>;
+    const hello = { type: "hello", context: { cwd: "/p/other", forkOf: B, sessionId: null }, auth: "starting", threadId: "t2", messages: [], cards: [], openScreens: [], busy: false, handover: null, stopped: false, usage: EMPTY_USAGE } satisfies Extract<Action, { type: "hello" }>;
     expect(reduce(sent, hello).sentScreen).toBeNull();
     expect(reduce(sent, { ...hello, threadId: "t1" }).sentScreen).not.toBeNull();
     expect(reduce(s, { type: "session-matches", query: "q", matches: [{ sessionId: A, snippet: "s" }] }).sessionMatches).toEqual({ query: "q", matches: [{ sessionId: A, snippet: "s" }] });

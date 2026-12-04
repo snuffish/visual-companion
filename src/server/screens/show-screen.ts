@@ -7,12 +7,13 @@ import { z } from "zod";
 import { checkScreenResult } from "../session/caps.js";
 import { followedRecommendation, VIA_VC_SHOW, writeDecisions } from "../decisions/decisions.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
-import { CAPS, type ImageInput, type ScreenCard, type ScreenResult, type ScreenStatus } from "../../shared/protocol.js";
+import { CAPS, type Asker, type ImageInput, type ScreenCard, type ScreenResult, type ScreenStatus } from "../../shared/protocol.js";
 import { carriedFields } from "../../shared/result-fields.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { earlierVersion } from "../../shared/screen-versions.js";
 import { MIX_WAIVED } from "../decisions/mix-gate.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
+import { callToolUseId } from "../agent/askers.js";
 
 /** `images`: what the user pasted in the composer with Send; kept out of results.jsonl. */
 /** `combined`: where the combined markup of a mixed pick the user looked at combined was saved. */
@@ -30,14 +31,26 @@ export const combinedName = (file: string) => file.replace(/\.html$/, "") + "-co
 
 export type ScreenEvents = { onScreen: (card: ScreenCard) => void; onClosed: (id: string, status: ScreenStatus) => void };
 
-type Waiting = { card: ScreenCard; resolve: (o: BlockingOutcome) => void };
+/** A screen waiting for the user. `detached`: no tool call waits for it (`wait: false`, or brought back after a restart). */
+type OpenScreen = { card: ScreenCard; resolve: (o: BlockingOutcome) => void; detached: boolean };
+
+/** Main's screens when no asker is named. */
+export const MAIN_ASKER: Asker = { kind: "main" };
+
+/** One open screen per asker: main, each subagent, and `vc show`. */
+export const askerKey = (a: Asker) => (a.kind === "subagent" ? `subagent:${a.id ?? ""}` : a.kind);
+
+/** What `show` may be told about a screen. */
+/** `onOpen`: called with the card once it is open, before the promise settles. */
+export type ShowOpts = { via?: "cli"; wait?: boolean; asker?: Asker; onOpen?: (card: ScreenCard) => void };
 
 /**
- * One screen at a time. `show` blocks until Send; a second `show` supersedes the first,
- * and Back to CLI or a lost browser cancels it.
+ * The screens waiting for the user, any number of askers at once (the inbox). `show` blocks until
+ * Send; a second `show` from the same asker supersedes that asker's open screen and no other.
+ * Back to CLI or a lost browser cancels them all.
  */
 export class ScreenBroker {
-  private waiting: Waiting | null = null;
+  private open = new Map<string, OpenScreen>();
   private paths = new Map<string, string>();
   private total = 0;
   /** Every screen shown, oldest first: the pane can step back through them. */
@@ -46,11 +59,6 @@ export class ScreenBroker {
   private session: string | null = null;
   /** Shown before the session id was known: logged once it is. */
   private unlogged: ScreenCard[] = [];
-  /**
-   * The open screen when no tool call waits for it: brought back after a restart, or shown with
-   * `wait: false`. Its answer goes to Claude as a chat message (`onDetachedAnswer` for the latter).
-   */
-  private restoredId: string | null = null;
   /** Gets the outcome of a screen shown with `wait: false`; the Hub turns a sent one into a message. */
   onDetachedAnswer: (o: BlockingOutcome) => void = () => {};
   /** The commit HEAD was at when each screen was shown; read once, so Send stays synchronous. */
@@ -67,6 +75,7 @@ export class ScreenBroker {
     private newId: () => string = randomUUID,
     /** The agent's HEAD commit, or null outside a git checkout. */
     private head: () => Promise<string | null> = async () => null,
+    private now: () => number = Date.now,
   ) {}
 
   /** Starts reading HEAD for a screen; a pick sent before the read finishes logs `head: null`. */
@@ -77,8 +86,20 @@ export class ScreenBroker {
     );
   }
 
+  /** Every screen waiting for the user, oldest first. */
+  openScreens(): ScreenCard[] {
+    return [...this.open.values()].map((o) => o.card);
+  }
+
+  /** The newest screen waiting for the user, or null. */
   current(): ScreenCard | null {
-    return this.waiting?.card ?? null;
+    const all = this.openScreens();
+    return all[all.length - 1] ?? null;
+  }
+
+  /** True while `id` waits for the user. */
+  isOpen(id: string): boolean {
+    return this.open.has(id);
   }
 
   history(): ScreenCard[] {
@@ -115,7 +136,7 @@ export class ScreenBroker {
 
   /** True while `id` is open and its answer goes to Claude as a message, not as a tool result. */
   isRestored(id: string): boolean {
-    return this.restoredId !== null && this.restoredId === id && this.waiting?.card.id === id;
+    return this.open.get(id)?.detached === true;
   }
 
   /**
@@ -123,7 +144,7 @@ export class ScreenBroker {
    * it waits again; `onAnswer` gets its outcome, since the show_screen call that made it is gone.
    */
   restore(found: FoundScreens, onAnswer: (o: BlockingOutcome) => void): void {
-    this.finish("superseded");
+    for (const id of [...this.open.keys()]) this.finish(id, "superseded");
     this.shown = [];
     this.unlogged = [];
     this.total = 0;
@@ -138,27 +159,35 @@ export class ScreenBroker {
     }
     const last = this.shown[this.shown.length - 1];
     if (found.pending && last) {
-      this.waiting = { card: last, resolve: onAnswer };
-      this.restoredId = last.id;
-      this.readHead(last.id);
+      const card = { ...last, asker: MAIN_ASKER, openedAt: this.now() };
+      this.shown[this.shown.length - 1] = card;
+      this.open.set(card.id, { card, resolve: onAnswer, detached: true });
+      this.readHead(card.id);
     }
   }
 
   /**
    * `via: "cli"`: sent by `vc show` from a terminal; logged so, and never restored after a restart.
    * `wait: false`: resolves at once with `shown`; the screen stays open and its answer goes to
-   * `onDetachedAnswer`.
+   * `onDetachedAnswer`. `asker` (default main): the screen supersedes only that asker's open screen.
+   * Throws when CAPS.openScreens other screens already wait.
    */
-  show(file: string, html: string, replaces?: string, opts?: { via?: "cli"; wait?: true }): Promise<BlockingOutcome>;
-  show(file: string, html: string, replaces: string | undefined, opts: { via?: "cli"; wait: boolean }): Promise<ScreenOutcome>;
-  show(file: string, html: string, replaces?: string, opts: { via?: "cli"; wait?: boolean } = {}): Promise<ScreenOutcome> {
+  show(file: string, html: string, replaces?: string, opts?: Omit<ShowOpts, "wait"> & { wait?: true }): Promise<BlockingOutcome>;
+  show(file: string, html: string, replaces: string | undefined, opts: ShowOpts & { wait: boolean }): Promise<ScreenOutcome>;
+  show(file: string, html: string, replaces?: string, opts: ShowOpts = {}): Promise<ScreenOutcome> {
+    const asker = opts.asker ?? (opts.via === "cli" ? { kind: "cli" as const } : MAIN_ASKER);
+    const key = askerKey(asker);
+    const own = [...this.open.values()].filter((o) => askerKey(o.card.asker ?? MAIN_ASKER) === key);
+    if (this.open.size - own.length >= CAPS.openScreens) {
+      throw new Error(`${CAPS.openScreens} screens wait for the user; wait for an answer before showing more`);
+    }
     const path = this.files.writeScreen(file, html);
-    this.finish("superseded");
+    for (const o of own) this.finish(o.card.id, "superseded");
     const id = this.newId();
     this.paths.set(id, path);
     if (opts.via) this.via.set(id, opts.via);
     this.total += 1;
-    const card: ScreenCard = { id, file, index: this.total, total: this.total, url: this.urlFor(id) };
+    const card: ScreenCard = { id, file, index: this.total, total: this.total, url: this.urlFor(id), asker, openedAt: this.now() };
     const earlier = earlierVersion(this.shown.map((s) => s.file), file, replaces);
     if (earlier) {
       card.replaces = earlier;
@@ -173,24 +202,28 @@ export class ScreenBroker {
     else this.unlogged.push(card);
     this.readHead(id);
     if (opts.wait === false) {
-      this.waiting = { card, resolve: (o) => this.onDetachedAnswer(o) };
-      this.restoredId = id;
+      this.open.set(id, { card, resolve: (o) => this.onDetachedAnswer(o), detached: true });
+      opts.onOpen?.(card);
       this.events.onScreen(card);
       return Promise.resolve({ status: "shown", file });
     }
     return new Promise((resolve) => {
-      this.waiting = { card, resolve };
+      this.open.set(id, { card, resolve, detached: false });
+      opts.onOpen?.(card);
       this.events.onScreen(card);
     });
   }
 
   /**
    * Replaces the open screen `file` in place: the same card, a new revision, picks kept by the pane.
-   * No new version and no carry-over; the HTML file is rewritten. Only the screen that is open.
+   * No new version and no carry-over; the HTML file is rewritten. Only a screen that is open.
    */
   update(file: string, html: string): { ok: true; card: ScreenCard } | { ok: false; error: string } {
-    const w = this.waiting;
-    if (!w || w.card.file !== file) return { ok: false, error: w ? `${file} is not the open screen; ${w.card.file} is` : "no screen is open; show one first" };
+    const w = [...this.open.values()].reverse().find((o) => o.card.file === file);
+    if (!w) {
+      const names = this.openScreens().map((c) => c.file);
+      return { ok: false, error: names.length ? `${file} is not an open screen; open: ${names.join(", ")}` : "no screen is open; show one first" };
+    }
     const path = this.paths.get(w.card.id);
     if (!path) return { ok: false, error: `${file} has no file to update` };
     writeFileSync(path, html, { mode: 0o600 });
@@ -206,10 +239,11 @@ export class ScreenBroker {
    * parts swapped in, saved beside the screen when the result says the user looked at it (`mixSeen`).
    */
   submit(id: string, raw: unknown, images: ImageInput[] = [], combined?: unknown): { ok: true } | { ok: false; error: string } {
-    if (!this.waiting || this.waiting.card.id !== id) return { ok: false, error: "that screen is no longer waiting" };
+    const w = this.open.get(id);
+    if (!w) return { ok: false, error: "that screen is no longer waiting" };
     const checked = checkScreenResult(raw);
     if (!checked.ok) return checked;
-    const { file, replaces } = this.waiting.card;
+    const { file, replaces } = w.card;
     const v = checked.value;
     if (combined !== undefined && (typeof combined !== "string" || combined.length > CAPS.combinedHtml)) return { ok: false, error: "the combined screen is too large" };
     const combinedPath = v.mixSeen && typeof combined === "string" ? this.saveCombined(file, combined) : null;
@@ -230,7 +264,7 @@ export class ScreenBroker {
       process.stderr.write(`vc: could not write decisions.md: ${(e as Error).message}\n`);
     }
     this.results.set(file, v);
-    this.finish("sent", v, undefined, images, combinedPath);
+    this.finish(id, "sent", v, undefined, images, combinedPath);
     return { ok: true };
   }
 
@@ -244,24 +278,33 @@ export class ScreenBroker {
     }
   }
 
-  /** Click path for the current screen, appended to `events`. */
+  /** Click path for an open screen, appended to `events`. */
   event(id: string, event: unknown): boolean {
-    if (!this.waiting || this.waiting.card.id !== id) return false;
+    const w = this.open.get(id);
+    if (!w) return false;
     const line = JSON.stringify(event);
     if (line === undefined || line.length > 2000) return false;
-    this.files.appendEvent({ screen: this.waiting.card.file, event, timestamp: Date.now() });
+    this.files.appendEvent({ screen: w.card.file, event, timestamp: Date.now() });
     return true;
   }
 
-  /** `keepDetached`: leave a screen no tool call waits for (Stop ends a turn, not a board shown with wait: false). */
-  cancel(reason: CancelReason, opts: { keepDetached?: boolean } = {}): boolean {
-    if (opts.keepDetached && this.waiting && this.restoredId === this.waiting.card.id) return false;
-    return this.finish("cancelled", undefined, reason);
+  /**
+   * Cancels open screens; returns how many. `keepDetached`: leave a screen no tool call waits for
+   * (Stop ends a turn, not a board shown with wait: false). `only`: just the screens of these askers.
+   */
+  cancel(reason: CancelReason, opts: { keepDetached?: boolean; only?: (a: Asker) => boolean } = {}): number {
+    let n = 0;
+    for (const o of [...this.open.values()]) {
+      if (opts.keepDetached && o.detached) continue;
+      if (opts.only && !opts.only(o.card.asker ?? MAIN_ASKER)) continue;
+      if (this.finish(o.card.id, "cancelled", undefined, reason)) n++;
+    }
+    return n;
   }
 
-  /** Cancels the screen only while `id` is the one waiting: a newer screen is left alone. */
+  /** Cancels `id` only while it is open: a newer screen is left alone. */
   cancelIf(id: string, reason: CancelReason): boolean {
-    return this.waiting?.card.id === id ? this.finish("cancelled", undefined, reason) : false;
+    return this.open.has(id) ? this.finish(id, "cancelled", undefined, reason) : false;
   }
 
   private log(card: ScreenCard): void {
@@ -269,14 +312,13 @@ export class ScreenBroker {
     this.files.appendScreenLog({ t: "shown", id: card.id, file: card.file, path: this.paths.get(card.id)!, session: this.session!, at: Date.now(), ...(via ? { via } : {}) });
   }
 
-  private finish(status: ScreenStatus, result?: ScreenResult, reason?: CancelReason, images: ImageInput[] = [], combined: string | null = null): boolean {
-    const w = this.waiting;
+  private finish(id: string, status: ScreenStatus, result?: ScreenResult, reason?: CancelReason, images: ImageInput[] = [], combined: string | null = null): boolean {
+    const w = this.open.get(id);
     if (!w) return false;
-    this.waiting = null;
-    if (this.restoredId === w.card.id) this.restoredId = null;
-    this.files.appendScreenLog({ t: "closed", id: w.card.id, status, ...(reason ? { reason } : {}), at: Date.now() });
+    this.open.delete(id);
+    this.files.appendScreenLog({ t: "closed", id, status, ...(reason ? { reason } : {}), at: Date.now() });
     w.resolve(status === "sent" ? { status, file: w.card.file, result: result!, ...(images.length ? { images } : {}), ...(combined ? { combined } : {}) } : { status, file: w.card.file });
-    this.events.onClosed(w.card.id, status);
+    this.events.onClosed(id, status);
     return true;
   }
 }
@@ -352,7 +394,12 @@ export type ToolDeps = {
   /** The app's own approval card (CardBroker.confirm): the waiver tool is left out without it. */
   confirm?: (tool: string, detail: string) => Promise<boolean>;
   /** compare_screen's handler; the tool is left out without it. */
-  compare?: (input: unknown) => Promise<unknown>;
+  compare?: (input: unknown, asker?: Asker) => Promise<unknown>;
+  /**
+   * Who made a tool call, from the `claudecode/toolUseId` the CLI puts on it (D0): main, or the
+   * subagent the stream or canUseTool tied that call to. Without it every screen is main's.
+   */
+  askerFor?: (toolUseId: string | undefined) => Promise<Asker>;
   /** Crops the boxes a user drew out of a screenshot of the screen; without it they come back as text only. */
   drawings?: (file: string, shapes: DrawingShape[]) => Promise<CroppedDrawings>;
   /** HEAD of the session's folder: a contract keeps the commit it was agreed at. */
@@ -383,6 +430,7 @@ export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolD
 
 export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
   const { contracts, files, compare, drawings, confirm, head, why, openLive } = deps;
+  const askerOf = async (extra: unknown): Promise<Asker> => (deps.askerFor ? deps.askerFor(callToolUseId(extra)).catch(() => MAIN_ASKER) : MAIN_ASKER);
   return createSdkMcpServer({
     name: "vc",
     version: "0.1.0",
@@ -402,10 +450,11 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
             .optional()
             .describe("false: return at once with {status: \"shown\"} and go on; the user's Send reaches you later as a chat message. Default true: wait for Send"),
         },
-        async ({ file, html, replaces, wait }) => {
+        async ({ file, html, replaces, wait }, extra) => {
           try {
             if (GENERATED_SCREEN.test(file)) throw new Error(`file names starting with contract- or compare- are vc's own; use another name than "${file}"`);
-            const outcome = await broker.show(file, html, replaces, { wait: wait !== false });
+            const asker = await askerOf(extra);
+            const outcome = await broker.show(file, html, replaces, { wait: wait !== false, asker });
             return { content: await screenToolContent(outcome, drawings) };
           } catch (e) {
             return { content: [{ type: "text", text: (e as Error).message }], isError: true };
@@ -436,9 +485,9 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
                 topic: z.string().optional().describe('Record topic, e.g. "settings-page"; default: the mockup name without -vN'),
                 supersedes: z.string().optional().describe('Number of the decision record this build replaces, e.g. "0003"; default: the active record with the same topic'),
               },
-              async (input) => {
+              async (input, extra) => {
                 try {
-                  const result = await submitContract(broker, contracts, files, input, { head });
+                  const result = await submitContract(broker, contracts, files, input, { head, asker: await askerOf(extra) });
                   return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
                 } catch (e) {
                   return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
@@ -458,9 +507,9 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
                 widths: z.array(z.number()).optional().describe("Viewport widths in px; default [1280]"),
                 themes: z.array(z.enum(["light", "dark"])).optional().describe("Default [\"light\"]"),
               },
-              async (input) => {
+              async (input, extra) => {
                 try {
-                  return { content: [{ type: "text" as const, text: JSON.stringify(await compare(input)) }] };
+                  return { content: [{ type: "text" as const, text: JSON.stringify(await compare(input, await askerOf(extra))) }] };
                 } catch (e) {
                   return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
                 }

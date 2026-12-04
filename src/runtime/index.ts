@@ -254,8 +254,17 @@ export function install(doc: Document, post: Post): Runtime {
     report();
   };
 
+  /** Accept recommended needs a recommendation, and nothing the user must set themselves (Rec 4: choices only). */
+  const acceptable = () => inputs.recommended().length > 0 && !root.querySelector("[required], [data-rank], input[type=range]");
+
   const handle = (m: ParentMsg) => {
-    if (m.type === "collect") {
+    if (m.type === "accept-recommended") {
+      if (!acceptable()) return;
+      inputs.apply({ choices: inputs.recommended() });
+      report();
+      const s: ScreenState = { ...state(), acceptedDefault: true };
+      post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title) });
+    } else if (m.type === "collect") {
       const s = state();
       const html = s.mixSeen ? (combined?.html() ?? null) : null;
       post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title), ...(html !== null ? { combined: html } : {}) });
@@ -278,6 +287,7 @@ export function install(doc: Document, post: Post): Runtime {
 
   report();
   postEditMode();
+  post({ vc: "screen", type: "accept", available: acceptable() });
   return { state, setCommentMode, commentMode: () => commenting, setDrawMode, drawMode: () => draw.active(), setEditMode, editMode: () => edits.active(), handle, apply };
 }
 

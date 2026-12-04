@@ -6,7 +6,8 @@ import type { ScreenStatus } from "../../shared/protocol.js";
  * Why a waiting screen was cancelled. Only the ones the user did not choose bring it back after a restart.
  * `caller-gone`: the `vc show` command that sent it stopped waiting (Ctrl-C, its timeout, killed).
  */
-export type CancelReason = "interrupt" | "back-to-cli" | "switch" | "stopped" | "tab-lost" | "caller-gone";
+/** `subagent-ended`: the subagent that showed it stopped, finished or failed. */
+export type CancelReason = "interrupt" | "back-to-cli" | "switch" | "stopped" | "tab-lost" | "caller-gone" | "subagent-ended";
 const RESTORABLE = new Set<string>(["switch", "stopped", "tab-lost"]);
 
 /**

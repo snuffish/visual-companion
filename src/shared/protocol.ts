@@ -34,6 +34,12 @@ export type QuestionCard = { id: string; kind: "question"; questions: Question[]
 export type TrustCard = { id: string; kind: "trust"; cwd: string };
 export type Card = ApprovalCard | QuestionCard | TrustCard;
 
+/**
+ * Who showed a screen: the main thread, one subagent (`id` is its task id, `label` its description,
+ * both from the SDK stream, never from the screen), or `vc show` from a terminal.
+ */
+export type Asker = { kind: "main" | "subagent" | "cli"; id?: string; label?: string };
+
 export type ScreenCard = {
   id: string;
   file: string;
@@ -46,6 +52,9 @@ export type ScreenCard = {
   carry?: { from: string; state: CarriedState };
   /** Bumped each time Claude updates the open screen in place (update_screen); the pane reloads it, picks kept. */
   rev?: number;
+  /** Set while the screen waits for the user: who asked, and when (ms). */
+  asker?: Asker;
+  openedAt?: number;
 };
 
 /**
@@ -223,7 +232,8 @@ export type ServerMsg =
       /** Transcript as TanStack UIMessage[] (typed in the web client; this file has no imports). */
       messages: unknown[];
       cards: Card[];
-      screen: ScreenCard | null;
+      /** Every screen waiting for the user (the inbox), oldest first. */
+      openScreens: ScreenCard[];
       busy: boolean;
       handover: Handover | null;
       stopped: boolean;
@@ -362,6 +372,8 @@ export const CAPS = {
   combinedHtml: 2_000_000,
   /** Images a `vc show` screen may link to (each under imageChars, all under imagesTotalChars). */
   showImages: 16,
+  /** Screens that may wait for the user at once (main, subagents and `vc show` together). */
+  openScreens: 8,
 } as const;
 
 /** A pixel diff of two screens: match %, a 3×3 grid of the same, and the diff image as a data: URL. */

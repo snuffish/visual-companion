@@ -11,7 +11,7 @@ describe("shared/result-fields.ts", () => {
   it("lists each optional field once", () => {
     const names = RESULT_FIELDS.map((f) => f.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toEqual(["mix", "mixSeen", "verdict", "drawings", "scores", "edits", "tokens", "viewport", "theme"]);
+    expect(names).toEqual(["mix", "mixSeen", "verdict", "drawings", "scores", "edits", "tokens", "viewport", "theme", "acceptedDefault"]);
   });
 
   it("the runtime's views list the same fields in the same order", () => {

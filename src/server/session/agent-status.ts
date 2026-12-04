@@ -27,6 +27,10 @@ export class AgentStatus {
     this.broadcast({ type: "subagent", subagent });
   }
 
+  subagent(id: string): SubagentInfo | undefined {
+    return this.subagents.get(id);
+  }
+
   setCommands(commands: SlashCommandInfo[]): void {
     this.commands = commands;
     this.broadcast({ type: "commands", commands });

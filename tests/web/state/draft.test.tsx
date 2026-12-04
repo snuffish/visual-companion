@@ -32,7 +32,7 @@ const hello = (threadId: string) => ({
   threadId,
   messages: [],
   cards: [],
-  screen: null,
+  openScreens: [],
   busy: false,
   handover: null,
   stopped: false,
@@ -74,9 +74,9 @@ describe("screen picks draft", () => {
     const sock = fakeSocket();
     render(<App />);
     await tick();
-    await sock.push({ ...hello("t1"), screen: screenCard, screens: [screenCard] });
+    await sock.push({ ...hello("t1"), openScreens: [screenCard], screens: [screenCard] });
     sessionStorage.setItem(key, JSON.stringify({ state: { choices: ["b"] }, note: "" }));
-    await sock.push({ ...hello("t1"), screen: screenCard, screens: [screenCard] });
+    await sock.push({ ...hello("t1"), openScreens: [screenCard], screens: [screenCard] });
     expect(sessionStorage.getItem(key)).not.toBeNull();
     await sock.push({ type: "screen-closed", id: "s1", status: "sent" });
     expect(sessionStorage.getItem(key)).toBeNull();

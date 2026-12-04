@@ -16,7 +16,12 @@ export type State = {
   /** AG-UI thread id from hello; empty until the first hello. The chat lives in useChat, not here. */
   threadId: string;
   cards: Card[];
+  /** Every screen waiting for the user (the inbox), in arrival order. */
+  inbox: ScreenCard[];
+  /** The inbox screen open in the pane; null when none waits (or between a supersede and its new version). */
   screen: ScreenCard | null;
+  /** The newest screen that arrived while another was open: the app opens it, or toasts it when the user is mid-edit. */
+  arrived: { id: string; n: number } | null;
   /** The screen the user last sent: shown dimmed until Claude shows the next one. */
   sentScreen: ScreenCard | null;
   /** Every screen shown so far, oldest first: the pane can step back through them. */
@@ -65,7 +70,9 @@ export const initialState: State = {
   auth: "starting",
   threadId: "",
   cards: [],
+  inbox: [],
   screen: null,
+  arrived: null,
   sentScreen: null,
   screens: [],
   busy: false,
@@ -101,22 +108,34 @@ export type Action =
   | { type: "dismiss-error" }
   | { type: "diff-requested"; before: string; after: string }
   | { type: "export-requested" }
-  | { type: "preview-requested"; sessionId: string };
+  | { type: "preview-requested"; sessionId: string }
+  /** The user opened an inbox screen in the pane. */
+  | { type: "view-screen"; id: string };
+
+/** Inbox order: oldest first. */
+export function inboxOrder(list: ScreenCard[]): ScreenCard[] {
+  return [...list].sort((a, b) => (a.openedAt ?? 0) - (b.openedAt ?? 0));
+}
 
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case "connected":
       return { ...s, connected: a.connected, unreachable: !a.connected && (a.failures ?? 0) >= UNREACHABLE_AFTER };
-    case "hello":
+    case "hello": {
+      const inbox = a.openScreens ?? [];
+      // The screen in view stays in view while it still waits; otherwise the first in inbox order.
+      const screen = inbox.find((c) => c.id === s.screen?.id) ?? inboxOrder(inbox)[0] ?? null;
       return {
         ...s,
         context: a.context,
         auth: a.auth,
         threadId: a.threadId,
         cards: a.cards,
-        screen: a.screen,
+        inbox,
+        screen,
+        arrived: null,
         // A new thread id is another session: the last session's sent screen does not belong to it.
-        sentScreen: a.screen || a.threadId !== s.threadId ? null : s.sentScreen,
+        sentScreen: screen || a.threadId !== s.threadId ? null : s.sentScreen,
         screens: a.screens ?? s.screens,
         busy: a.busy,
         usage: a.usage ?? s.usage,
@@ -130,6 +149,11 @@ export function reduce(s: State, a: Action): State {
         subagents: a.subagents ?? [],
         live: a.live ?? null,
       };
+    }
+    case "view-screen": {
+      const card = s.inbox.find((c) => c.id === a.id);
+      return card ? { ...s, screen: card, sentScreen: null } : s;
+    }
     case "subagent": {
       const at = s.subagents.findIndex((x) => x.id === a.subagent.id);
       const subagents = at < 0 ? [...s.subagents, a.subagent] : s.subagents.map((x, i) => (i === at ? a.subagent : x));
@@ -141,16 +165,24 @@ export function reduce(s: State, a: Action): State {
       return s.cards.some((c) => c.id === a.card.id) ? s : { ...s, cards: [...s.cards, a.card] };
     case "card-closed":
       return { ...s, cards: s.cards.filter((c) => c.id !== a.id) };
-    case "screen":
-      return {
-        ...s,
-        screen: a.screen,
-        sentScreen: null,
-        // The same id again is the open screen updated in place (a new rev): replace its card.
-        screens: s.screens.some((x) => x.id === a.screen.id) ? s.screens.map((x) => (x.id === a.screen.id ? a.screen : x)) : [...s.screens, a.screen],
-      };
-    case "screen-closed":
-      return s.screen?.id === a.id ? { ...s, screen: null, sentScreen: a.status === "sent" ? s.screen : null } : s;
+    case "screen": {
+      // The same id again is an open screen updated in place (a new rev): replace its card.
+      const known = s.inbox.some((x) => x.id === a.screen.id);
+      const inbox = known ? s.inbox.map((x) => (x.id === a.screen.id ? a.screen : x)) : [...s.inbox, a.screen];
+      const screens = s.screens.some((x) => x.id === a.screen.id) ? s.screens.map((x) => (x.id === a.screen.id ? a.screen : x)) : [...s.screens, a.screen];
+      if (known) return { ...s, inbox, screens, screen: s.screen?.id === a.screen.id ? a.screen : s.screen };
+      // Nothing open: the new screen takes the pane. Otherwise the app decides (mid-edit keeps the open one).
+      if (!s.screen) return { ...s, inbox, screens, screen: a.screen, sentScreen: null };
+      return { ...s, inbox, screens, arrived: { id: a.screen.id, n: (s.arrived?.n ?? 0) + 1 } };
+    }
+    case "screen-closed": {
+      const inbox = s.inbox.filter((x) => x.id !== a.id);
+      const arrived = s.arrived?.id === a.id ? null : s.arrived;
+      if (s.screen?.id !== a.id) return { ...s, inbox, arrived };
+      // A superseded screen's new version arrives next and takes its place; after Send or a cancel, the next in the inbox.
+      const next = a.status === "superseded" ? null : (inboxOrder(inbox)[0] ?? null);
+      return { ...s, inbox, arrived, screen: next, sentScreen: a.status === "sent" && !next ? s.screen : null };
+    }
     case "auth":
       return { ...s, auth: a.auth };
     case "context":
@@ -162,9 +194,9 @@ export function reduce(s: State, a: Action): State {
     case "commands":
       return { ...s, commands: a.commands };
     case "handover":
-      return { ...s, handover: a.handover, stopped: true, cards: [], screen: null, sentScreen: null, busy: false };
+      return { ...s, handover: a.handover, stopped: true, cards: [], inbox: [], screen: null, arrived: null, sentScreen: null, busy: false };
     case "server-stopped":
-      return { ...s, stopped: true, cards: [], screen: null, sentScreen: null, busy: false, resumable: a.resumable ?? false };
+      return { ...s, stopped: true, cards: [], inbox: [], screen: null, arrived: null, sentScreen: null, busy: false, resumable: a.resumable ?? false };
     case "error":
       // The server's error carries no request id: one that arrives while a preview is pending is that preview's.
       return { ...s, error: a.message, previewRequest: s.previewRequest && !s.previewRequest.error ? { ...s.previewRequest, error: a.message } : s.previewRequest };

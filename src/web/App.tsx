@@ -23,9 +23,10 @@ import { clearScreenDraft, screenDraftKey } from "./state/screen-draft";
 import { ComparePane, previousVersion } from "./panes/ComparePane";
 import { Connection, type Dropped } from "./state/connection";
 import { QuestionPrompt } from "./panes/QuestionPane";
-import { ScreenPane, type ScreenPaneHandle } from "./panes/ScreenPane";
+import { ACCEPT_KEY, ScreenPane, type ScreenPaneHandle } from "./panes/ScreenPane";
 import { LIVE_KEY, LivePane } from "./panes/LivePane";
-import { contextLine, diffKey, initialState, reduce, type State } from "./state/state";
+import { askerTag, InboxButton, INBOX_KEY } from "./panes/Inbox";
+import { contextLine, diffKey, inboxOrder, initialState, reduce, type State } from "./state/state";
 import { useAttention } from "./state/attention";
 import { AlertsToggle } from "./chrome/AlertsToggle";
 import { ContractChip } from "./chrome/ContractChip";
@@ -250,14 +251,37 @@ function AppBody({ connect }: { connect: boolean }) {
     if (draftThread.current) saveDraft(draftThread.current, draft);
   }, [draft]);
 
-  // A screen that stops waiting (sent, superseded, cancelled) has no picks left to save.
-  const waitingDraft = useRef<{ id: string; key: string } | null>(null);
+  // A screen that stops waiting (sent, superseded, cancelled) has no picks left to save. One still in the
+  // inbox keeps its draft while another is in view, so the user can come back to it.
+  const waitingDrafts = useRef(new Map<string, string>());
   useEffect(() => {
-    const cur = state.screen && state.threadId ? { id: state.screen.id, key: screenDraftKey(state.threadId, state.screen.file) } : null;
-    const prev = waitingDraft.current;
-    if (prev && prev.id !== cur?.id) clearScreenDraft(prev.key);
-    waitingDraft.current = cur;
-  }, [state.screen, state.threadId]);
+    const now = new Map(state.threadId ? state.inbox.map((c) => [c.id, screenDraftKey(state.threadId, c.file)] as const) : []);
+    for (const [id, key] of waitingDrafts.current) if (!now.has(id)) clearScreenDraft(key);
+    waitingDrafts.current = now;
+  }, [state.inbox, state.threadId]);
+
+  /** A screen that arrived while another was open: it opens unless the user is mid-edit; then a toast names it. */
+  const [arrivedToast, setArrivedToast] = useState<{ id: string; text: string } | null>(null);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  useEffect(() => {
+    const a = state.arrived;
+    if (!a) return;
+    const card = state.inbox.find((c) => c.id === a.id);
+    if (!card) return;
+    if (!pane.current?.dirty()) {
+      dispatch({ type: "view-screen", id: a.id });
+      return;
+    }
+    setArrivedToast({ id: a.id, text: `${card.file} from ${askerTag(card.asker)} waits in the Inbox.` });
+    // Read state through the arrival only: a later inbox change must not re-run this.
+  }, [state.arrived]);
+  useEffect(() => {
+    if (!arrivedToast) return;
+    if (!state.inbox.some((c) => c.id === arrivedToast.id) || state.screen?.id === arrivedToast.id) return setArrivedToast(null);
+    const t = setTimeout(() => setArrivedToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [arrivedToast, state.inbox, state.screen?.id]);
+  const inboxItems = useMemo(() => inboxOrder(state.inbox), [state.inbox]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const openHistory = () => {
@@ -321,6 +345,19 @@ function AppBody({ connect }: { connect: boolean }) {
       ...(images.length ? { images } : {}),
       ...(combined ? { combined } : {}),
     });
+    setDraft("");
+  };
+
+  /** Accept recommended: the frame picks the recommendation; it goes to Claude with the note, like Send. */
+  const acceptScreen = async () => {
+    const screen = state.screen;
+    if (!screen || !pane.current) return;
+    const got = await pane.current.accept();
+    if (!got) return;
+    const { combined: _combined, ...picks } = got;
+    const message = [pane.current.note(), draft.trim()].filter(Boolean).join("\n\n");
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    send({ type: "screen-submit", id: screen.id, result: { ...picks, message }, ...(images.length ? { images } : {}) });
     setDraft("");
   };
 
@@ -445,8 +482,9 @@ function AppBody({ connect }: { connect: boolean }) {
       [hotkeys["screen.forward.arrow"], () => stepScreen(1), state.screens.length > 0],
       [hotkeys["app.shortcuts"], () => setShowShortcuts(true), true],
     ];
-    // The pane's own key: Live on and off, from the screen frame or the live frame alike.
+    // The pane's own keys: Live on and off, from the screen frame or the live frame alike; the inbox list.
     if (matchesKeyboardEvent(e, LIVE_KEY)) return setLiveOpen((o) => !o);
+    if (state.inbox.length >= 2 && !liveOpen && matchesKeyboardEvent(e, INBOX_KEY)) return setInboxOpen((o) => !o);
     for (const [h, run, on] of views) {
       // Sequences (G G) are left out: a chord at a time is all the frame passes.
       if (on && typeof h.hotkey === "string" && matchesKeyboardEvent(e, h.hotkey)) return run();
@@ -511,7 +549,12 @@ function AppBody({ connect }: { connect: boolean }) {
           )}
           <Splitter width={railWidth} onChange={setRailWidth} />
           <HotkeysProvider scope="pane">
-            <PaneHotkeys enabled={inApp && !state.stopped} onLive={() => setLiveOpen((o) => !o)} />
+            <PaneHotkeys
+              enabled={inApp && !state.stopped}
+              onLive={() => setLiveOpen((o) => !o)}
+              onAccept={state.screen && live && !liveOpen && !inCompare && !previewed ? () => void acceptScreen() : undefined}
+              onInbox={state.inbox.length >= 2 && !liveOpen && !inCompare && !previewed ? () => setInboxOpen((o) => !o) : undefined}
+            />
           </HotkeysProvider>
           {active && (
             // The same element for a waiting and a sent screen, so the frame stays loaded after Send.
@@ -532,6 +575,12 @@ function AppBody({ connect }: { connect: boolean }) {
               onFrameKey={onFrameKey}
               maximized={maximized}
               draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
+              onAccept={state.screen ? () => void acceptScreen() : undefined}
+              inbox={
+                state.inbox.length >= 2 ? (
+                  <InboxButton items={inboxItems} current={state.screen?.id ?? null} open={inboxOpen} onToggle={setInboxOpen} onPick={(id) => dispatch({ type: "view-screen", id })} />
+                ) : undefined
+              }
             />
           )}
           {inCompare && (
@@ -648,13 +697,29 @@ function AppBody({ connect }: { connect: boolean }) {
           {state.error}
         </div>
       )}
+      {arrivedToast && !state.error && (
+        <div
+          className="info-toast"
+          role="status"
+          title="Open it now"
+          onClick={() => {
+            dispatch({ type: "view-screen", id: arrivedToast.id });
+            setArrivedToast(null);
+          }}
+        >
+          {arrivedToast.text}
+        </div>
+      )}
     </div>
   );
 }
 
-/** The pane's own keys, in its hotkey scope (not app hotkeys): L shows or hides the Live pane. */
-function PaneHotkeys({ enabled, onLive }: { enabled: boolean; onLive: () => void }) {
+/** The pane's own keys, in its hotkey scope (not app hotkeys): L shows or hides the Live pane, I the inbox list. */
+function PaneHotkeys({ enabled, onLive, onInbox, onAccept }: { enabled: boolean; onLive: () => void; onInbox?: () => void; onAccept?: () => void }) {
   useHotkey(LIVE_KEY, onLive, { enabled });
+  // Accept recommended asks the frame first: a screen that offers none ignores it.
+  useHotkey(ACCEPT_KEY, () => onAccept?.(), { enabled: enabled && Boolean(onAccept) });
+  useHotkey(INBOX_KEY, () => onInbox?.(), { enabled: enabled && Boolean(onInbox) });
   return null;
 }
 

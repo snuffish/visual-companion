@@ -71,6 +71,18 @@
 **Prompt**
 - `prompt.md`, section show_screen: screens no longer block one another; subagents may show screens. Each asker has one open screen; a new one replaces it. Mind the cap of 8.
 
+**Built (D4), with these changes from the text above:**
+- `ScreenBroker.current()` stays, as "the newest open screen" (tests and one-screen callers); vc's own callers use `openScreens()` and `isOpen(id)`. `show` takes `asker` and `onOpen` in its options, and the cap check throws before the HTML is written.
+- Stop cancels only main's waiting screens (wait: false ones stay, as before). A subagent's screens close when the tracker reports that subagent ended (`subagent-ended`); `vc show`'s screen is another session's and is left alone (before, Stop cancelled it too).
+- `vc show` answers 409 only when 8 screens of other askers wait. A second `vc show` supersedes the first, since they are one asker (`cli`).
+- `submit_contract` and `compare_screen` carry their caller's asker too, so a subagent's contract does not supersede main's screen.
+- The asker label is the subagent's description from the tracker, or "Subagent" when the tracker has not seen it yet. Restored screens come back as main's, and still only the last one waits again.
+- Web state keeps `screen` as the inbox card in view (instead of a `viewing` id), beside `inbox` and `arrived` (a screen that came while another was open). A superseded screen leaves the pane empty until its new version arrives, so the pane does not flash another inbox screen in between.
+- Mid-edit means the screen's choices, fields, ranks, sliders, comments, drawings, edits, tokens, mix or scores differ from how it came up (or from what was carried over), or the footer note has text. Drafts of inbox screens not in view are kept, so switching back restores the picks.
+- The Inbox button sits in the screen pane's header; I opens it from the pane and from inside the screen frame (a view key). The toast sits above the footer, and clicking it opens the screen.
+- Accept recommended: Shift+R in the pane scope, never from inside the frame (it sends). The frame says when it is offered: a `.recommended` choice and no `[required]` field, rank or slider. It is hidden when the verdict is Defer or Ask someone else. Comments, drawings, the footer note and composer text go with it, as with Send. The decisions.md line reads "Accepted the recommendation in one click (Accept recommended)".
+- Inbox order is oldest first until D6 adds confidence.
+
 ## D5. Steer subagents from the viewer
 
 - **Stop:**

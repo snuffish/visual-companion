@@ -34,7 +34,7 @@ const hello = (over: Record<string, unknown> = {}) => ({
   threadId: "t1",
   messages: [],
   cards: [],
-  screen: null,
+  openScreens: [],
   busy: false,
   handover: null,
   stopped: false,
@@ -104,7 +104,7 @@ describe("sent screen", () => {
     const s = fakeSocket();
     render(<App />);
     await tick();
-    await s.push(hello({ screen: card }));
+    await s.push(hello({ openScreens: [card] }));
     await tick();
     fireEvent.change(screen.getByLabelText("Message for the whole screen"), { target: { value: "  bigger gaps  " } });
     fireEvent.change(screen.getByLabelText("Message Claude"), { target: { value: "and warmer colours" } });
@@ -118,7 +118,7 @@ describe("sent screen", () => {
     const s = fakeSocket();
     render(<App />);
     await tick();
-    await s.push(hello({ screen: card }));
+    await s.push(hello({ openScreens: [card] }));
     await tick();
     const frame = screen.getByTitle("a.html");
     await s.push({ type: "screen-closed", id: "s1", status: "sent" });

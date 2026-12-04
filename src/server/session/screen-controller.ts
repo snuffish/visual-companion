@@ -85,7 +85,7 @@ export class ScreenController {
     const images = checkImages(msg.images);
     if (!images.ok) return client.send({ type: "error", message: images.error });
     const r = this.screens.submit(msg.id, msg.result, images.value, msg.combined);
-    if (!r.ok && this.screens.current()?.id === msg.id) client.send({ type: "error", message: r.error });
+    if (!r.ok && this.screens.isOpen(msg.id)) client.send({ type: "error", message: r.error });
   }
 
   /**

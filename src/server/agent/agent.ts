@@ -168,6 +168,8 @@ export type AgentEvents = {
   onCommands?: (commands: SlashCommandInfo[]) => void;
   /** A subagent started, did something or ended. */
   onSubagent?: (subagent: SubagentInfo) => void;
+  /** A subagent made the tool call `toolUseId` (AskerIndex). */
+  onSubagentCall?: (toolUseId: string, taskId: string) => void;
 };
 
 /** True for a message a subagent produced: it belongs to its Agent tool call, not to a turn. */
@@ -272,7 +274,11 @@ export class Agent {
     private events: AgentEvents,
     private queryFn: QueryFn = sdkQuery as QueryFn,
   ) {
-    this.subagents = new SubagentTracker((s) => this.events.onSubagent?.(s));
+    this.subagents = new SubagentTracker(
+      (s) => this.events.onSubagent?.(s),
+      undefined,
+      (call, task) => this.events.onSubagentCall?.(call, task),
+    );
   }
 
   private async *input(): AsyncIterable<SDKUserMessage> {

@@ -1,3 +1,4 @@
+import type { Asker } from "../../shared/protocol.js";
 import { z } from "zod";
 import { GENERATED_SCREEN, type ContractRowState, type ContractStore } from "../decisions/contract.js";
 import type { Shot } from "./browser.js";
@@ -130,7 +131,7 @@ export async function runCompare(o: RunCompareInput): Promise<{ pairs: ShotPair[
 }
 
 /** compare_screen: screenshots the mockup and the running page, diffs them, and asks the user to approve. */
-export async function compareScreen(deps: CompareDeps, raw: unknown): Promise<CompareResult> {
+export async function compareScreen(deps: CompareDeps, raw: unknown, asker?: Asker): Promise<CompareResult> {
   const parsed = CompareInputSchema.safeParse(raw);
   if (!parsed.success) throw new Error(`compare_screen input: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`);
   const { screen, url } = parsed.data;
@@ -169,7 +170,7 @@ export async function compareScreen(deps: CompareDeps, raw: unknown): Promise<Co
   if (code && codeFile) deps.files.writeFile(codeFile, Buffer.from(JSON.stringify(code)));
 
   if (contract && (contract.state === "agreed" || contract.state === "built")) deps.contracts.advance(screen, "compared");
-  const outcome = await deps.broker.show(file, renderCompare(screen, target.href, pairs, rows, base && deps.code ? code : undefined));
+  const outcome = await deps.broker.show(file, renderCompare(screen, target.href, pairs, rows, base && deps.code ? code : undefined), undefined, { asker });
   if (outcome.status !== "sent") return { status: outcome.status, file };
 
   // Only the user's pick on this generated screen approves; the choice names are the server's own.

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CAPS, type ContractState, type ContractStatus } from "../../shared/protocol.js";
+import { CAPS, type Asker, type ContractState, type ContractStatus } from "../../shared/protocol.js";
 import type { SessionFiles } from "../session/session-files.js";
 import type { ScreenBroker } from "../screens/show-screen.js";
 import { escapeHtml } from "../util/escape-html.js";
@@ -218,7 +218,7 @@ export async function submitContract(
   store: ContractStore,
   files: SessionFiles,
   raw: unknown,
-  opts: { head?: () => Promise<string | null> } = {},
+  opts: { head?: () => Promise<string | null>; asker?: Asker } = {},
 ): Promise<ContractToolResult> {
   const parsed = ContractInputSchema.safeParse(raw);
   if (!parsed.success) throw new Error(`The contract is malformed: ${zodMessage(parsed.error)}`);
@@ -232,7 +232,7 @@ export async function submitContract(
   let n = 1;
   while (files.hasScreen(`contract-${stem}-${n}.html`)) n++;
   const file = `contract-${stem}-${n}.html`;
-  const outcome = await broker.show(file, renderContract(screen, rows));
+  const outcome = await broker.show(file, renderContract(screen, rows), undefined, { asker: opts.asker });
   const before = store.get(screen);
   if (outcome.status !== "sent") return { status: outcome.status, file, contract: before ? { screen, state: before.state } : null };
 

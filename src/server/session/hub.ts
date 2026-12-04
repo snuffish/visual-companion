@@ -162,7 +162,7 @@ export class Hub {
       threadId: this.threadId,
       messages: this.transcript.snapshot(),
       cards: this.cards.cards(),
-      screen: this.screens.current(),
+      openScreens: this.screens.openScreens(),
       busy: this.busy,
       handover: this.handover,
       stopped: this.stopped,
@@ -261,8 +261,15 @@ export class Hub {
     this.broadcastSnapshot();
   }
 
+  /** A subagent changed. One that ended takes its open screens with it: their answer would have nowhere to go. */
   updateSubagent(subagent: SubagentInfo): void {
     this.status.updateSubagent(subagent);
+    if (subagent.status !== "running") this.screens.cancel("subagent-ended", { only: (a) => a.kind === "subagent" && a.id === subagent.id });
+  }
+
+  /** The subagent's description, for the inbox's asker tag; null when the tracker has not seen it. */
+  subagentLabel(taskId: string): string | null {
+    return this.status.subagent(taskId)?.description || null;
   }
 
   setCommands(commands: SlashCommandInfo[]): void {
@@ -318,8 +325,9 @@ export class Hub {
         if (this.chat.abortBash()) return;
         if (!this.agent || !this.busy) return;
         this.cards.cancelAll("The user stopped the turn.");
-        // A screen no tool call waits for (wait: false, or brought back) is not part of the turn.
-        this.screens.cancel("interrupt", { keepDetached: true });
+        // A screen no tool call waits for (wait: false, or brought back) is not part of the turn. A subagent's
+        // screens close when the tracker reports it ended (a background one goes on); `vc show`'s is another session's.
+        this.screens.cancel("interrupt", { keepDetached: true, only: (a) => a.kind === "main" });
         void this.agent.interrupt();
         return;
       case "back-to-cli":

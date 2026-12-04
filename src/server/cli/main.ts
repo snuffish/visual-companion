@@ -17,7 +17,7 @@ import { DecisionHints, recordsIndex } from "../decisions/context.js";
 import { writeRunFile, type RunFile } from "./running.js";
 import { runShow } from "./show.js";
 import { cliShow } from "../screens/cli-show.js";
-import { PERMISSION_MODES, type EffortLevel, type SessionSettings, type VcPermissionMode } from "../../shared/protocol.js";
+import { PERMISSION_MODES, type Asker, type EffortLevel, type SessionSettings, type VcPermissionMode } from "../../shared/protocol.js";
 import { newSecret } from "../http/auth.js";
 import { sessionCwd } from "../session/cwd.js";
 import { AuthError, buildSdkEnv, loadToken } from "./env.js";
@@ -30,7 +30,8 @@ import { lockFork } from "./lock.js";
 import { openBrowser } from "./open.js";
 import { findScreens, screenCounts } from "../screens/screen-log.js";
 import { SessionFiles } from "../session/session-files.js";
-import { showScreenServer } from "../screens/show-screen.js";
+import { MAIN_ASKER, showScreenServer } from "../screens/show-screen.js";
+import { AskerIndex } from "../agent/askers.js";
 import { CompareBrowser, resolveChrome } from "../screens/browser.js";
 import { compareScreen } from "../screens/compare.js";
 import { codeSince } from "../screens/compare-code.js";
@@ -206,6 +207,8 @@ async function main(): Promise<number> {
   /** This run's entry for `vc show`; it follows the session to another repo. */
   let runFile: RunFile | null = null;
 
+  /** Which subagent made each vc tool call (D4's inbox tags). */
+  const askers = new AskerIndex();
   const hub = new Hub({
     files,
     context: { cwd, forkOf: startFork, sessionId: startResume, ...(startResume ? { resumed: true } : {}) },
@@ -256,7 +259,7 @@ async function main(): Promise<number> {
   );
   /** Origins the user allowed compare_screen to screenshot in this run. */
   const approvedOrigins = new Set<string>();
-  const compare = (input: unknown) =>
+  const compare = (input: unknown, asker?: Asker) =>
     compareScreen(
       {
         broker: hub.screens,
@@ -271,6 +274,7 @@ async function main(): Promise<number> {
         code: async (base) => codeSince(await repoRoot(hub.context.cwd), base),
       },
       input,
+      asker,
     );
   /** Crops the boxes a user drew on a screen, for show_screen and `vc show`. */
   const drawings = (file: string, shapes: DrawingShape[]) => {
@@ -406,6 +410,10 @@ async function main(): Promise<number> {
         effort: settings.effort,
         // One MCP server instance per query: an instance stays bound to the transport it first connected to.
         mcp: showScreenServer(hub.screens, {
+          askerFor: async (toolUseId) => {
+            const task = await askers.taskFor(toolUseId);
+            return task ? { kind: "subagent", id: task, label: hub.subagentLabel(task) ?? "Subagent" } : MAIN_ASKER;
+          },
           contracts: hub.contracts,
           files,
           compare,
@@ -421,7 +429,11 @@ async function main(): Promise<number> {
             return why(top, rel, line ?? null);
           },
         }),
-        canUseTool: hub.cards.canUseTool,
+        // canUseTool is the second source of who made a call (D0); the stream is the first.
+        canUseTool: (tool, input, o) => {
+          if (o.agentID) askers.record(o.toolUseID, o.agentID);
+          return hub.cards.canUseTool(tool, input, o);
+        },
         threadId: hub.threadId,
         onStop: (input) => (live() ? hub.onStop(input) : {}),
         onEdit: (input) => {
@@ -463,6 +475,7 @@ async function main(): Promise<number> {
         onBusy: (b) => live() && hub.setBusy(b),
         onUsage: (u) => live() && hub.updateUsage(u),
         onSubagent: (s) => live() && hub.updateSubagent(s),
+        onSubagentCall: (call, task) => askers.record(call, task),
         onCommands: (c) => {
           if (!live()) return;
           hub.setCommands(c);

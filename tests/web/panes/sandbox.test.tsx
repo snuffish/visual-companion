@@ -75,7 +75,7 @@ describe("web sandbox", () => {
             threadId: "t1",
             messages: [],
             cards: [{ id: "a1", kind: "approval", tool: "Bash", detail: "rm -rf /", rule: null }],
-            screen: card,
+            openScreens: [card],
             busy: true,
             handover: null,
             stopped: false,
@@ -105,7 +105,7 @@ describe("web sandbox", () => {
       setTimeout(() => {
         (this.onopen as () => void)?.();
         (this.onmessage as (e: { data: string }) => void)?.({
-          data: JSON.stringify({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: card, busy: false, handover: null, stopped: false }),
+          data: JSON.stringify({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], openScreens: [card], busy: false, handover: null, stopped: false }),
         });
       });
     });
@@ -144,7 +144,7 @@ describe("web sandbox", () => {
       push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
       setTimeout(() => {
         (this.onopen as () => void)?.();
-        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false });
+        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], openScreens: [], busy: false, handover: null, stopped: false });
       });
     });
     vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
@@ -184,7 +184,7 @@ describe("web sandbox", () => {
       push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
       setTimeout(() => {
         (this.onopen as () => void)?.();
-        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false });
+        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], openScreens: [], busy: false, handover: null, stopped: false });
       });
     });
     vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));

@@ -65,7 +65,7 @@ async function mount(screens: ScreenCard[], waiting: ScreenCard | null) {
     threadId: "t1",
     messages: [],
     cards: [],
-    screen: waiting,
+    openScreens: waiting ? [waiting] : [],
     screens,
     busy: false,
     handover: null,

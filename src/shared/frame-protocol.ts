@@ -49,6 +49,8 @@ export type ScreenState = {
   viewport?: number;
   /** "dark" when the user looked at the screen with the dark theme on. */
   theme?: "dark";
+  /** Sent with Accept recommended: the recommended choices, as they were, in one click. */
+  acceptedDefault?: true;
 };
 
 /** The tools of Draw mode. */
@@ -94,7 +96,9 @@ export type FrameMsg =
    */
   | { vc: "screen"; type: "key"; key: string; code: string; shift: boolean; alt: boolean }
   /** Text selected in the frame, with its box in frame coordinates; empty text when the selection ends. */
-  | { vc: "screen"; type: "selection"; text: string; rect: SelectionRect | null };
+  | { vc: "screen"; type: "selection"; text: string; rect: SelectionRect | null }
+  /** Accept recommended is offered: the screen marks a recommendation and has no required field, rank or slider. */
+  | { vc: "screen"; type: "accept"; available: boolean };
 
 export type ParentMsg =
   | { vc: "parent"; type: "collect" }
@@ -109,9 +113,11 @@ export type ParentMsg =
    * Picks to put back: saved before a reload, or (`carried`) sent on the earlier version `from`,
    * whose comments come back marked as carried over.
    */
-  | { vc: "parent"; type: "restore"; state: ScreenState; from?: string; carried?: boolean };
+  | { vc: "parent"; type: "restore"; state: ScreenState; from?: string; carried?: boolean }
+  /** Pick the recommended choices, clear the others, and answer with `collected` marked `acceptedDefault`. */
+  | { vc: "parent"; type: "accept-recommended" };
 
-const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "tokens", "key", "selection"]);
+const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "tokens", "key", "selection", "accept"]);
 
 /** The keydown a frame `key` message stands for, or null when a field is malformed. It carries no Ctrl or Cmd. */
 export function frameKeyEvent(m: { key?: unknown; code?: unknown; shift?: unknown; alt?: unknown }): KeyboardEvent | null {
