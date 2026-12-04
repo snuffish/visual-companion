@@ -1,11 +1,7 @@
+import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "./limits.js";
 import { CAPS, IMAGE_TYPES, type ImageInput, type ScreenResult } from "./protocol.js";
 
-/** Most boxes one screen result may carry; the runtime stops at the same number. */
-export const MAX_DRAWINGS = 10;
-/** Most points in one pen stroke, after the runtime simplified it. */
-export const MAX_STROKE_POINTS = 200;
-/** Most strokes plus arrows in one mark. */
-export const MAX_MARK_PARTS = 12;
+export { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "./limits.js";
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 

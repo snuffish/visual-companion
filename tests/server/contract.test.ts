@@ -1,7 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { checkScreenResult } from "../../server/caps.js";
-import { CONTRACT_MAX_ROWS, ContractStore, escapeHtml, renderContract, submitContract, type ContractRow } from "../../server/contract.js";
+import { CONTRACT_MAX_ROWS, ContractStore, renderContract, submitContract, type ContractRow } from "../../server/contract.js";
+import { escapeHtml } from "../../server/util/escape-html.js";
 import { Hub, type Client } from "../../server/hub.js";
 import type { ServerMsg } from "../../server/protocol.js";
 import { SessionFiles } from "../../server/session-files.js";

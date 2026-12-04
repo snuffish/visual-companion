@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SESSION_ID } from "./history.js";
-import { shellQuote } from "./hub.js";
+import { shellQuote } from "./util/shell-quote.js";
 
 /** The last Claude Code session vc ran in a repo, for `vc --continue` and the resume line. */
 export type LastSession = {

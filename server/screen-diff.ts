@@ -1,5 +1,5 @@
 import type { ShootFn } from "./browser.js";
-import { diffPngs, SHOT_HEIGHT } from "./compare.js";
+import { diffPngs, SHOT_HEIGHT } from "./util/png-diff.js";
 
 export type ScreenDiff = {
   /** How much of the two screens matches, in percent. */

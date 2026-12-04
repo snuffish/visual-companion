@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import type { ShootFn } from "./browser.js";
-import { SHOT_HEIGHT } from "./compare.js";
+import { SHOT_HEIGHT } from "./util/png-diff.js";
 import type { ScreenResult } from "./protocol.js";
 
 export type DrawingShape = NonNullable<ScreenResult["drawings"]>[number];

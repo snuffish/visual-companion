@@ -2,6 +2,9 @@
 // It reports screen state to the parent with postMessage and nothing else.
 import "./frame.css";
 import { DOUBLE_ESC_MS, DRAW_TOOLS, QUOTE_MAX, type DrawArrow, type DrawPoint, type DrawTool, type Drawing, type FrameMsg, type ParentMsg, type ScreenState } from "../frame-protocol";
+import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "../../../server/limits";
+
+export { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS };
 
 type Post = (m: FrameMsg) => void;
 
@@ -88,16 +91,10 @@ export type Runtime = {
 
 /** Most comments a restore re-creates. */
 const RESTORE_MAX_COMMENTS = 100;
-/** Most boxes on one screen; each becomes a cropped image for Claude. */
-export const MAX_DRAWINGS = 10;
 /** Smaller drags are taken as clicks, not boxes. */
 const MIN_BOX = 8;
 /** Most element selectors reported per box. */
 const MAX_BOX_ELEMENTS = 5;
-/** Most points in one pen stroke after simplifying; the server checks the same number. */
-export const MAX_STROKE_POINTS = 200;
-/** Most strokes plus arrows in one mark; the server checks the same number. */
-export const MAX_MARK_PARTS = 12;
 /** Most element selectors reported per mark. */
 const MAX_MARK_ELEMENTS = 10;
 /** Shorter arrows are taken as clicks. */

@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { Hub, shellQuote, type AgentLike, type Client, type SessionControl } from "../../server/hub.js";
+import { Hub, type AgentLike, type Client, type SessionControl } from "../../server/hub.js";
+import { shellQuote } from "../../server/util/shell-quote.js";
 import { CAPS, type ServerMsg } from "../../server/protocol.js";
 import { SessionFiles } from "../../server/session-files.js";
 import { FakeClock, tempDir } from "./helpers.js";

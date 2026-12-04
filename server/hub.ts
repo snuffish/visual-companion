@@ -23,6 +23,7 @@ import { readResultsLog } from "./decisions.js";
 import { renderExport } from "./export.js";
 import { saveDecision } from "./decision-record.js";
 import type { SessionFiles } from "./session-files.js";
+import { shellQuote } from "./util/shell-quote.js";
 
 export type Client = { send: (msg: ServerMsg) => void };
 
@@ -53,11 +54,6 @@ const AGENT_STOPPED = "Claude Code has stopped. Start a new session or open one 
 export const DISCONNECT_GRACE_MS = 30_000;
 /** A client-made run id is echoed on the wire, so it must be a short plain token. */
 const RUN_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
-
-/** POSIX single-quote for the hand-over command. */
-export function shellQuote(s: string): string {
-  return /^[A-Za-z0-9_\/.,:@%+=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-}
 
 /** Claude Code's wording when the server rejects CLAUDE_CODE_OAUTH_TOKEN (seen 2026-12-03, and spike P1 for a bogus token). */
 export const TOKEN_REJECTED = /Not logged in|OAuth access token is invalid|OAuth token has (been revoked|expired)/i;

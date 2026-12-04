@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CAPS, type ContractState, type ContractStatus } from "./protocol.js";
 import type { SessionFiles } from "./session-files.js";
 import type { ScreenBroker } from "./show-screen.js";
+import { escapeHtml } from "./util/escape-html.js";
 
 /** Rows per contract: two fields each (agreed toggle, change note) stay within the 50-field screen cap. */
 export const CONTRACT_MAX_ROWS = 24;
@@ -48,11 +49,6 @@ export type Contract = {
 };
 
 const ORDER: ContractState[] = ["proposed", "agreed", "built", "compared", "approved"];
-
-/** Escapes text for both HTML text and quoted attribute values. */
-export function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-}
 
 /** Contracts of this app session, one per mockup screen, saved as `contract-<stem>.json` beside results.jsonl. */
 export class ContractStore {
