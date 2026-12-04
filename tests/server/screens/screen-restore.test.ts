@@ -116,6 +116,31 @@ describe("restoring screens after vc stops", () => {
     expect(agent.sent).toEqual([]);
   });
 
+  it("a vc show screen is never brought back: not when it crashed waiting, nor among other screens", async () => {
+    const root = tempDir();
+    const { hub, files } = run(root, "run1");
+    hub.setContext({ sessionId: X });
+    const a = hub.screens.show("one.html", "<p>1</p>");
+    hub.handle(tab(), { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"] } });
+    await a;
+    void hub.screens.show("cli.html", "<p>cli</p>", undefined, { via: "cli" }); // crash while it waits
+    const log = readFileSync(join(files.dir, "screens.jsonl"), "utf8");
+    expect(log).toContain('"file":"cli.html","path"');
+    expect(log).toMatch(/"file":"cli.html".*"via":"cli"/);
+    expect(findScreens([root], X)).toEqual({ screens: [{ file: "one.html", path: join(files.content, "one.html") }], pending: false });
+    // The History panel still counts it: it was shown in that session.
+    expect(screenCounts([root])).toEqual(new Map([[X, 2]]));
+  });
+
+  it("a vc show screen shown before the session id was known is logged with via once it is", () => {
+    const root = tempDir();
+    const { hub, files } = run(root, "run1");
+    void hub.screens.show("cli.html", "<p>cli</p>", undefined, { via: "cli" });
+    hub.setContext({ sessionId: X });
+    expect(readFileSync(join(files.dir, "screens.jsonl"), "utf8")).toMatch(/"file":"cli.html".*"via":"cli"/);
+    expect(findScreens([root], X).screens).toEqual([]);
+  });
+
   it("ignores other sessions, missing files, torn lines and paths outside vc's folders", () => {
     const root = tempDir();
     const files = new SessionFiles(root, "run1");

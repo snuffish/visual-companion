@@ -1,9 +1,10 @@
 import { pathToFileURL } from "node:url";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { PNG } from "pngjs";
 import type { Contract } from "../../src/server/decisions/contract.js";
+import { runShow } from "../../src/server/cli/show.js";
 import { cropDrawings } from "../../src/server/screens/drawings.js";
 import { screenToolContent } from "../../src/server/screens/show-screen.js";
 import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
@@ -208,6 +209,30 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     expect(await shot.locator('[data-choice="a"]').getAttribute("class")).not.toContain("selected");
     await expect.poll(() => page.getByRole("button", { name: "⇩ Export" }).getAttribute("title")).toContain("export.html");
     await view.close();
+  });
+
+  it("vc show: a terminal's screen, with its image, is answered in the page and printed as JSON", async () => {
+    app = await openApp({}, { cliToken: "e2e-token" });
+    const { hub, page, server } = app;
+    const dir = tempDir("vc-e2e-show-");
+    const png = new PNG({ width: 4, height: 3 });
+    png.data.fill(200);
+    writeFileSync(join(dir, "logo.png"), PNG.sync.write(png));
+    writeFileSync(join(dir, "pick.html"), `<img id="logo" src="logo.png"><div class="options"><div class="option" data-choice="a"><h3>Plain</h3></div><div class="option" data-choice="b"><h3>Split</h3></div></div>`);
+    const port = server.ports[0]!;
+    const run = runShow(
+      { file: join(dir, "pick.html"), port: null, timeoutSec: null },
+      { root: dir, repo: null, list: () => [{ pid: process.pid, port, token: "e2e-token", cwd: dir, repo: null, at: 1 }], log: () => {} },
+    );
+    const f = frame(page);
+    await expect.poll(() => f.locator("#logo").evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(4);
+    await expect.poll(() => page.getByText(/A terminal session sent pick\.html with vc show/).count()).toBe(1);
+    await f.getByText("Split").click();
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    const r = await run;
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ status: "sent", file: "pick.html", result: { choices: ["b"] } });
+    expect(hub.screens.current()).toBeNull();
   });
 
   it("an approval card answered in the page reaches the tool call", async () => {

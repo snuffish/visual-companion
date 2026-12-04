@@ -28,6 +28,18 @@ describe("server/lifecycle.ts IdleWatch", () => {
     clock.advance(1000);
     expect(onIdle).toHaveBeenCalledOnce();
   });
+
+  it("a vc show screen waiting for its answer keeps it alive", () => {
+    const clock = new FakeClock();
+    const onIdle = vi.fn();
+    const w = new IdleWatch(onIdle, 1000, clock);
+    w.setWaiting(true);
+    clock.advance(10_000);
+    expect(onIdle).not.toHaveBeenCalled();
+    w.setWaiting(false);
+    clock.advance(1000);
+    expect(onIdle).toHaveBeenCalledOnce();
+  });
 });
 
 describe("server/lifecycle.ts installStopHandlers", () => {

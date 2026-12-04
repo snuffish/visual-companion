@@ -20,6 +20,18 @@ describe("server/decisions.ts", () => {
     expect(md).toContain("- **Code at:** not a git checkout");
   });
 
+  it("keeps decisions.md's title and intro by default; a vc show pick says it came from a terminal", () => {
+    const md = renderDecisions([{ screen: "a.html", choices: ["x"], via: "vc show" }, { screen: "b.html", choices: [] }]);
+    expect(md.startsWith("# Decisions\n\nOne entry per screen sent in this session, oldest first. vc writes this file from `results.jsonl`; edits are overwritten.\n\n## 1. a.html\n\n- **From:** a terminal session (`vc show`)\n- **Picked:** `x`")).toBe(true);
+    expect(md.split("**From:**")).toHaveLength(2);
+  });
+
+  it("renders entries one level down without the title, and with another intro or none", () => {
+    const md = renderDecisions([{ screen: "a.html", choices: [] }], { level: 3, intro: null });
+    expect(md.startsWith("### 1. a.html\n")).toBe(true);
+    expect(renderDecisions([], { intro: "Mine." })).toBe("# Decisions\n\nMine.\n\nNothing sent yet.\n");
+  });
+
   it("skips typed lines: they are events, not picks", () => {
     const md = renderDecisions([{ type: "compare-approved", screen: "x.html", head: "abc" }, { screen: "a.html", choices: [] }]);
     expect(md).toContain("## 1. a.html");

@@ -2,8 +2,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { ScreenStatus } from "../../shared/protocol.js";
 
-/** Why a waiting screen was cancelled. Only the ones the user did not choose bring it back after a restart. */
-export type CancelReason = "interrupt" | "back-to-cli" | "switch" | "stopped" | "tab-lost";
+/**
+ * Why a waiting screen was cancelled. Only the ones the user did not choose bring it back after a restart.
+ * `caller-gone`: the `vc show` command that sent it stopped waiting (Ctrl-C, its timeout, killed).
+ */
+export type CancelReason = "interrupt" | "back-to-cli" | "switch" | "stopped" | "tab-lost" | "caller-gone";
 const RESTORABLE = new Set<string>(["switch", "stopped", "tab-lost"]);
 
 /**
@@ -11,7 +14,8 @@ const RESTORABLE = new Set<string>(["switch", "stopped", "tab-lost"]);
  * A shown line with no closed line is a screen that was still waiting when vc died.
  */
 export type ScreenLogLine =
-  | { t: "shown"; id: string; file: string; path: string; session: string; at: number }
+  /** `via: "cli"`: sent by `vc show` from a terminal, not by this session's Claude. */
+  | { t: "shown"; id: string; file: string; path: string; session: string; at: number; via?: "cli" }
   | { t: "closed"; id: string; status: ScreenStatus; reason?: CancelReason; at: number }
   /** This run's session continues `from` (a fork, or --continue after a hand-over): its history is this one's too. */
   | { t: "continues"; session: string; from: string; at: number };
@@ -77,7 +81,11 @@ export function screenCounts(roots: string[]): Map<string, number> {
   return new Map([...paths].map(([session, set]) => [session, set.size]));
 }
 
-/** Every screen any vc run showed under `sessionId`, looked up in the app-session folders under `roots`. */
+/**
+ * Every screen any vc run showed under `sessionId`, looked up in the app-session folders under `roots`.
+ * Screens `vc show` sent are left out: their caller is gone after a restart, and an answer would
+ * otherwise reach this session's Claude as a message.
+ */
 export function findScreens(roots: string[], sessionId: string): FoundScreens {
   const shown: { file: string; path: string; closed: ScreenLogLine | undefined }[] = [];
   const seen = new Set<string>();
@@ -96,7 +104,7 @@ export function findScreens(roots: string[], sessionId: string): FoundScreens {
       const lines = readLog(log);
       const closed = new Map(lines.filter((l) => l.t === "closed").map((l) => [l.id, l]));
       for (const l of lines) {
-        if (l.t !== "shown" || l.session !== sessionId || typeof l.path !== "string" || seen.has(l.path) || !ours(l.path) || !existsSync(l.path)) continue;
+        if (l.t !== "shown" || l.via || l.session !== sessionId || typeof l.path !== "string" || seen.has(l.path) || !ours(l.path) || !existsSync(l.path)) continue;
         seen.add(l.path);
         shown.push({ file: l.file, path: l.path, closed: closed.get(l.id) });
       }

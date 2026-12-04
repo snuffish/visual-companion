@@ -20,7 +20,19 @@ export type AppServerOptions = {
   contentDir: string;
   /** `vc --dev`: read the screen runtime fresh for every screen instead of once. */
   dev?: boolean;
+  /** `vc show`: `POST /api/show` with this token as Bearer; `GET /api/vc` names `pid`. Left out, both are 404. */
+  cliShow?: CliShowRoute;
 };
+
+export type CliShowRoute = {
+  token: string;
+  pid: number;
+  /** Resolves to the JSON answer; rejects with an error carrying `status` (400, 409) for a refusal. */
+  handle: (body: unknown, signal: AbortSignal) => Promise<unknown>;
+};
+
+/** Body cap of `POST /api/show`: the same as a WebSocket frame. */
+export const CLI_SHOW_MAX_BYTES = CAPS.wsPayload;
 
 const escapeAttr = (s: string) => s.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]!);
 
@@ -182,10 +194,17 @@ export class AppServer {
   private route(req: IncomingMessage, res: ServerResponse): void {
     const url = req.url ?? "/";
     const path = pathnameOf(url);
+    if (path === "/api/show" && req.method === "POST") {
+      if (!isAllowedHost(req.headers, this.port)) return this.send(res, 403, plainHeaders(), "Forbidden");
+      return this.apiShow(req, res);
+    }
     if (req.method !== "GET" && req.method !== "HEAD") return this.send(res, 405, plainHeaders(), "Method not allowed");
 
     // A foreign Host is a DNS-rebinding page; only 127.0.0.1 and localhost on this port get the app.
     if (!isAllowedHost(req.headers, this.port)) return this.send(res, 403, plainHeaders(), "Forbidden");
+
+    // `vc show` checks the pid before it sends its token: a reused port or pid gets nothing.
+    if (path === "/api/vc" && this.opts.cliShow) return this.send(res, 200, plainHeaders("application/json; charset=utf-8"), JSON.stringify({ pid: this.opts.cliShow.pid }));
 
     if (path === "/") {
       const index = join(this.opts.webDist, "index.html");
@@ -199,6 +218,63 @@ export class AppServer {
       return this.send(res, 200, this.appHeaders(MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream"), readFileSync(file));
     }
     return this.send(res, 404, plainHeaders(), "Not found");
+  }
+
+  /**
+   * `vc show`: a screen from a terminal, answered with the user's result. Only a caller holding the run
+   * file's token gets in, and never a browser: they send Origin (or Sec-Fetch-Site) on every POST.
+   * Headers are checked before the body is read; the body is capped while it streams.
+   */
+  private apiShow(req: IncomingMessage, res: ServerResponse): void {
+    const cli = this.opts.cliShow;
+    const json = plainHeaders("application/json; charset=utf-8");
+    const fail = (status: number, error: string, extra: Record<string, string> = {}) => this.send(res, status, { ...json, ...extra }, JSON.stringify({ error }));
+    if (!cli) return fail(404, "Not found");
+    if (req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined) return fail(403, "Forbidden");
+    const auth = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
+    if (!auth || !safeEqual(auth[1]!, cli.token)) return fail(401, "Unauthorized");
+    if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) return fail(415, "Send application/json");
+    const tooBig = () => {
+      fail(413, `The screen and its images are over ${CLI_SHOW_MAX_BYTES} bytes`, { Connection: "close" });
+      res.once("finish", () => req.destroy());
+    };
+    if (Number(req.headers["content-length"] ?? 0) > CLI_SHOW_MAX_BYTES) return tooBig();
+
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    req.on("data", (c: Buffer) => {
+      if (over) return;
+      size += c.length;
+      if (size > CLI_SHOW_MAX_BYTES) {
+        over = true;
+        chunks.length = 0;
+        return tooBig();
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      if (over) return;
+      let body: unknown;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        return fail(400, "The body is not JSON");
+      }
+      // The request's own close fires once the body is read; the response's closes when the caller goes away.
+      const ac = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) ac.abort();
+      });
+      cli.handle(body, ac.signal).then(
+        (answer) => {
+          if (!res.writableEnded && !res.destroyed) this.send(res, 200, json, JSON.stringify(answer));
+        },
+        (e: Error & { status?: number }) => {
+          if (!res.writableEnded && !res.destroyed) fail(e.status && e.status >= 400 && e.status < 500 ? e.status : 500, e.message);
+        },
+      );
+    });
   }
 
   private capRoute(res: ServerResponse, cap: string, kind: "screen" | "files", name: string): void {

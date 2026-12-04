@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { checkScreenResult } from "../session/caps.js";
-import { followedRecommendation, writeDecisions } from "../decisions/decisions.js";
+import { followedRecommendation, VIA_VC_SHOW, writeDecisions } from "../decisions/decisions.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
 import type { ImageInput, ScreenCard, ScreenResult, ScreenStatus } from "../../shared/protocol.js";
 import type { SessionFiles } from "../session/session-files.js";
@@ -39,6 +39,8 @@ export class ScreenBroker {
   private heads = new Map<string, string | null>();
   /** The last result the user sent per screen file: a new version of that screen starts from it. */
   private results = new Map<string, ScreenResult>();
+  /** Screens `vc show` sent, by id: kept until the session id is known, so their log line says so. */
+  private via = new Map<string, "cli">();
 
   constructor(
     private files: SessionFiles,
@@ -114,11 +116,13 @@ export class ScreenBroker {
     }
   }
 
-  show(file: string, html: string, replaces?: string): Promise<ScreenOutcome> {
+  /** `via: "cli"`: sent by `vc show` from a terminal; logged so, and never restored after a restart. */
+  show(file: string, html: string, replaces?: string, opts: { via?: "cli" } = {}): Promise<ScreenOutcome> {
     const path = this.files.writeScreen(file, html);
     this.finish("superseded");
     const id = this.newId();
     this.paths.set(id, path);
+    if (opts.via) this.via.set(id, opts.via);
     this.total += 1;
     const card: ScreenCard = { id, file, index: this.total, total: this.total, url: this.urlFor(id) };
     const earlier = earlierVersion(this.shown.map((s) => s.file), file, replaces);
@@ -155,6 +159,7 @@ export class ScreenBroker {
       ...v,
       followedRecommendation: followedRecommendation(v.choices, v.recommended),
       head: this.heads.get(id) ?? null,
+      ...(this.via.has(id) ? { via: VIA_VC_SHOW } : {}),
       timestamp: Date.now(),
     });
     try {
@@ -180,8 +185,14 @@ export class ScreenBroker {
     return this.finish("cancelled", undefined, reason);
   }
 
+  /** Cancels the screen only while `id` is the one waiting: a newer screen is left alone. */
+  cancelIf(id: string, reason: CancelReason): boolean {
+    return this.waiting?.card.id === id ? this.finish("cancelled", undefined, reason) : false;
+  }
+
   private log(card: ScreenCard): void {
-    this.files.appendScreenLog({ t: "shown", id: card.id, file: card.file, path: this.paths.get(card.id)!, session: this.session!, at: Date.now() });
+    const via = this.via.get(card.id);
+    this.files.appendScreenLog({ t: "shown", id: card.id, file: card.file, path: this.paths.get(card.id)!, session: this.session!, at: Date.now(), ...(via ? { via } : {}) });
   }
 
   private finish(status: ScreenStatus, result?: ScreenResult, reason?: CancelReason, images: ImageInput[] = []): boolean {

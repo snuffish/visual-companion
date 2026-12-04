@@ -1,4 +1,18 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+
+/** Absolute git common dir of `cwd` (shared by every worktree of a repo), or null outside git. */
+export function gitCommonDir(cwd: string): string | null {
+  try {
+    return (
+      execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim() || null
+    );
+  } catch {
+    return null;
+  }
+}
 
 /** Commit `HEAD` points at in `cwd`, or null when that is not a git checkout (or git is slow or missing). */
 export function headSha(cwd: string, timeoutMs = 2000): Promise<string | null> {

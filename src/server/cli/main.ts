@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -8,6 +7,10 @@ import { Agent, hasPluginCommands } from "../agent/agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
+import { allDecisions, latestDecisions } from "./decisions.js";
+import { writeRunFile, type RunFile } from "./running.js";
+import { runShow } from "./show.js";
+import { cliShow } from "../screens/cli-show.js";
 import { PERMISSION_MODES, type EffortLevel, type SessionSettings, type VcPermissionMode } from "../../shared/protocol.js";
 import { newSecret } from "../http/auth.js";
 import { sessionCwd } from "../session/cwd.js";
@@ -25,10 +28,10 @@ import { showScreenServer } from "../screens/show-screen.js";
 import { CompareBrowser, resolveChrome } from "../screens/browser.js";
 import { compareScreen } from "../screens/compare.js";
 import { diffScreens } from "../screens/screen-diff.js";
-import { cropDrawings } from "../screens/drawings.js";
+import { cropDrawings, type DrawingShape } from "../screens/drawings.js";
 import { findContracts, findDecisionLines, lineage } from "../session/session-history.js";
 import { writeDecisions } from "../decisions/decisions.js";
-import { headSha } from "../util/git.js";
+import { gitCommonDir, headSha } from "../util/git.js";
 import { continueTarget, markHandedOver, readLastSession, resumeLine, writeLastSession, type ContinueTarget } from "../session/last-session.js";
 
 /** Project root: the nearest folder above this file with a package.json (works from src and dist). */
@@ -48,16 +51,9 @@ export function projectRoot(from = dirname(fileURLToPath(import.meta.url))): str
  */
 export function artifactRoot(cwd: string, env = process.env): string {
   if (env.VC_ARTIFACT_DIR) return env.VC_ARTIFACT_DIR;
-  let repo = basename(cwd);
-  try {
-    const common = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    repo = basename(dirname(common));
-  } catch {
-    /* not a git repo: use the folder name */
-  }
+  const common = gitCommonDir(cwd);
+  // Not a git repo: use the folder name.
+  const repo = common ? basename(dirname(common)) : basename(cwd);
   return join(env.AGENT_ARTIFACTS_DIR || join(homedir(), ".cache", "agent-artifacts"), repo);
 }
 
@@ -104,6 +100,29 @@ async function main(): Promise<number> {
     );
     process.stdout.write(text);
     return code;
+  }
+  // `vc show` and `vc decisions` set exitCode instead of returning it: run() exits at once on a
+  // non-zero code, which could cut off stdout to a pipe.
+  if (args.show) {
+    const cwd = process.cwd();
+    const ac = new AbortController();
+    const interrupt = () => ac.abort();
+    process.once("SIGINT", interrupt);
+    process.once("SIGTERM", interrupt);
+    const r = await runShow(args.show, { root: artifactRoot(cwd), repo: gitCommonDir(cwd), signal: ac.signal, log: (line) => process.stderr.write(line + "\n") });
+    process.stdout.write(r.stdout);
+    process.exitCode = r.code;
+    return 0;
+  }
+  if (args.decisions) {
+    const at = artifactRoot(process.cwd());
+    try {
+      process.stdout.write(args.decisions.all ? allDecisions(at) : latestDecisions(at));
+    } catch (e) {
+      process.stderr.write(`vc: ${(e as Error).message}\n`);
+      process.exitCode = 1;
+    }
+    return 0;
   }
   const missing = missingBuild(root);
   if (missing) {
@@ -157,6 +176,8 @@ async function main(): Promise<number> {
   let server: AppServer | null = null;
   let agent: Agent | null = null;
   let stopping = false;
+  /** This run's entry for `vc show`; it follows the session to another repo. */
+  let runFile: RunFile | null = null;
 
   const hub = new Hub({
     files,
@@ -195,6 +216,7 @@ async function main(): Promise<number> {
     hub.stop(true);
     idle.stop();
     releaseLock();
+    runFile?.release();
     const done = () => process.exit(process.exitCode ?? 0);
     setTimeout(done, 3000).unref();
     void server?.close().then(done, done);
@@ -222,8 +244,18 @@ async function main(): Promise<number> {
       },
       input,
     );
+  /** Crops the boxes a user drew on a screen, for show_screen and `vc show`. */
+  const drawings = (file: string, shapes: DrawingShape[]) => {
+    const url = (f: string) => {
+      const id = hub.screens.idOf(f);
+      return id && hub.screens.html(id) !== null ? server!.screenUrl(id) : null;
+    };
+    return cropDrawings({ shoot: browser.shoot, screenUrl: url, dir: files.dir }, file, shapes);
+  };
   installStopHandlers(process, shutdown);
 
+  /** `vc show`'s key: only in this run's file under `.visual-companion/running/`, mode 0600. */
+  const cliToken = newSecret();
   server = new AppServer({
     hub,
     screenCap: newSecret(),
@@ -231,9 +263,20 @@ async function main(): Promise<number> {
     runtimeDist: join(root, "dist", "runtime"),
     contentDir: files.content,
     dev: args.dev,
+    cliShow: {
+      token: cliToken,
+      pid: process.pid,
+      handle: (body, signal) =>
+        cliShow({ broker: hub.screens, files, notice: (t) => hub.notice(t), stopped: () => hub.isStopped || stopping, drawings, setWaiting: (w) => idle.setWaiting(w) }, body, signal),
+    },
   });
   await server.listen(args.port);
   process.stdout.write(`Visual Companion: ${server.url}\n`);
+  try {
+    runFile = writeRunFile(artifacts, { pid: process.pid, port: server.ports[0]!, token: cliToken, cwd, repo: gitCommonDir(cwd), at: Date.now() });
+  } catch (e) {
+    process.stderr.write(`vc: vc show will not find this app: ${(e as Error).message}\n`);
+  }
   if (args.dev) {
     const app = server;
     startDevWatch(root, () => app.reloadClients());
@@ -324,13 +367,7 @@ async function main(): Promise<number> {
           files,
           compare,
           confirm: (tool, detail) => hub.cards.confirm(tool, detail),
-          drawings: (file, shapes) => {
-            const url = (f: string) => {
-              const id = hub.screens.idOf(f);
-              return id && hub.screens.html(id) !== null ? server!.screenUrl(id) : null;
-            };
-            return cropDrawings({ shoot: browser.shoot, screenUrl: url, dir: files.dir }, file, shapes);
-          },
+          drawings,
         }),
         canUseTool: hub.cards.canUseTool,
         threadId: hub.threadId,
@@ -466,6 +503,8 @@ async function main(): Promise<number> {
       }
       const resumeId = next.resume && !next.resume.fork ? next.resume.id : null;
       hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: resumeId, ...(resumeId ? { resumed: true } : {}) }, next.history);
+      // A fork from History may be another repo's session: vc show from there finds this app.
+      runFile?.move(artifactRoot(next.cwd), next.cwd, gitCommonDir(next.cwd));
       // A fork or an in-place Resume continues that session: its screens come back, a waiting one waits again.
       if (target.kind === "fork" || target.kind === "resume") restoreSession(target.sessionId, next.cwd);
       let trust = next.trusted;

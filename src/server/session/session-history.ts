@@ -4,11 +4,8 @@ import type { Contract } from "../decisions/contract.js";
 import { readResultsLog } from "../decisions/decisions.js";
 import { appSessionDirs, readLog } from "../screens/screen-log.js";
 
-/**
- * The session and every session it continues, newest first, from the `continues` lines that each
- * vc run wrote to its `screens.jsonl`. A fork of a fork reaches back to the first.
- */
-export function lineage(roots: string[], sessionId: string): string[] {
+/** Session id → the session it continues, from the `continues` lines each vc run wrote to its `screens.jsonl`. */
+export function parents(roots: string[]): Map<string, string> {
   const parent = new Map<string, string>();
   for (const dir of appSessionDirs(roots)) {
     try {
@@ -17,6 +14,15 @@ export function lineage(roots: string[], sessionId: string): string[] {
       // no screens.jsonl in this run
     }
   }
+  return parent;
+}
+
+/**
+ * The session and every session it continues, newest first, from the `continues` lines that each
+ * vc run wrote to its `screens.jsonl`. A fork of a fork reaches back to the first.
+ */
+export function lineage(roots: string[], sessionId: string): string[] {
+  const parent = parents(roots);
   const out = [sessionId];
   for (let at = parent.get(sessionId); at && !out.includes(at); at = parent.get(at)) out.push(at);
   return out;
