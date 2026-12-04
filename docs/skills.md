@@ -10,21 +10,22 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:suggest <question>`](#vcsuggest) | An open "how should I do X?" | Your pick, then the task goes on | Not before you pick |
 | [`/vc:debug <symptom>`](#vcdebug) | Finding a bug's cause before fixing it | The cause, a fix you picked and its regression test | Only the probes you send, removed again; then the fix |
 | [`/vc:onboard [<role or goal>]`](#vconboard) | Learning a repo you are new to | A route you marked stop by stop, and your first task | No, unless you ask for `ONBOARDING.md` |
+| [`/vc:testgap [<folder>]`](#vctestgap) | Finding where tests are missing, riskiest first | Gaps you marked Write, Later or Skip, each with a test sketch | No |
 | [`/vc:upgrade [<package>]`](#vcupgrade) | Bringing outdated dependencies up to date | Upgraded batches with green checks, and a record of what you pinned | Only the install commands on the plan you send |
 
 The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
 
 ## How the skills work
 
-All of them follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
+All eight follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
 
 - **One screen per step.** Each step is a screen in the pane, and Claude waits for your **Send** before the next one. It never puts two steps on one screen.
 - **A recommendation on top.** Every screen that asks you to choose opens with Claude's pick and its cost, and tags that option **Recommended**. Picking another one is fine; `decisions.md` records whether you followed it.
 - **Defer and Ask someone else.** The menu next to **Send** leaves a question open. Claude lists it in chat as open, builds nothing that depends on it, and goes on with the rest.
 - **Your message counts.** The note beside **Send**, comments and drawings count as much as a chat message.
-- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`), so `decisions.md` shows which page, area, PR, decision, bug or tour each pick was for.
-- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug` and `/vc:onboard` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
-- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug` and `/vc:onboard` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
+- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`, `testgap-src-map.html`, `upgrade-plan-run.html`), so `decisions.md` shows which page, area, PR, decision, bug, tour or upgrade each pick was for.
+- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap` and `/vc:upgrade` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
+- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap` and `/vc:upgrade` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
 - **Mixed picks are shown first.** When you take a part from another option, press **Show combined** on your pick before you send and Claude goes straight on; otherwise it shows the combination before it builds anything. See [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
 
 ## /vc:redesign
@@ -170,6 +171,20 @@ Claude never runs a probe that was not on the probe screen you sent, never leave
 
 Claude edits nothing in the project, except `ONBOARDING.md` when you turn the switch on; it does not commit it.
 
+## /vc:testgap
+
+`/vc:testgap [<folder>]` finds where tests are missing, ranked by risk: files that change often and get bug fixes, but that tests barely cover. With no argument it takes the source folder (`src/`, `lib/`, or the repo), and says which. It reads only: it writes no test and edits nothing.
+
+![A heat map of src: lanes orders, shared and generated; cart.js and discount.js red for high risk, schema.js amber with the comment "Skip, generated", format.js green; each box with its lines covered, commits and fixes](images/skill-testgap.png)
+
+1. **Data.** Coverage from the repo's own command (a `coverage` script, `vitest --coverage`, `jest --coverage`, `pytest --cov`), run with JSON reporters, or a coverage JSON newer than the last commit. When the repo has no coverage command, Claude asks in chat before it runs one; without it the map shows churn only and says so. A source file no test loads counts as 0 % covered. Churn is the commits per file in the last six months, and how many of them are fixes.
+2. **Heat map.** One lane per folder and one box per file, as in [`/vc:explain`](#vcexplain), coloured by risk: (commits + fixes) × (1 − coverage). Each box shows its lines covered, commits and fixes; a legend says what the colours mean, and the recommendation names the top five gaps. Comment on a box to skip it ("generated", "dead code") or to say it matters.
+3. **Gaps.** One card per file with gaps, riskiest first, up to 15 per page: the untested functions and branches from the coverage data, a test sketch in your repo's test style (Claude reads one of your tests first) with expected values worked out from the code, and the file the test goes in. Pick **Write**, **Later** or **Skip**; the riskiest third is recommended **Write**.
+
+   ![Gap cards: g1 src/orders/cart.js with its untested functions and branches and a three-case test sketch, Write picked; g2 below it](images/skill-testgap-gaps.png)
+
+4. **Record.** `testgap-<folder>.md`: where the coverage came from, and each gap with its risk, pick, note and sketch. Claude lists the **Write** gaps in chat; writing the tests is a separate request. Run `/vc:testgap` on the same folder again and skipped files stay out unless they changed since, and gaps that have a test now are done.
+
 ## /vc:upgrade
 
 `/vc:upgrade [<package>]` goes through the repo's outdated dependencies with you, then runs the upgrades you approve, batch by batch. With a package name it covers only that package.
@@ -204,6 +219,7 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `debug-<slug>.md` | `/vc:debug` | The cause and its evidence, ruled-out hypotheses, the fix and its test |
 | `onboard-<slug>.md` | `/vc:onboard` | The role and task, the route with each stop's mark, the stops still open |
 | `ONBOARDING.md` | `/vc:onboard`, only when you turn it on | The same, in the project; never committed by vc |
+| `testgap-<folder>.md` | `/vc:testgap` | The coverage source, and each gap's risk, pick, note and test sketch |
 | `upgrade-plan.md` | `/vc:upgrade` | Per package: the verdict, the batch and its result; why a package is pinned |
 
 The `.md` records are written by vc's `save_skill_record` tool, one per skill and slug (a later run replaces it), and each save adds a `skill-record` line to `results.jsonl`. To write a skill of your own on the same parts, see [Writing a vc skill](writing-skills.md).

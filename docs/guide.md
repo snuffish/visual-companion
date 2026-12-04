@@ -176,6 +176,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 - **[`/vc:suggest <question>`](skills.md#vcsuggest)** answers an open "how should I do X?" with two to four option cards to pick, score and mix.
 - **[`/vc:debug <symptom>`](skills.md#vcdebug)** finds a bug's cause from an evidence board, hypotheses and probes you approve, then offers fixes with a regression test.
 - **[`/vc:onboard [<role or goal>]`](skills.md#vconboard)** gives someone new to the repo a route through it in reading order, one card per stop to mark "got it" or "confused", and explains the confused ones again.
+- **[`/vc:testgap [<folder>]`](skills.md#vctestgap)** colours a folder's files by risk (churn and bug fixes against coverage) and gives a card per gap with a test sketch to mark Write, Later or Skip. It edits no project file.
 - **[`/vc:upgrade [<package>]`](skills.md#vcupgrade)** plans dependency upgrades as one card per package with the breaking changes that touch the repo, then runs only the install commands on the plan you send, batch by batch, and stops at the first red check.
 
 If the plugin does not load, vc prints a warning in the terminal it was started from, and the `/vc:` commands are missing.

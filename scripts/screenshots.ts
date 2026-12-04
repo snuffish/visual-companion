@@ -21,6 +21,7 @@ import { SessionFiles } from "../src/server/session/session-files.js";
 import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
+import { BOXES, GAPS, GAPS_WHY, gapsPage, MAP_LANES, MAP_TOP, mapScreen } from "../tests/e2e/testgap-screens.js";
 import { batches, CARD_INFO, packages, packagesPage, planScreen, type Outdated } from "../tests/e2e/upgrade-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -827,6 +828,38 @@ const STAGES: Stage[] = [
       await frame.locator('[data-choice="s2-confused"]').click();
       await frame.locator('textarea[name="s2-note"]').fill("Where does the total come from?");
       await frame.locator("#s2 .wf-note").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-testgap",
+    setup: (hub) => {
+      intro(hub, "/vc:testgap src", "The heat map is on screen: each file coloured by risk, from six months of commits and bug fixes against coverage. Comment on a box to skip it.", [
+        "Bash npm run coverage -- --coverage.reporter=json-summary --coverage.reporter=json",
+        "Bash git log --since=6.months --format=%h --name-only -- src",
+      ]);
+      void hub.screens.show("testgap-src-map.html", mapScreen("src", MAP_LANES, BOXES, MAP_TOP));
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: /Comment/ }).click();
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator("#n-schema .wf-nums").click();
+      await frame.locator(".vc-comment textarea").fill("Skip, generated");
+      await page.getByRole("button", { name: /Comment/ }).click();
+    },
+  },
+  {
+    name: "skill-testgap-gaps",
+    setup: (hub) => {
+      intro(hub, "/vc:testgap src", "Two gaps are on screen, riskiest first, each with a test sketch in the style of tests/cart.test.js.");
+      void hub.screens.show("testgap-src-p1.html", gapsPage(1, 1, GAPS_WHY, GAPS));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="g1-write"]').click();
+      await frame.locator('[data-choice="g2-later"]').click();
+      await frame.locator('textarea[name="g2-note"]').fill("Discounts are being rewritten next sprint");
+      await frame.locator("#g1 pre").scrollIntoViewIfNeeded();
       await page.mouse.move(100, 500);
     },
   },

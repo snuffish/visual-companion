@@ -1,0 +1,33 @@
+{
+  "/work/tiny-orders/src/orders/cart.js": {
+    "path": "/work/tiny-orders/src/orders/cart.js",
+    "statementMap": {
+      "0": { "start": { "line": 3, "column": 2 }, "end": { "line": 3, "column": 67 } },
+      "1": { "start": { "line": 7, "column": 2 }, "end": { "line": 7, "column": 90 } },
+      "2": { "start": { "line": 8, "column": 2 }, "end": { "line": 8, "column": 40 } },
+      "3": { "start": { "line": 9, "column": 2 }, "end": { "line": 9, "column": 26 } },
+      "4": { "start": { "line": 13, "column": 2 }, "end": { "line": 13, "column": 45 } }
+    },
+    "fnMap": {
+      "0": { "name": "total", "decl": { "start": { "line": 2, "column": 16 }, "end": { "line": 2, "column": 21 } }, "loc": { "start": { "line": 2, "column": 29 }, "end": { "line": 4, "column": 1 } }, "line": 2 },
+      "1": { "name": "applyCoupon", "decl": { "start": { "line": 6, "column": 16 }, "end": { "line": 6, "column": 27 } }, "loc": { "start": { "line": 6, "column": 48 }, "end": { "line": 10, "column": 1 } }, "line": 6 },
+      "2": { "name": "removeItem", "decl": { "start": { "line": 12, "column": 16 }, "end": { "line": 12, "column": 26 } }, "loc": { "start": { "line": 12, "column": 39 }, "end": { "line": 14, "column": 1 } }, "line": 12 }
+    },
+    "branchMap": {
+      "0": { "type": "if", "line": 7, "loc": { "start": { "line": 7, "column": 2 }, "end": { "line": 7, "column": 90 } }, "locations": [{ "start": { "line": 7, "column": 2 }, "end": { "line": 7, "column": 90 } }, { "start": { "line": 7, "column": 2 }, "end": { "line": 7, "column": 90 } }] },
+      "1": { "type": "cond-expr", "line": 9, "loc": { "start": { "line": 9, "column": 9 }, "end": { "line": 9, "column": 25 } }, "locations": [{ "start": { "line": 9, "column": 19 }, "end": { "line": 9, "column": 20 } }, { "start": { "line": 9, "column": 23 }, "end": { "line": 9, "column": 26 } }] }
+    },
+    "s": { "0": 2, "1": 0, "2": 0, "3": 0, "4": 0 },
+    "f": { "0": 1, "1": 0, "2": 0 },
+    "b": { "0": [0, 0], "1": [0, 0] }
+  },
+  "/work/tiny-orders/src/shared/format.js": {
+    "path": "/work/tiny-orders/src/shared/format.js",
+    "statementMap": { "0": { "start": { "line": 2, "column": 2 }, "end": { "line": 2, "column": 39 } } },
+    "fnMap": { "0": { "name": "formatCents", "decl": { "start": { "line": 1, "column": 16 }, "end": { "line": 1, "column": 27 } }, "loc": { "start": { "line": 1, "column": 35 }, "end": { "line": 3, "column": 1 } }, "line": 1 } },
+    "branchMap": {},
+    "s": { "0": 1 },
+    "f": { "0": 1 },
+    "b": {}
+  }
+}
