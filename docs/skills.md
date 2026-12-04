@@ -21,7 +21,7 @@ All five follow the same pattern as any other screen in vc (see [Screens](guide.
 - **Defer and Ask someone else.** The menu next to **Send** leaves a question open. Claude lists it in chat as open, builds nothing that depends on it, and goes on with the rest.
 - **Your message counts.** The note beside **Send**, comments and drawings count as much as a chat message.
 - **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`), so `decisions.md` shows which page, area, PR, decision or bug each pick was for.
-- **A record of the run.** `/vc:explain`, `/vc:triage` and `/vc:debug` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
+- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage` and `/vc:debug` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
 - **Run it again to resume.** `/vc:redesign`, `/vc:triage` and `/vc:debug` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
 - **Mixed picks are shown first.** When you take a part from another option, press **Show combined** on your pick before you send and Claude goes straight on; otherwise it shows the combination before it builds anything. See [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
 
@@ -41,13 +41,13 @@ The steps, each one screen:
 6. **States.** The empty, loading, error and first-visit states of the page, each with a field for notes.
 7. **Contract.** The chosen direction with the details and states applied, as a new version of the directions screen. After your send, Claude submits its [build contract](guide.md#build-contract): one row per element. Wherever the design departs from the sibling pages' look, the row's `look` says so. Flag wrong rows; Claude fixes them and sends the contract again until every row is agreed.
 8. **Build and compare.** Claude builds the page and compares it with the contract's mockup (see [Build contract](guide.md#build-contract)). When the state to compare needs a click, such as a panel that opens from a button, Claude mounts the real component on canned data in a throwaway page and deletes it after the compare. The redesign is done only when you **Approve** the compare.
-9. **Record.** Press **Save to repo** on the contract chip to write the decision record into `docs/decisions/`. vc does not commit it.
+9. **Record.** Press **Save to repo** on the contract chip to write the decision record into `docs/decisions/`. vc does not commit it. Claude also saves `redesign-<page>.md` in the session folder: your picks per step and the contract and compare state. It saves it again after each step you send, so a redesign you stop part way leaves one too.
 
 ![Three page layouts with Two columns picked and its header taken from Tabbed](images/mix.png)
 
 If you gave Claude a reference image, it matches the image's character first (how much is light and how much dark, symmetry, density) before its details, and each new version differs visibly from the one before.
 
-Run `/vc:redesign` on the same page again and Claude reads `decisions.md` and the page's records in `docs/decisions/`, skips the steps already decided, and says which.
+Run `/vc:redesign` on the same page again and Claude reads `decisions.md`, its own `redesign-<page>.md` (also from an earlier vc run of the same session) and the page's records in `docs/decisions/`, skips the steps already decided, and says which.
 
 ## /vc:explain
 
@@ -159,6 +159,7 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `decisions.md`, `results.jsonl` | vc, on every send | Your picks, scores, mixes and messages |
 | `contract-<mockup>.json` | `/vc:redesign` | The build contract and its state |
 | `docs/decisions/NNNN-<mockup>.md` | **Save to repo**, after `/vc:redesign` | The decision record, in the project; never committed by vc |
+| `redesign-<page>.md` | `/vc:redesign` | The pains, direction and detail picks, the contract and compare state |
 | `explain-<area>.md` | `/vc:explain` | The refactor plan |
 | `triage-<pr>.md` | `/vc:triage` | Per card: the pick, the final text, the posted link or why it is held |
 | `debug-<slug>.md` | `/vc:debug` | The cause and its evidence, ruled-out hypotheses, the fix and its test |

@@ -60,7 +60,7 @@ describe("bundled plugin", () => {
   // The repeated rules moved into _shared/ in E1.3: a skill that stops naming its part loses them.
   const USES: Record<string, string[]> = {
     suggest: ["screens.md", "mix.md"],
-    redesign: ["screens.md", "resume.md", "mix.md"],
+    redesign: ["screens.md", "resume.md", "mix.md", "record.md"],
     explain: ["screens.md", "cards.md", "record.md"],
     triage: ["screens.md", "resume.md", "cards.md", "record.md"],
     debug: ["screens.md", "resume.md", "cards.md", "mix.md", "record.md"],
