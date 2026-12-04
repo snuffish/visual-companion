@@ -30,7 +30,7 @@ The command exits 0 when the user sent an answer. It exits 3, still printing the
 
 ## Screens
 
-Claude shows a screen with the `show_screen` tool: an HTML fragment with options, form fields, ranked lists and sliders. The tool blocks until you press **Send to Claude**.
+Claude shows a screen with the `show_screen` tool: an HTML fragment with options, form fields, ranked lists and sliders. The tool usually blocks until you press **Send to Claude**; see [Screens that do not wait](#screens-that-do-not-wait) for the other kind.
 
 ![A screen with three header options, a recommendation, a slider and a note field](images/screen.png)
 
@@ -38,11 +38,15 @@ Claude shows a screen with the `show_screen` tool: an HTML fragment with options
 - **Sliders:** the value shows as you drag, and the mockup follows it live through CSS variables.
 - **Fields:** text inputs, selects, toggles and text areas come back by name.
 - **Mix and match:** when Claude marks the parts of each option (header, sidebar, footer…), hovering a part shows **Use this header**. Click it to keep your pick but take that part from another option, for example B with C's header. The part gets a dashed outline, the footer says "header from Tabbed", and Claude gets `mix: {header: "c"}`. Click again to undo. A part taken from the option you picked anyway is dropped.
-- **Comment (C):** turn on comment mode and click any element to attach a note to it. Claude is told which option and part the note sits in.
+- **Show combined:** once you have picked one option and taken a part from another, the picked option gets a **Show combined** button. It swaps the parts you took into your pick, in place, each outlined and tagged with the option it came from. Send while it is on and Claude knows you have seen the combination (`mixSeen`), so it can build it without showing you a combined version first. **Show as written** puts the option back. Picking another option turns it off.
+- **Edit** <kbd>E</kbd>: when Claude marks text as editable (headings, button labels, help text), the pane offers **Edit**. Click into the text and change it; <kbd>Enter</kbd> ends a one-line edit, <kbd>Esc</kbd> leaves Edit mode. Changed text is highlighted, the footer counts the edits, and Claude gets each one as exact before → after, to use word for word. Only text Claude marked can change, and clicks in Edit mode pick nothing.
+- **Comment** <kbd>C</kbd>: turn on comment mode and click any element to attach a note to it. Claude is told which option and part the note sits in.
 - **Scores:** when Claude adds criteria to a set of options, each option gets a row of rating buttons per criterion (1–5 by default), with a total. Rating never picks the option, so you can score all of them and still pick one, or none. Click a score again to clear it. Claude gets every score, and `decisions.md` shows them as a table, best total first.
 - **Decide, Defer or Ask someone else:** the menu next to **Send** says whether this is your decision. **Defer** tells Claude to leave the question open for now; say why and until when in the message. **Ask someone else** tells Claude that another person decides; name them in the message. Both are noted in `decisions.md`.
-- **Draw (D):** turn on draw mode and drag a box over any area, then say what's wrong with it. This is for feedback about a whole region rather than a single element ("this corner feels empty"). Claude gets the note, the elements the box covers, and a cropped image of the area with the box outlined. The crop is taken from the screen as Claude wrote it, so your picks and slider positions don't show in it. Crops are saved in `drawings/` next to `results.jsonl`, and need Chrome, like Compare. Without Chrome, Claude still gets the note and the elements. Up to 10 drawings per screen; × removes one, and Esc leaves draw mode.
-- **Pen and Arrow (in draw mode):** the pane header shows three tools, ▭ Box (B), 〰 Pen (W) and ↗ Arrow (A). D keeps the tool you used last. Pen draws freehand, so you can circle or underline something. Arrow drags from one thing to another, and Claude reads it as "from X to Y" with the element under each end. Strokes and arrows join one *mark* with one note until you type in the note, press Enter, switch to Box or leave draw mode. Z takes back the last stroke or arrow of that mark. Claude gets the note, the elements, each arrow's from and to, and a crop with the strokes painted on.
+- **Draw** <kbd>D</kbd>: turn on draw mode and drag a box over any area, then say what's wrong with it. This is for feedback about a whole region rather than a single element ("this corner feels empty"). Claude gets the note, the elements the box covers, and a cropped image of the area with the box outlined. The crop is taken from the screen as Claude wrote it, so your picks and slider positions don't show in it. Crops are saved in `drawings/` next to `results.jsonl`, and need Chrome, like Compare. Without Chrome, Claude still gets the note and the elements. Up to 10 drawings per screen; × removes one, and <kbd>Esc</kbd> leaves draw mode.
+- **Pen and Arrow (in draw mode):** the row under the pane header shows three tools, ▭ Box <kbd>B</kbd>, 〰 Pen <kbd>W</kbd> and ↗ Arrow <kbd>A</kbd>. <kbd>D</kbd> keeps the tool you used last. Pen draws freehand, so you can circle or underline something. Arrow drags from one thing to another, and Claude reads it as "from X to Y" with the element under each end. Strokes and arrows join one *mark* with one note until you type in the note, press <kbd>Enter</kbd>, switch to Box or leave draw mode. <kbd>Z</kbd> takes back the last stroke or arrow of that mark. Claude gets the note, the elements, each arrow's from and to, and a crop with the strokes painted on.
+- **Width and Dark:** the row under the pane header shows the screen to fit the pane, or 360, 768 or 1280 px wide (a phone, a tablet, a desktop), and **☾ Dark** switches it to its dark theme, if Claude drew one. Both stay as you set them from screen to screen. Claude is told the width and theme you were looking at when you sent, so a comment or drawing about the phone layout reads as one.
+- **Tokens:** when Claude writes a screen's colours, sizes and fonts as design tokens, **◆ Tokens** opens a panel with one control per token: a colour picker, a number with its unit, a list of fonts. The screen restyles as you change them, **↺** puts one back and **Reset all** all of them. Claude gets the values you changed and builds with them; they carry over to the next version of the screen.
 - The footer sums up what you picked. Your typed note counts as much as a chat message.
 
 ![Three header options scored on Effort, Clarity and Fit with totals; the answer is set to Ask someone else, with a message naming who](images/score.png)
@@ -50,6 +54,12 @@ Claude shows a screen with the `show_screen` tool: an HTML fragment with options
 ![Draw mode with the Box, Pen and Arrow tools: a purple box over option C's tabbed header with the note "Tabs feel cramped next to the title", and a pen loop around option A's header with an arrow to option B, noted "Use this header's spacing on B"; the footer counts 2 drawings](images/draw.png)
 
 ![Three page layouts: B is picked and its header is taken from C, outlined and marked header from here; the footer reads Picked: Two columns · header from Tabbed](images/mix.png)
+
+![The same layouts with Show combined on: option B now shows C's tabbed header in place, outlined and tagged from Tabbed, with Show as written and Combined: header from Tabbed under it; the footer adds shown combined](images/mix-combined.png)
+
+![Edit mode: the header titles and the Save label are outlined as editable; B's title reads Account & security and its button Save changes, both highlighted; the footer counts 2 edits](images/edit.png)
+
+![The Tokens panel over a 768 px wide screen: accent, surface, radius, pad and font tokens, three of them changed; the view row shows Fit, 360, 768, 1280, Dark and Tokens · 3](images/tokens.png)
 
 Ranked lists get drag handles and numbers. A mockup can follow the order live:
 
@@ -94,9 +104,13 @@ If the plugin does not load, vc prints a warning in the terminal it was started 
 
 ## Mixed picks are shown before they are built
 
-When you take a part from another option (**Use this header**), you have not seen that combination yet. Until you have, vc refuses Claude's edits to files in the project folder, in every session and every permission mode, and tells Claude to show the combined screen first. Send that new version of the screen as a plain pick (no new mix, not **Defer** or **Ask someone else**) and edits go through again. A screen with a new mix moves the check to that screen.
+When you take a part from another option (**Use this header**), you have not seen that combination yet. The quickest way to see it is **Show combined** on your pick before you send: then there is nothing to wait for. Without it, vc refuses Claude's edits to files in the project folder, in every session and every permission mode, and tells Claude to show the combined screen first. Send that new version of the screen as a plain pick (no new mix, not **Defer** or **Ask someone else**) and edits go through again. A screen with a new mix moves the check to that screen.
 
 To build without the combined screen, tell Claude so. It then asks on a **Build without the combined mockup** card; **Allow** lets edits through for that screen, **Deny** keeps the check. The check covers Edit, Write, MultiEdit and NotebookEdit only. A file Claude writes with a shell command (`sed`, a heredoc) is not checked: that rule lives in Claude's instructions only. Files in vc's own artifact folder are never checked.
+
+## Screens that do not wait
+
+Some screens are for watching rather than answering: a progress board during a long build, a contract checklist that ticks itself off, findings you go through at your own pace. Claude shows those with `wait: false` and goes on working. The screen stays in the pane like any other; Claude can update it in place (`update_screen`), and what you picked, typed or commented stays put when it does. When you press **Send**, your answer reaches Claude as a chat message, after the turn it is in. **Stop** ends the turn but leaves such a screen open; a newer screen, **Back to CLI** or a switch of session closes it. There is still one screen at a time.
 
 ## Questions
 

@@ -130,3 +130,15 @@ body.vc-tool-pen, body.vc-tool-arrow { touch-action: none; }
 .vc-score.vc-on { background: #ff9f0a; border-color: #ff9f0a; color: #fff; }
 .vc-score:focus-visible { outline: 2px solid #0a84ff; outline-offset: 1px; }
 .vc-score-total { font-weight: 600; color: #1d1d1f; min-height: 1em; }
+/* Combined view of a mixed pick (combined.ts): the pick's own part hidden, the other option's copy in its place. */
+[data-vc-swapped] { display: none !important; }
+[data-vc-combined] { outline: 2px solid #0a84ff; outline-offset: 3px; position: relative; }
+[data-vc-combined]::before { content: "from " attr(data-vc-combined); position: absolute; top: -10px; right: 6px; z-index: 5; font: 600 10px/1.4 system-ui, sans-serif; padding: 0 6px; border-radius: 8px; background: #0a84ff; color: #fff; }
+.vc-combine-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; font: 12px/1.3 system-ui, sans-serif; color: #3a3a3c; }
+.vc-combine { font: 600 12px/1.2 system-ui, sans-serif; padding: 4px 10px; border-radius: 12px; border: 1px solid #0a84ff; background: #fff; color: #0a84ff; cursor: pointer; flex-shrink: 0; }
+.vc-combine[aria-pressed="true"] { background: #0a84ff; color: #fff; }
+/* Edit mode (edits.ts): text the screen marks data-editable can be changed in place. */
+body.vc-editing [data-editable] { outline: 1px dashed #af52de; outline-offset: 2px; cursor: text; border-radius: 2px; }
+body.vc-editing [data-editable]:focus { outline: 2px solid #af52de; background: #faf5ff; }
+[data-vc-edited] { background: #fff3bf; box-shadow: 0 0 0 2px #fff3bf; border-radius: 2px; }
+body.vc-editing [data-vc-edited]:focus { background: #fff3bf; }

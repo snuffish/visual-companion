@@ -21,7 +21,7 @@ All four follow the same pattern as any other screen in vc (see [Screens](guide.
 - **Your message counts.** The note beside **Send**, comments and drawings count as much as a chat message.
 - **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`), so `decisions.md` shows which page, area, PR or decision each pick was for.
 - **Run it again to resume.** `/vc:redesign` and `/vc:suggest` read `decisions.md` first and skip what is already decided; `/vc:triage` reads its own `triage-<pr>.md`. Claude says what it skipped.
-- **Mixed picks are shown first.** When you take a part from another option, Claude shows the combination before it builds anything; see [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
+- **Mixed picks are shown first.** When you take a part from another option, press **Show combined** on your pick before you send and Claude goes straight on; otherwise it shows the combination before it builds anything. See [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
 
 ## /vc:redesign
 
@@ -34,7 +34,7 @@ The steps, each one screen:
 1. **Read.** Claude reads the page's component and its siblings: their controls, colours, spacing and density. Every mockup after this is drawn in that look, so it compares fairly with the rest of the app. No screen.
 2. **Pains.** Today's page as a mockup with numbered regions (above). Tick what hurts in each region, say who uses the page, and add anything else in the note field.
 3. **Directions.** Two to four full-page sketches that answer the pains in different ways, one per row. Each has rating rows for the trade-offs that matter here, such as Effort, Clarity and Fit (see [Scores](guide.md#screens)), and the parts they share (header, form, actions…) can be mixed with **Use this …**. A short how-to sits above the recommendation.
-4. **Mix.** If you took a part from another direction, Claude shows the combined page as a new version of the directions screen. Send it as a plain pick before anything is built.
+4. **Mix.** If you took a part from another direction and sent it with **Show combined** on, Claude goes on with that combination. Otherwise it shows the combined page as a new version of the directions screen; send it as a plain pick before anything is built.
 5. **Detail.** The choices the direction still leaves open, as small option groups: labels, empty-field text, icon or text, button order.
 6. **States.** The empty, loading, error and first-visit states of the page, each with a field for notes.
 7. **Contract.** The chosen direction with the details and states applied, as a new version of the directions screen. After your send, Claude submits its [build contract](guide.md#build-contract): one row per element. Wherever the design departs from the sibling pages' look, the row's `look` says so. Flag wrong rows; Claude fixes them and sends the contract again until every row is agreed.
@@ -69,8 +69,8 @@ Run `/vc:redesign` on the same page again and Claude reads `decisions.md` and th
 
 **Telling Claude what to move.** Use the screen's own tools:
 
-- **Comment (C)** on a box to ask or note something ("why does this import the session?").
-- **Draw (D)**, then **↗ Arrow (A)**, from a box to a lane: move the file into that folder.
+- **Comment** <kbd>C</kbd> on a box to ask or note something ("why does this import the session?").
+- **Draw** <kbd>D</kbd>, then **↗ Arrow** <kbd>A</kbd>, from a box to a lane: move the file into that folder.
 - An arrow from a box to another box: Claude reads it as a move beside that file, a merge or a dependency, and names its reading on the move card, so you can correct it.
 
 A comment that asks to zoom into a box, or a box with more than 15 symbols, gets its own screen with the file's symbols as boxes; arrows and comments on both screens count.
@@ -121,7 +121,7 @@ It needs `gh`, signed in. When the PR is not on GitHub or `gh auth status` fails
 5. **Your answer.**
    - **Pick one.** Claude states your pick in chat. If your scores rank another option above it, it says so in one line.
    - **Scores but no pick.** Claude asks which option to go on with, the highest-scored first.
-   - **A mix.** Claude shows the combined option as a new version of the screen; nothing is built until you send it as a plain pick.
+   - **A mix.** Sent with **Show combined** on, it counts as your pick. Otherwise Claude shows the combined option as a new version of the screen, and nothing is built until you send it as a plain pick.
    - **A comment or message** asking for a change or another option: a new version of the screen with it.
    - **Defer** or **Ask someone else**: the decision stays open, and nothing that depends on it is built.
 6. **Go on.** Inside a task you asked for, Claude continues the task with your pick. A question on its own gets three to seven next steps (the files, and how to check the result), and Claude stops there: building it is a separate request.

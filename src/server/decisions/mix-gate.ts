@@ -15,8 +15,9 @@ const isMix = (v: unknown): v is Record<string, string> => !!v && typeof v === "
  *
  * A pick with a non-empty `mix` ("B, with C's header") is pending for its screen. It clears when the user
  * sends a later version of that screen (`-vN`, or `replaces`) as a plain pick: no `mix`, no defer or
- * delegate verdict. A `mix-waived` line for the screen clears it too. Re-sending the same file, another
- * screen, or vc's own contract and compare screens leave it pending.
+ * delegate verdict. A `mix-waived` line for the screen clears it too, and so does a pick sent with
+ * `mixSeen` (the user looked at it combined in the screen): that one is never pending. Re-sending the
+ * same file, another screen, or vc's own contract and compare screens leave it pending.
  */
 export function pendingMix(lines: Line[]): PendingMix | null {
   const pending = new Map<string, Record<string, string>>();
@@ -39,11 +40,16 @@ export function pendingMix(lines: Line[]): PendingMix | null {
       if (earlier) parent.set(screen, earlier);
       seen.push(screen);
     }
-    if (isMix(l.mix)) {
+    const undecided = l.verdict === "defer" || l.verdict === "delegate";
+    if (isMix(l.mix) && l.mixSeen === true && !undecided) {
+      // Seen combined in the screen: nothing to show first, here or on the versions before it.
+      pending.delete(screen);
+      for (const from of [...pending.keys()]) if (descends(screen, from)) pending.delete(from);
+    } else if (isMix(l.mix)) {
       // Newest last, so the answer is the latest mix still open.
       pending.delete(screen);
       pending.set(screen, l.mix);
-    } else if (l.verdict !== "defer" && l.verdict !== "delegate") {
+    } else if (!undecided) {
       for (const from of [...pending.keys()]) if (from !== screen && descends(screen, from)) pending.delete(from);
     }
   }

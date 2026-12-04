@@ -1,6 +1,6 @@
 # Visual Companion
 
-A browser app on the Claude Agent SDK. Chat on the left; screens, questions with HTML previews, region comments, forms, ranking and sliders on the right; tool approvals as cards. Picks go back to Claude as tool results.
+A browser app on the Claude Agent SDK. Chat on the left; screens, questions with HTML previews, region comments, forms, ranking and sliders on the right; tool approvals as cards. Picks go back to Claude as tool results. Many tweaks need no Claude turn: see a mixed pick combined, reword marked text in place, try design tokens, phone width and dark theme live, and watch a board Claude updates while it works.
 
 ![Visual Companion showing three header options with a recommendation and a slider](docs/images/screen.png)
 

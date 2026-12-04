@@ -7,8 +7,9 @@ export const SUBMIT_CONTRACT_TOOL = "mcp__vc__submit_contract";
 export const COMPARE_SCREEN_TOOL = "mcp__vc__compare_screen";
 /** The mixed-pick gate's waiver: its handler asks the user on its own card, so the call itself needs none. */
 export const SKIP_COMBINED_MOCKUP_TOOL = "mcp__vc__skip_combined_mockup";
+export const UPDATE_SCREEN_TOOL = "mcp__vc__update_screen";
 /** The app's own tools: allowed without a card, but only from the in-process server (source "sdk"). */
-export const AUTO_ALLOWED_TOOLS: ReadonlySet<string> = new Set([SHOW_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL, COMPARE_SCREEN_TOOL, SKIP_COMBINED_MOCKUP_TOOL]);
+export const AUTO_ALLOWED_TOOLS: ReadonlySet<string> = new Set([SHOW_SCREEN_TOOL, UPDATE_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL, COMPARE_SCREEN_TOOL, SKIP_COMBINED_MOCKUP_TOOL]);
 
 type Pending = {
   card: Card;
@@ -82,6 +83,16 @@ export class CardBroker {
   /** Answer from a browser tab. Unknown or already-answered ids return false and change nothing. */
   answer(id: string, answer: unknown): boolean {
     return this.close(id, (p) => p.settle(answer));
+  }
+
+  /**
+   * A tab's answer: the error to send back when the card is still open because the answer did not
+   * settle it (incomplete), or null. An id that is not a string, unknown or already closed is ignored.
+   */
+  answerFromTab(id: unknown, answer: unknown): string | null {
+    if (typeof id !== "string") return null;
+    const known = this.has(id);
+    return !this.answer(id, answer) && known && this.has(id) ? "That answer is incomplete." : null;
   }
 
   /** Denies every approval and question, declines trust. Returns how many cards were open. */

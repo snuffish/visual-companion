@@ -5,6 +5,8 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { PNG } from "pngjs";
 import type { Contract } from "../../src/server/decisions/contract.js";
 import { runShow } from "../../src/server/cli/show.js";
+import { readResultsLog } from "../../src/server/decisions/decisions.js";
+import { pendingMix } from "../../src/server/decisions/mix-gate.js";
 import { cropDrawings } from "../../src/server/screens/drawings.js";
 import { screenToolContent } from "../../src/server/screens/show-screen.js";
 import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
@@ -20,6 +22,9 @@ const OPTIONS = (v = "") => `
 </div>
 <div class="section"><input type="range" name="height" min="40" max="100" value="60" data-unit="px"></div>
 <div class="section"><textarea name="notes"></textarea></div>`;
+
+/** The browser window inside evaluate(); this config has no DOM types. */
+type Win = { getComputedStyle(el: unknown): Record<string, string> };
 
 let app: App | null = null;
 afterEach(async () => {
@@ -73,6 +78,114 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("header from Plain");
     await page.getByRole("button", { name: "Send to Claude" }).click();
     expect(await sent(outcome)).toMatchObject({ choices: ["b"], mix: { header: "a" }, labels: { a: "Plain", b: "Split" } });
+  });
+
+  it("Show combined swaps the part in place; Send saves the combined markup and the edit gate stays open", async () => {
+    app = await openApp();
+    const { hub, page, files } = app;
+    const outcome = hub.screens.show("mix.html", OPTIONS());
+    const f = frame(page);
+    await f.locator('[data-choice="b"] h3').click();
+    await f.locator("#ha").hover();
+    await f.locator("#ha .vc-part-use").click();
+    await f.getByRole("button", { name: "Show combined" }).click();
+    // B now shows A's header in place of its own.
+    await expect.poll(() => f.locator('[data-choice="b"] [data-vc-combined]').innerText()).toContain("Plain header");
+    expect(await f.locator("#hb").isVisible()).toBe(false);
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("shown combined");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    const o = await outcome;
+    if (o.status !== "sent") throw new Error(o.status);
+    expect(o.result).toMatchObject({ choices: ["b"], mix: { header: "a" }, mixSeen: true });
+    const html = readFileSync(o.combined!, "utf8");
+    expect(html).toContain("Plain header");
+    expect(html).not.toContain("Split header");
+    expect(o.combined).toBe(join(files.content, "mix-combined.html"));
+    expect(pendingMix(readResultsLog(files.dir))).toBeNull();
+  });
+
+  it("Edit mode: typed text comes back as exact before → after, and carries to the next version", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const EDITABLE = (v = "") => `<h2 id="title" data-editable>Account settings${v}</h2><div class="options"><div class="option" data-choice="a"><h3>Plain</h3><button id="save" data-editable>Save</button></div></div>`;
+    const v1 = hub.screens.show("copy.html", EDITABLE());
+    const f = frame(page);
+    await page.getByRole("button", { name: "✏ Edit", exact: true }).click();
+    await f.locator("#save").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" changes");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("1 edit");
+    // Leaving Edit mode with Esc from the frame updates the pane's button.
+    await f.locator("body").press("Escape");
+    await expect.poll(() => page.getByRole("button", { name: "✏ Edit", exact: true }).isVisible()).toBe(true);
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(v1)).toMatchObject({ edits: [{ selector: "#save", choice: "a", before: "Save", after: "Save changes" }], labels: { a: "Plain" } });
+
+    const v2 = hub.screens.show("copy-v2.html", EDITABLE(" v2"));
+    await expect.poll(() => frame(page).locator("#save").innerText()).toBe("Save changes");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(v2)).toMatchObject({ edits: [{ selector: "#save", before: "Save", after: "Save changes" }] });
+  });
+
+  it("no Edit button on a screen without editable text", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    void hub.screens.show("plain.html", OPTIONS());
+    await expect.poll(() => frame(page).locator('[data-choice="a"]').count()).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await page.getByRole("button", { name: "✏ Edit", exact: true }).count()).toBe(0);
+  });
+
+  it("Tokens, viewport and Dark: the frame restyles live and the result says what the user looked at", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const TOKENS = (v = "") => `<style data-tokens>:root{ --accent: #2b6cb0; /* color */ --radius: 6px; /* length */ }</style>
+<style>.vc-theme-dark body{ background:#111 } .wf-b{ background:var(--accent); border-radius:var(--radius); color:#fff; padding:8px } @media (max-width: 400px) { .wf-b { display:block } }</style>
+<div class="options"><div class="option" data-choice="a"><h3>A${v}</h3><span class="wf-b" id="btn">Save</span></div></div>`;
+    const v1 = hub.screens.show("look.html", TOKENS());
+    const f = frame(page);
+    await f.locator("#btn").waitFor();
+    await page.getByRole("button", { name: /Tokens/ }).click();
+    await page.getByLabel("--radius value").fill("12");
+    await expect.poll(() => f.locator("#btn").evaluate((el) => (globalThis as unknown as Win).getComputedStyle(el).borderTopLeftRadius)).toBe("12px");
+    await page.getByRole("radio", { name: "360" }).click();
+    await expect.poll(() => page.locator("iframe.screen-frame").evaluate((el) => (el as unknown as { getBoundingClientRect(): { width: number } }).getBoundingClientRect().width)).toBe(360);
+    await expect.poll(() => f.locator("#btn").evaluate((el) => (globalThis as unknown as Win).getComputedStyle(el).display)).toBe("block");
+    await page.getByRole("button", { name: "☾ Dark" }).click();
+    await expect.poll(() => f.locator("html").getAttribute("class")).toContain("vc-theme-dark");
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("1 token · 360 px · dark");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(v1)).toMatchObject({ tokens: { "--radius": "12px" }, viewport: 360, theme: "dark" });
+
+    // The next version keeps the tokens (carried) and the pane's view.
+    const v2 = hub.screens.show("look-v2.html", TOKENS(" v2"));
+    await expect.poll(() => frame(page).locator("#btn").evaluate((el) => (globalThis as unknown as Win).getComputedStyle(el).borderTopLeftRadius)).toBe("12px");
+    await expect.poll(() => frame(page).locator("html").getAttribute("class")).toContain("vc-theme-dark");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    expect(await sent(v2)).toMatchObject({ tokens: { "--radius": "12px" }, viewport: 360, theme: "dark" });
+  });
+
+  it("wait: false and update_screen: the board updates in place with picks kept, and Send becomes a chat message", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const sentText: string[] = [];
+    hub.attachAgent({ sessionId: null, isClosed: false, send: (t: string) => void sentText.push(t), interrupt: async () => {}, close: () => {} } as never);
+    const BOARD = (done: number) => `<h2>Build progress</h2><ol id="steps">${["Schema", "API", "UI"].map((s, i) => `<li id="s${i}">${i < done ? "✓" : "…"} ${s}</li>`).join("")}</ol>
+<div class="options"><div class="option" data-choice="go"><h3>Looks right</h3></div><div class="option" data-choice="stop"><h3>Stop and ask me</h3></div></div>`;
+    expect(await hub.screens.show("board.html", BOARD(1), undefined, { wait: false })).toEqual({ status: "shown", file: "board.html" });
+    const f = frame(page);
+    await f.locator('[data-choice="go"] h3').click();
+    await page.waitForTimeout(300);
+    expect(hub.screens.update("board.html", BOARD(2)).ok).toBe(true);
+    await expect.poll(() => frame(page).locator("#s1").innerText()).toContain("✓");
+    // The pick made before the update is still there.
+    await expect.poll(() => frame(page).locator(".selected[data-choice]").getAttribute("data-choice")).toBe("go");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    await expect.poll(() => sentText.length).toBe(1);
+    expect(sentText[0]).toContain("The user answered screen `board.html`, which you showed with `wait: false`");
+    expect(sentText[0]).toContain('"go"');
+    await expect.poll(() => page.locator(".rail").innerText()).toContain("The user answered screen");
   });
 
   it("a new version starts from the earlier answer; compare and pixel diff work", async () => {

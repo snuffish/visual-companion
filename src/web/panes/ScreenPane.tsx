@@ -1,16 +1,20 @@
 import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Kbd } from "../chrome/Hotkeys";
+import { TokensPanel } from "./TokensPanel";
 import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
-import { DRAW_TOOLS, QUOTE_MAX, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
+import { DRAW_TOOLS, QUOTE_MAX, VIEWPORTS, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
 import type { QuoteSelection } from "../chat/Quote";
 import { loadScreenDraft, saveScreenDraft } from "../state/screen-draft";
+
+/** What Send collects: the picks, and the combined markup when the user looked at a mixed pick combined. */
+export type Collected = ScreenState & { combined?: string };
 
 export type ScreenPaneHandle = {
   /** Decide, defer or delegate: what the user chose next to Send. */
   verdict: () => Verdict;
-  /** Current picks from the frame (asks it, falls back to the last state it reported). */
-  collect: () => Promise<ScreenState>;
+  /** Current picks from the frame (asks it, falls back to the last state it reported); `combined` as above. */
+  collect: () => Promise<Collected>;
   /** The footer's optional message for the whole screen, trimmed. */
   note: () => string;
 };
@@ -74,10 +78,19 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const frameKey = useRef(onFrameKey);
   frameKey.current = onFrameKey;
   const last = useRef<ScreenState>(EMPTY);
-  const waiters = useRef<((s: ScreenState) => void)[]>([]);
+  const waiters = useRef<((s: Collected) => void)[]>([]);
   const [summary, setSummary] = useState("Nothing picked yet");
   const [commentMode, setCommentMode] = useState(false);
   const [drawMode, setDrawMode] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  /** The screen's design tokens, as the frame last reported them. */
+  const [tokens, setTokens] = useState<TokenInfo[]>([]);
+  const [tokensOpen, setTokensOpen] = useState(false);
+  /** Viewport preset (null: fit the pane) and theme; they stay as set from one screen to the next. */
+  const [viewWidth, setViewWidth] = useState<number | null>(null);
+  const [dark, setDark] = useState(false);
+  /** The screen marks text `data-editable`: the frame says so once it is loaded. */
+  const [editable, setEditable] = useState(false);
   /** The Draw mode tool; kept when Draw mode ends, as the frame keeps it. */
   const [drawTool, setDrawTool] = useState<DrawTool>("box");
   /** Decide now (the default), defer the decision, or ask someone else to make it. */
@@ -101,10 +114,21 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     setSummary("Nothing picked yet");
     setCommentMode(false);
     setDrawMode(false);
+    setEditMode(false);
+    setEditable(false);
+    setTokens([]);
+    setTokensOpen(false);
     setDrawTool("box");
     setVerdict("decide");
     setNote("");
   }, [screen.id]);
+
+  // Claude updated the open screen in place (update_screen): the frame reloads, and its first report
+  // puts the saved picks back, as after a page reload.
+  const rev = screen.rev ?? 0;
+  useEffect(() => {
+    if (rev) fresh.current = true;
+  }, [rev]);
 
   const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, screenOrigin(screen.url));
 
@@ -139,13 +163,22 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             setCarriedFrom(carry.current.from);
           } else saveScreenDraft(key, { state: m.state, note: noteRef.current });
         }
-        if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
+        if (m.type === "collected") for (const w of waiters.current.splice(0)) w(typeof m.combined === "string" ? { ...m.state, combined: m.combined } : m.state);
       } else if (m.type === "comment-mode") setCommentMode(m.on);
       else if (m.type === "draw-mode") {
         setDrawMode(m.on === true);
         if ((DRAW_TOOLS as readonly unknown[]).includes(m.tool)) setDrawTool(m.tool!);
       }
-      else if (m.type === "key") {
+      else if (m.type === "tokens") {
+        if (Array.isArray(m.tokens)) setTokens(m.tokens.filter((t) => t && typeof t.name === "string" && typeof t.value === "string" && typeof t.initial === "string").slice(0, 50));
+      } else if (m.type === "edit-mode") {
+        setEditMode(m.on === true);
+        if (typeof m.available === "boolean") setEditable(m.available);
+        if (m.on) {
+          setCommentMode(false);
+          setDrawMode(false);
+        }
+      } else if (m.type === "key") {
         const ev = frameKeyEvent(m);
         if (ev) frameKey.current?.(ev);
       } else if (m.type === "event") {
@@ -165,12 +198,12 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
 
   useImperativeHandle(ref, () => ({
     collect: () =>
-      new Promise<ScreenState>((resolve) => {
+      new Promise<Collected>((resolve) => {
         const timer = setTimeout(() => {
           waiters.current = waiters.current.filter((w) => w !== done);
           resolve(last.current);
         }, 1500);
-        const done = (s: ScreenState) => {
+        const done = (s: Collected) => {
           clearTimeout(timer);
           resolve(s);
         };
@@ -184,14 +217,34 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const toggleComments = () => {
     const on = !commentMode;
     setCommentMode(on);
-    if (on) setDrawMode(false);
+    if (on) {
+      setDrawMode(false);
+      setEditMode(false);
+    }
     post({ vc: "parent", type: "comment-mode", on });
   };
   const toggleDraw = () => {
     const on = !drawMode;
     setDrawMode(on);
-    if (on) setCommentMode(false);
+    if (on) {
+      setCommentMode(false);
+      setEditMode(false);
+    }
     post({ vc: "parent", type: "draw-mode", on, tool: drawTool });
+  };
+  const postView = (width = viewWidth, isDark = dark) => post({ vc: "parent", type: "view", width, dark: isDark });
+  // The frame hears the view when it loads (onLoad) and on every change here.
+  useEffect(() => postView(), [viewWidth, dark]);
+  const setToken = (name: string, value: string | null) => post({ vc: "parent", type: "set-token", name, value });
+
+  const toggleEdit = () => {
+    const on = !editMode;
+    setEditMode(on);
+    if (on) {
+      setCommentMode(false);
+      setDrawMode(false);
+    }
+    post({ vc: "parent", type: "edit-mode", on });
   };
   const pickTool = (tool: DrawTool) => {
     setDrawTool(tool);
@@ -207,8 +260,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   return (
     <div className={preview ? "pane preview" : sent ? "pane sent" : "pane"} hidden={hidden}>
       <div className="pane-h">
-        <span>{screen.file}</span>
-        <span className="row" style={{ alignItems: "center", gap: 10 }}>
+        <span className="pane-file">{screen.file}</span>
+        <span className="row pane-actions" style={{ alignItems: "center", gap: 10 }}>
           {!sent && !preview && (
             <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
               {commentMode ? "✎ Comment mode on" : "✎ Comment"}
@@ -225,16 +278,15 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               <Kbd hotkey="D" />
             </button>
           )}
-          {!sent && !preview && drawMode && (
-            <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool" style={{ gap: 4 }}>
-              {TOOL_BUTTONS.map((b) => (
-                <button key={b.tool} role="radio" aria-checked={drawTool === b.tool} className={drawTool === b.tool ? "mode-on" : "mode-off"} title={b.title} onClick={() => pickTool(b.tool)}>
-                  {b.label}
-                  <Kbd hotkey={b.key} />
-                </button>
-              ))}
-              <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
-            </span>
+          {!sent && !preview && editable && (
+            <button
+              className={editMode ? "mode-on" : "mode-off"}
+              title="Change the text Claude marked editable, in place; Claude gets the exact words"
+              onClick={toggleEdit}
+            >
+              {editMode ? "✏ Editing (Esc to stop)" : "✏ Edit"}
+              <Kbd hotkey="E" />
+            </button>
           )}
           {carriedFrom && !preview && !sent && (
             <span className="carried" title="Your picks and comments on the earlier version were put back here; change or remove what no longer applies">
@@ -266,7 +318,49 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           )}
         </span>
       </div>
-      <iframe ref={frame} key={screen.id} className="screen-frame" title={screen.file} src={screen.url} />
+      {!preview && (
+        <div className="pane-view" role="toolbar" aria-label="View">
+          {!sent && !preview && drawMode && (
+            <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool" style={{ gap: 4 }}>
+              {TOOL_BUTTONS.map((b) => (
+                <button key={b.tool} role="radio" aria-checked={drawTool === b.tool} className={drawTool === b.tool ? "mode-on" : "mode-off"} title={b.title} onClick={() => pickTool(b.tool)}>
+                  {b.label}
+                  <Kbd hotkey={b.key} />
+                </button>
+              ))}
+              <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
+            </span>
+          )}
+          <span className="spacer" />
+          <span className="row view-widths" role="radiogroup" aria-label="Viewport width">
+            {VIEWPORTS.map((w) => (
+              <button key={String(w)} role="radio" aria-checked={viewWidth === w} className={viewWidth === w ? "mode-on" : "mode-off"} title={w ? `Show the screen ${w} px wide` : "Fit the screen to the pane"} onClick={() => setViewWidth(w)}>
+                {w ? `${w}` : "Fit"}
+              </button>
+            ))}
+          </span>
+          <button className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
+            ☾ Dark
+          </button>
+          {tokens.length > 0 && !sent && (
+            <button className={tokensOpen ? "mode-on" : "mode-off"} aria-expanded={tokensOpen} title="Change the screen's colours, sizes and fonts live" onClick={() => setTokensOpen(!tokensOpen)}>
+              ◆ Tokens{tokens.some((t) => t.value !== t.initial) ? ` · ${tokens.filter((t) => t.value !== t.initial).length}` : ""}
+            </button>
+          )}
+          {tokensOpen && tokens.length > 0 && !sent && <TokensPanel tokens={tokens} onSet={setToken} onClose={() => setTokensOpen(false)} />}
+        </div>
+      )}
+      <div className={viewWidth ? "frame-stage fixed" : "frame-stage"}>
+        <iframe
+          ref={frame}
+          key={`${screen.id}:${rev}`}
+          className="screen-frame"
+          title={screen.file}
+          src={screen.url}
+          style={viewWidth ? { width: viewWidth, flex: "none" } : undefined}
+          onLoad={() => postView()}
+        />
+      </div>
       <div className="sfoot">
         <span>{preview ? "Earlier screen · read-only, nothing here reaches Claude" : summary}</span>
         {preview ? (

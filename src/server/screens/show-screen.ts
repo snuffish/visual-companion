@@ -1,24 +1,36 @@
 import { randomUUID } from "node:crypto";
 import type { CroppedDrawings, DrawingShape } from "./drawings.js";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { checkScreenResult } from "../session/caps.js";
 import { followedRecommendation, VIA_VC_SHOW, writeDecisions } from "../decisions/decisions.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
-import type { ImageInput, ScreenCard, ScreenResult, ScreenStatus } from "../../shared/protocol.js";
+import { CAPS, type ImageInput, type ScreenCard, type ScreenResult, type ScreenStatus } from "../../shared/protocol.js";
+import { carriedFields } from "../../shared/result-fields.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { earlierVersion } from "../../shared/screen-versions.js";
 import { MIX_WAIVED } from "../decisions/mix-gate.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
 
 /** `images`: what the user pasted in the composer with Send; kept out of results.jsonl. */
-export type ScreenOutcome = { status: "sent"; file: string; result: ScreenResult; images?: ImageInput[] } | { status: "superseded" | "cancelled"; file: string };
+/** `combined`: where the combined markup of a mixed pick the user looked at combined was saved. */
+export type ScreenOutcome =
+  | { status: "sent"; file: string; result: ScreenResult; images?: ImageInput[]; combined?: string }
+  | { status: "superseded" | "cancelled"; file: string }
+  /** `wait: false`: the screen is up and Claude goes on; the user's Send arrives later as a message. */
+  | { status: "shown"; file: string };
+
+/** What a show that waits resolves with: never `shown`. */
+export type BlockingOutcome = Exclude<ScreenOutcome, { status: "shown" }>;
+
+/** `layout-v2.html` → `layout-v2-combined.html`: the combined view of a mixed pick on that screen. */
+export const combinedName = (file: string) => file.replace(/\.html$/, "") + "-combined.html";
 
 export type ScreenEvents = { onScreen: (card: ScreenCard) => void; onClosed: (id: string, status: ScreenStatus) => void };
 
-type Waiting = { card: ScreenCard; resolve: (o: ScreenOutcome) => void };
+type Waiting = { card: ScreenCard; resolve: (o: BlockingOutcome) => void };
 
 /**
  * One screen at a time. `show` blocks until Send; a second `show` supersedes the first,
@@ -34,8 +46,13 @@ export class ScreenBroker {
   private session: string | null = null;
   /** Shown before the session id was known: logged once it is. */
   private unlogged: ScreenCard[] = [];
-  /** A screen brought back after a restart: no tool call waits for it. */
+  /**
+   * The open screen when no tool call waits for it: brought back after a restart, or shown with
+   * `wait: false`. Its answer goes to Claude as a chat message (`onDetachedAnswer` for the latter).
+   */
   private restoredId: string | null = null;
+  /** Gets the outcome of a screen shown with `wait: false`; the Hub turns a sent one into a message. */
+  onDetachedAnswer: (o: BlockingOutcome) => void = () => {};
   /** The commit HEAD was at when each screen was shown; read once, so Send stays synchronous. */
   private heads = new Map<string, string | null>();
   /** The last result the user sent per screen file: a new version of that screen starts from it. */
@@ -96,6 +113,7 @@ export class ScreenBroker {
     for (const card of this.unlogged.splice(0)) this.log(card);
   }
 
+  /** True while `id` is open and its answer goes to Claude as a message, not as a tool result. */
   isRestored(id: string): boolean {
     return this.restoredId !== null && this.restoredId === id && this.waiting?.card.id === id;
   }
@@ -104,7 +122,7 @@ export class ScreenBroker {
    * Replaces the pane's screens with ones found from an earlier run. If the last was still waiting,
    * it waits again; `onAnswer` gets its outcome, since the show_screen call that made it is gone.
    */
-  restore(found: FoundScreens, onAnswer: (o: ScreenOutcome) => void): void {
+  restore(found: FoundScreens, onAnswer: (o: BlockingOutcome) => void): void {
     this.finish("superseded");
     this.shown = [];
     this.unlogged = [];
@@ -126,8 +144,14 @@ export class ScreenBroker {
     }
   }
 
-  /** `via: "cli"`: sent by `vc show` from a terminal; logged so, and never restored after a restart. */
-  show(file: string, html: string, replaces?: string, opts: { via?: "cli" } = {}): Promise<ScreenOutcome> {
+  /**
+   * `via: "cli"`: sent by `vc show` from a terminal; logged so, and never restored after a restart.
+   * `wait: false`: resolves at once with `shown`; the screen stays open and its answer goes to
+   * `onDetachedAnswer`.
+   */
+  show(file: string, html: string, replaces?: string, opts?: { via?: "cli"; wait?: true }): Promise<BlockingOutcome>;
+  show(file: string, html: string, replaces: string | undefined, opts: { via?: "cli"; wait: boolean }): Promise<ScreenOutcome>;
+  show(file: string, html: string, replaces?: string, opts: { via?: "cli"; wait?: boolean } = {}): Promise<ScreenOutcome> {
     const path = this.files.writeScreen(file, html);
     this.finish("superseded");
     const id = this.newId();
@@ -140,27 +164,55 @@ export class ScreenBroker {
       card.replaces = earlier;
       const sent = this.results.get(earlier);
       if (sent) {
-        const { choices, fields, ranks, sliders, comments, mix, scores } = sent;
-        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments, ...(mix ? { mix } : {}), ...(scores ? { scores } : {}) } };
+        const { choices, fields, ranks, sliders, comments } = sent;
+        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments, ...carriedFields(sent) } };
       }
     }
     this.shown.push(card);
     if (this.session) this.log(card);
     else this.unlogged.push(card);
     this.readHead(id);
+    if (opts.wait === false) {
+      this.waiting = { card, resolve: (o) => this.onDetachedAnswer(o) };
+      this.restoredId = id;
+      this.events.onScreen(card);
+      return Promise.resolve({ status: "shown", file });
+    }
     return new Promise((resolve) => {
       this.waiting = { card, resolve };
       this.events.onScreen(card);
     });
   }
 
-  /** `images` must be checked already (checkImages). */
-  submit(id: string, raw: unknown, images: ImageInput[] = []): { ok: true } | { ok: false; error: string } {
+  /**
+   * Replaces the open screen `file` in place: the same card, a new revision, picks kept by the pane.
+   * No new version and no carry-over; the HTML file is rewritten. Only the screen that is open.
+   */
+  update(file: string, html: string): { ok: true; card: ScreenCard } | { ok: false; error: string } {
+    const w = this.waiting;
+    if (!w || w.card.file !== file) return { ok: false, error: w ? `${file} is not the open screen; ${w.card.file} is` : "no screen is open; show one first" };
+    const path = this.paths.get(w.card.id);
+    if (!path) return { ok: false, error: `${file} has no file to update` };
+    writeFileSync(path, html, { mode: 0o600 });
+    w.card = { ...w.card, rev: (w.card.rev ?? 0) + 1 };
+    const i = this.shown.findIndex((c) => c.id === w.card.id);
+    if (i >= 0) this.shown[i] = w.card;
+    this.events.onScreen(w.card);
+    return { ok: true, card: w.card };
+  }
+
+  /**
+   * `images` must be checked already (checkImages). `combined`: the screen's markup with the mixed
+   * parts swapped in, saved beside the screen when the result says the user looked at it (`mixSeen`).
+   */
+  submit(id: string, raw: unknown, images: ImageInput[] = [], combined?: unknown): { ok: true } | { ok: false; error: string } {
     if (!this.waiting || this.waiting.card.id !== id) return { ok: false, error: "that screen is no longer waiting" };
     const checked = checkScreenResult(raw);
     if (!checked.ok) return checked;
     const { file, replaces } = this.waiting.card;
     const v = checked.value;
+    if (combined !== undefined && (typeof combined !== "string" || combined.length > CAPS.combinedHtml)) return { ok: false, error: "the combined screen is too large" };
+    const combinedPath = v.mixSeen && typeof combined === "string" ? this.saveCombined(file, combined) : null;
     // The log line is written before the tool call resolves, so Claude never acts on a pick that is not on disk.
     this.files.writeResult({
       screen: file,
@@ -178,8 +230,18 @@ export class ScreenBroker {
       process.stderr.write(`vc: could not write decisions.md: ${(e as Error).message}\n`);
     }
     this.results.set(file, v);
-    this.finish("sent", v, undefined, images);
+    this.finish("sent", v, undefined, images, combinedPath);
     return { ok: true };
+  }
+
+  /** Writes `<screen>-combined.html` beside the screens; null when it cannot (the user still saw it). */
+  private saveCombined(file: string, html: string): string | null {
+    try {
+      return this.files.writeScreen(combinedName(file), html);
+    } catch (e) {
+      process.stderr.write(`vc: could not save the combined screen for ${file}: ${(e as Error).message}\n`);
+      return null;
+    }
   }
 
   /** Click path for the current screen, appended to `events`. */
@@ -191,7 +253,9 @@ export class ScreenBroker {
     return true;
   }
 
-  cancel(reason: CancelReason): boolean {
+  /** `keepDetached`: leave a screen no tool call waits for (Stop ends a turn, not a board shown with wait: false). */
+  cancel(reason: CancelReason, opts: { keepDetached?: boolean } = {}): boolean {
+    if (opts.keepDetached && this.waiting && this.restoredId === this.waiting.card.id) return false;
     return this.finish("cancelled", undefined, reason);
   }
 
@@ -205,62 +269,53 @@ export class ScreenBroker {
     this.files.appendScreenLog({ t: "shown", id: card.id, file: card.file, path: this.paths.get(card.id)!, session: this.session!, at: Date.now(), ...(via ? { via } : {}) });
   }
 
-  private finish(status: ScreenStatus, result?: ScreenResult, reason?: CancelReason, images: ImageInput[] = []): boolean {
+  private finish(status: ScreenStatus, result?: ScreenResult, reason?: CancelReason, images: ImageInput[] = [], combined: string | null = null): boolean {
     const w = this.waiting;
     if (!w) return false;
     this.waiting = null;
     if (this.restoredId === w.card.id) this.restoredId = null;
     this.files.appendScreenLog({ t: "closed", id: w.card.id, status, ...(reason ? { reason } : {}), at: Date.now() });
-    w.resolve(status === "sent" ? { status, file: w.card.file, result: result!, ...(images.length ? { images } : {}) } : { status, file: w.card.file });
+    w.resolve(status === "sent" ? { status, file: w.card.file, result: result!, ...(images.length ? { images } : {}), ...(combined ? { combined } : {}) } : { status, file: w.card.file });
     this.events.onClosed(w.card.id, status);
     return true;
   }
 }
 
+// What the tools return and how to mark up a screen is documented once, in src/server/agent/prompt.md
+// (appended to the system prompt of every session that has these tools). The descriptions say what
+// each tool does and point there.
+const SEE_PROMPT = "The result fields are described in the Visual Companion system prompt";
+
 const DESCRIPTION = [
   "Show an HTML screen in the user's browser pane and wait until they press Send.",
-  "Pass a fragment (no <html>, no <script>, no onclick); the app wraps it in its frame.",
-  "Mark inputs in the markup: data-choice (in .options/.cards, data-multiselect for many), form fields with name,",
-  "data-rank lists of data-item rows, input[type=range] with name; any element is commentable.",
-  "Mark parts of an option with data-part=\"<name>\" (the same names in every option) to let the user mix and match: take one part from another option.",
-  "Returns {status, file, result:{choices, fields, ranks, sliders, comments[{selector, note, choice?, part?}], message, labels, recommended, mix?}}:",
-  "labels maps the choice values the result names to their titles; recommended lists the values marked .recommended;",
-  "mix maps a part name to the choice whose version of that part the user wants instead of their pick's; a comment's choice and part say which option and part it is on.",
-  "status is superseded when you show another screen first, cancelled when the user leaves; never reuse a file name.",
-  "A new version of a screen (replaces, or a -vN file name) starts from what the user sent on the earlier one:",
-  "picks, fields and comments whose selector still matches come back, and kept comments return with carried: true.",
-  "Keep ids and choice values stable between versions so they carry over.",
-  "Add data-criteria=\"Effort, Clarity, Fit\" (and data-scale, default 5) to an .options container to let the user score each option;",
-  "scores maps choice → criterion → score. verdict is defer (decide later) or delegate (someone else decides; the message says who) when the user did not decide.",
-  "drawings are boxes the user dragged over an area ({x, y, w, h, width, note, elements, image}): each comes with a cropped image",
-  "of that area after the JSON (the screen as you wrote it, without the user's picks), and elements names what the box covers.",
-  "A drawing with kind: \"mark\" is pen strokes and arrows the user drew, with one note: its image shows the strokes painted on,",
-  "and each of its arrows[{from, to, fromElement?, toElement?}] points from one element to another; read it as \"from X to Y\".",
-  "pastedImages counts the images the user pasted with their message; they come last, after the drawings' crops.",
+  "Pass a fragment (no <html>, no <script>, no onclick); the app wraps it in its frame. Never reuse a file name.",
+  "A new version of a screen (replaces, or a -vN file name) starts from what the user sent on the earlier one.",
+  `${SEE_PROMPT}, section show_screen, with the markup (data-choice, data-part, data-criteria, ranks, sliders).`,
+].join(" ");
+
+const UPDATE_DESCRIPTION = [
+  "Replace the screen that is open in the pane with new HTML, in place: the user's picks, fields and comments stay,",
+  "and it is not a new version. Use it to keep a screen shown with wait: false current (a progress board, a live checklist).",
+  `file: the open screen's file name. Returns {status: "updated", file, rev}. ${SEE_PROMPT}, section show_screen.`,
 ].join(" ");
 
 const CONTRACT_DESCRIPTION = [
   "Turn an agreed mockup into a build contract the user checks row by row, and wait until they press Send.",
-  "screen: the file name of a mockup you showed with show_screen. rows: one per element, region by region in screen order",
-  `(at most ${CONTRACT_MAX_ROWS}): {id, region, label (exact text), look (dark/light, filled/outline, icon/text), content, lines, replaces, selector?}.`,
-  "Returns {status, file, contract:{screen, state, rows[{id, label, agreed, note}]}, message}. state is agreed when every row is agreed;",
-  "otherwise fix the rows with notes and submit again. vc tracks the contract: agreed, built, compared, approved.",
+  `screen: the file name of a mockup you showed with show_screen; rows: one per element (at most ${CONTRACT_MAX_ROWS}).`,
+  `Submit again until state is agreed. ${SEE_PROMPT}, section Mockups that will be built.`,
 ].join(" ");
 
 const COMPARE_DESCRIPTION = [
   "Compare the running page you built against its agreed mockup, and wait for the user's verdict.",
-  "screen: the mockup's file name. url: the page on this machine (http(s)://localhost, 127.0.0.1 or [::1] only), in the state the mockup shows.",
-  "widths (default [1280], at most 3) and themes (light, dark; default light) choose the shots, 900 px tall.",
-  "The first compare of an origin asks the user. vc screenshots both, diffs them, checks contract rows that have a selector, and shows",
-  "a compare screen (side by side, onion skin, swipe, diff). Returns {status, file, approved, pairs[{width, theme, percent, grid}],",
-  "rows[{id, ok, why}], message, choices}. approved is true only when the user picked Approve on that screen.",
+  "screen: the mockup's file name; url: the page on this machine (http(s)://localhost, 127.0.0.1 or [::1] only).",
+  `The phase is done only when the result says approved: true. ${SEE_PROMPT}, section Compare.`,
 ].join(" ");
 
 const SKIP_MIX_DESCRIPTION = [
   "Ask the user to let you build a mixed pick without showing the combined screen first.",
-  "Use it only when an edit was denied because a mixed pick is waiting, and the user said they want to skip that screen",
-  "(or a deferred pick blocks the build). screen: the mixed screen's file name. reason: one line on why, shown to the user.",
-  "Returns {waived: true} when the user allowed it; edits then go through. {waived: false}: keep the gate and show the combined screen.",
+  "Use it only when an edit was denied because a mixed pick is waiting and the user said they want to skip that screen",
+  "(or a deferred pick blocks the build). screen: the mixed screen's file name; reason: one line, shown to the user.",
+  "Returns {waived: true} when the user allowed it; edits then go through. {waived: false}: show the combined screen.",
 ].join(" ");
 
 /** The waiver card's handler: the user's own approval card, then a `mix-waived` line on Allow. */
@@ -323,15 +378,32 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
             .string()
             .optional()
             .describe('File name of the earlier screen this is a new version of, e.g. "layout.html"; a "-vN" name finds it on its own'),
+          wait: z
+            .boolean()
+            .optional()
+            .describe("false: return at once with {status: \"shown\"} and go on; the user's Send reaches you later as a chat message. Default true: wait for Send"),
         },
-        async ({ file, html, replaces }) => {
+        async ({ file, html, replaces, wait }) => {
           try {
             if (GENERATED_SCREEN.test(file)) throw new Error(`file names starting with contract- or compare- are vc's own; use another name than "${file}"`);
-            const outcome = await broker.show(file, html, replaces);
+            const outcome = await broker.show(file, html, replaces, { wait: wait !== false });
             return { content: await screenToolContent(outcome, drawings) };
           } catch (e) {
             return { content: [{ type: "text", text: (e as Error).message }], isError: true };
           }
+        },
+      ),
+      tool(
+        "update_screen",
+        UPDATE_DESCRIPTION,
+        {
+          file: z.string().describe("The open screen's file name"),
+          html: z.string().describe("The new HTML fragment for it"),
+        },
+        async ({ file, html }) => {
+          const r = broker.update(file, html);
+          if (!r.ok) return { content: [{ type: "text" as const, text: r.error }], isError: true };
+          return { content: [{ type: "text" as const, text: JSON.stringify({ status: "updated", file, rev: r.card.rev }) }] };
         },
       ),
       ...(contracts && files

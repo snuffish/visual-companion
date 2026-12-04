@@ -7,7 +7,7 @@ export function HandoverPage({ handover }: { handover: Handover }) {
     void navigator.clipboard?.writeText(handover.command).then(() => setCopied(true));
   };
   return (
-    <div className="done">
+    <div className="handover-done">
       <h3>Continue in your terminal</h3>
       <p>Run this in a terminal; the conversation, picks and mockups carry over.</p>
       <div className="cmd">

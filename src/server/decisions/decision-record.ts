@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Contract, ContractStore } from "./contract.js";
-import { mixText, readResultsLog, scoreTable, type PickLine } from "./decisions.js";
+import { readResultsLog, type PickLine } from "./decisions.js";
+import { logParts } from "../../shared/result-fields.js";
 import type { SessionFiles } from "../session/session-files.js";
 
 /** Where records go, relative to the repository root. */
@@ -48,11 +49,11 @@ export function renderDecisionRecord(r: RecordInput): string {
   out.push(`- **Build approved at:** ${r.approved?.head ? `\`${r.approved.head.slice(0, 12)}\`` : "not recorded"}`);
   if (r.session) out.push(`- **Claude Code session:** \`${r.session}\``);
   out.push("", "## Decision", "");
-  if (pick && (pick.choices?.length || pick.recommended?.length || pick.mix)) {
+  const extra = pick ? logParts(pick, { record: true }) : { items: [], tables: [] };
+  if (pick && (pick.choices?.length || pick.recommended?.length || extra.items.length)) {
     const choices = pick.choices ?? [];
     out.push(`- **Picked:** ${choices.length ? choices.map((v) => named(v, pick.labels)).join(", ") : "no option"}`);
-    const mix = mixText(pick);
-    if (mix) out.push(`- **Mixed in:** ${mix}`);
+    out.push(...extra.items);
     if (pick.recommended?.length) {
       const verdict = pick.followedRecommendation === true ? "followed" : pick.followedRecommendation === false ? "overridden" : "no option picked";
       out.push(`- **Recommended:** ${pick.recommended.map((v) => named(v, pick.labels)).join(", ")} (${verdict})`);
@@ -60,8 +61,7 @@ export function renderDecisionRecord(r: RecordInput): string {
   } else out.push(`The mockup \`${c.screen}\` was agreed as shown.`);
   const message = (pick?.message ?? "").trim();
   if (message) out.push("", ...message.split("\n").map((l) => `> ${l}`.trimEnd()));
-  const table = pick ? scoreTable(pick) : [];
-  if (table.length) out.push("", "### Scores", "", ...table);
+  for (const t of extra.tables) out.push("", `### ${t.heading}`, "", ...t.lines);
   out.push("", "## What was built", "", "| Region | Label | Look | Content | Lines | Replaces |", "| --- | --- | --- | --- | --- | --- |");
   for (const row of c.rows) out.push(`| ${cell(row.region)} | ${cell(row.label)} | ${cell(row.look)} | ${cell(row.content)} | ${cell(row.lines)} | ${cell(row.replaces)} |`);
   out.push("", "_Written by Visual Companion when the build was approved against the mockup._", "");

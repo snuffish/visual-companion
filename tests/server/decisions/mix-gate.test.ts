@@ -31,6 +31,17 @@ describe("server/decisions/mix-gate.ts pendingMix", () => {
     expect(pendingMix([mixed, { screen: "layout-v2.html", verdict: "delegate" }])).not.toBeNull();
   });
 
+  it("a mix sent with mixSeen (looked at combined in the screen) is not pending, and clears earlier versions", () => {
+    expect(pendingMix([{ ...mixed, mixSeen: true }])).toBeNull();
+    expect(pendingMix([mixed, { screen: "layout-v2.html", choices: ["b"], mix: { header: "c" }, mixSeen: true }])).toBeNull();
+    // Re-sending the same file seen combined clears it as well: the user has now seen it.
+    expect(pendingMix([mixed, { ...mixed, mixSeen: true }])).toBeNull();
+    // Another screen seen combined leaves this one pending.
+    expect(pendingMix([mixed, { screen: "other.html", choices: ["a"], mix: { x: "b" }, mixSeen: true }])).toEqual({ screen: "layout.html", mix: { header: "c" } });
+    // Deferred is not a decision to build, seen or not.
+    expect(pendingMix([{ ...mixed, mixSeen: true, verdict: "defer" }])).not.toBeNull();
+  });
+
   it("a later version with its own mix moves the gate to that version", () => {
     expect(pendingMix([mixed, { screen: "layout-v2.html", mix: { footer: "a" } }])).toEqual({ screen: "layout-v2.html", mix: { footer: "a" } });
   });

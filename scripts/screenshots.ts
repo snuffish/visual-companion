@@ -33,6 +33,43 @@ const HEADERS = `
 <div class="section"><div class="label">Header height</div><input type="range" name="header_height" min="48" max="96" value="64" data-unit="px"></div>
 <div class="section"><div class="label">Anything else?</div><textarea name="notes" placeholder="Optional note for Claude"></textarea></div>`;
 
+/** The headers screen with its copy marked editable: titles and the Save label. */
+const HEADERS_EDITABLE = HEADERS.replace(
+  '<span style="background:#2b6cb0;color:#fff;padding:4px 10px;border-radius:4px">Save</span>',
+  '<span id="b-save" data-editable style="background:#2b6cb0;color:#fff;padding:4px 10px;border-radius:4px">Save</span>',
+).replace(/<div style="font-size:18px;font-weight:600">Account<\/div>/g, '<div data-editable style="font-size:18px;font-weight:600">Account</div>');
+
+/** A settings header drawn with design tokens, so the Tokens panel has something to change. */
+const TOKENS = `
+<style data-tokens>
+:root {
+  --accent: #2b6cb0; /* color */
+  --surface: #ffffff; /* color */
+  --radius: 6px; /* length */
+  --pad: 12px; /* length */
+  --font: system-ui, sans-serif; /* font */
+}
+</style>
+<style>
+.wf-card { background: var(--surface); color: #222; border: 1px solid #d0d4da; border-radius: var(--radius); padding: var(--pad); font-family: var(--font); }
+.wf-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wf-title { font-size: 18px; font-weight: 600; }
+.wf-save { background: var(--accent); color: #fff; border-radius: var(--radius); padding: 6px 14px; }
+.wf-ghost { border: 1px solid #999; border-radius: var(--radius); padding: 6px 14px; }
+.wf-tabs { margin-top: 10px; display: flex; gap: 16px; font-size: 13px; }
+.wf-tabs b { border-bottom: 2px solid var(--accent); }
+.vc-theme-dark body { background: #1c1c1e; }
+.vc-theme-dark h2 { color: #f5f5f7; }
+.vc-theme-dark .wf-card { --surface: #2c2c2e; color: #f5f5f7; border-color: #48484a; }
+@media (max-width: 500px) { .wf-row { flex-direction: column; align-items: stretch; } }
+</style>
+<h2>Account header: tune the look</h2>
+<p class="subtitle">Change the accent, corners and padding in Tokens; try it at phone width and in dark.</p>
+<div class="wf-card">
+  <div class="wf-row"><div class="wf-title">Account</div><div class="wf-row"><span class="wf-ghost">Cancel</span><span class="wf-save">Save changes</span></div></div>
+  <div class="wf-tabs"><b>Profile</b><span>Security</span><span>Billing</span></div>
+</div>`;
+
 const RANK = `
 <h2>Which widgets matter most on the dashboard?</h2>
 <p class="subtitle">Drag to reorder. The mockup on the right follows the order.</p>
@@ -388,13 +425,60 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "mix-combined",
+    setup: (hub) => {
+      intro(hub, "Lay out the account settings page", "Three layouts on screen. Each header and body can be taken from another option.");
+      void hub.screens.show("account-layout.html", MIX);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="b"] h3').click();
+      const tabs = frame.locator('[data-choice="c"] [data-part="header"]');
+      await tabs.hover();
+      await tabs.locator(".vc-part-use").click();
+      await frame.getByRole("button", { name: "Show combined" }).click();
+    },
+  },
+  {
+    name: "edit",
+    setup: (hub) => {
+      intro(hub, "Show me 3 header styles for the account settings page", "On screen: three header styles. The titles and the Save label are editable: press Edit and reword them.");
+      void hub.screens.show("headers.html", HEADERS_EDITABLE);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="b"] h3').click();
+      await page.getByRole("button", { name: "✏ Edit", exact: true }).click();
+      await frame.locator("#b-save").click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" changes");
+      await frame.locator('[data-choice="b"] [data-editable]').first().click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" & security");
+    },
+  },
+  {
+    name: "tokens",
+    setup: (hub) => {
+      intro(hub, "Make the account header feel friendlier", "The header is on screen with its colours and sizes as tokens. Tune them in Tokens; I'll build with what you send.");
+      void hub.screens.show("header-look.html", TOKENS);
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: /Tokens/ }).click();
+      await page.getByLabel("--accent value").fill("#2f855a");
+      await page.getByLabel("--radius value").fill("14");
+      await page.getByLabel("--pad value").fill("20");
+      await page.getByRole("radio", { name: "768" }).click();
+    },
+  },
+  {
     name: "draw",
     setup: (hub) => {
       intro(hub, "Show me 3 header styles for the account settings page", "On screen: three header styles. Drag a box over anything that feels off.");
       void hub.screens.show("headers.html", HEADERS);
     },
     after: async (page) => {
-      await page.getByRole("button", { name: "▭ Draw (D)" }).click();
+      await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
       const frame = page.frameLocator("iframe").first();
       const tabs = (await frame.locator('[data-choice="c"] .wf-head').boundingBox())!;
       await page.mouse.move(tabs.x - 8, tabs.y - 8);
@@ -403,7 +487,7 @@ const STAGES: Stage[] = [
       await page.mouse.up();
       await frame.locator(".vc-box-note textarea").fill("Tabs feel cramped next to the title");
       // A pen mark: a loop around option A's header and an arrow from it to option B's.
-      await page.getByRole("radio", { name: "〰 Pen (W)" }).click();
+      await page.getByRole("radio", { name: "〰 Pen", exact: true }).click();
       const headA = (await frame.locator('[data-choice="a"] .wf-head').boundingBox())!;
       const headB = (await frame.locator('[data-choice="b"] .wf-head').boundingBox())!;
       const [cx, cy, rx, ry] = [headA.x + headA.width / 2, headA.y + headA.height / 2, headA.width / 2 + 10, headA.height / 2 + 10];
@@ -411,7 +495,7 @@ const STAGES: Stage[] = [
       await page.mouse.down();
       for (let i = 1; i <= 36; i++) await page.mouse.move(cx + rx * Math.cos((i * Math.PI) / 18), cy + ry * Math.sin((i * Math.PI) / 18));
       await page.mouse.up();
-      await page.getByRole("radio", { name: "↗ Arrow (A)" }).click();
+      await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
       await page.mouse.move(cx + rx * 0.6, cy + ry + 6);
       await page.mouse.down();
       await page.mouse.move(headB.x + headB.width * 0.3, headB.y + headB.height + 10, { steps: 6 });

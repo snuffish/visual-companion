@@ -38,7 +38,8 @@ For the look of one page, use `/vc:redesign`. To map or move code, use `/vc:expl
 4. **Result.**
    - A pick: state it in chat with the screen's file name (*Ending a visual step*). When the user's scores rank another option above their pick, say so in one line.
    - Scores without a pick and no verdict: ask with AskUserQuestion which option to go on with, the highest-scored one first.
-   - A `mix`: show the combined option as `suggest-<slug>-v2.html` and wait for a plain send of it. vc denies project edits until then. If the user wants to skip that screen, call `mcp__vc__skip_combined_mockup`; it asks them on a card.
+   - A `mix` with `mixSeen: true`: the user looked at the combined option in the screen; treat it as the pick (its markup is in the outcome's `combined` file), unless the swapped parts clash visibly.
+   - A `mix` without `mixSeen`: show the combined option as `suggest-<slug>-v2.html` and wait for a plain send of it. vc denies project edits until then. If the user wants to skip that screen, call `mcp__vc__skip_combined_mockup`; it asks them on a card.
    - A comment or message asking for a change or another option: show a new version of the screen with it.
    - A `defer` or `delegate` verdict: list the decision in chat as open, and build nothing that depends on it.
 5. **Go on.**

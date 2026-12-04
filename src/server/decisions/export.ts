@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import type { Contract } from "./contract.js";
-import { mixText, scoreTable, verdictText, type PickLine } from "./decisions.js";
+import type { PickLine } from "./decisions.js";
+import { htmlParts } from "../../shared/result-fields.js";
 
 type LogLine = Record<string, unknown>;
 
@@ -11,7 +12,7 @@ export type ExportInput = {
   session: string | null;
   date: Date;
   /** Every screen shown, oldest first, with the HTML Claude wrote; `dir` holds its `files/` (default `contentDir`). */
-  screens: { file: string; html: string; dir?: string }[];
+  screens: { file: string; html: string; dir?: string; combinedOf?: string }[];
   /** results.jsonl lines: this run's and those of the runs this session continues. */
   lines: LogLine[];
   contracts: Contract[];
@@ -73,24 +74,13 @@ function answer(p: PickLine & LogLine, contentRoot: string): string {
     const verdict = p.followedRecommendation === true ? "followed" : p.followedRecommendation === false ? "<b>overridden</b>" : "no option picked";
     out.push(`<li><b>Recommended:</b> ${p.recommended.map((c) => named(c, p.labels)).join(", ")} (${verdict})</li>`);
   }
-  const mix = mixText(p);
-  if (mix) out.push(`<li><b>Mixed in:</b> ${esc(mix).replace(/`([^`]+)`/g, "<code>$1</code>")}</li>`);
-  const verdict = verdictText(p);
-  if (verdict) out.push(`<li><b>Answer:</b> ${esc(verdict.replace(/\*\*/g, ""))}</li>`);
+  const extra = htmlParts(p, { esc, named: (v) => named(v, p.labels), image: (path) => inlineImage(contentRoot, path) });
+  out.push(...extra.items);
   if (p.head) out.push(`<li><b>Code at:</b> <code>${esc(p.head.slice(0, 12))}</code></li>`);
   const parts = [`<ul>${out.join("")}</ul>`];
   const message = (p.message ?? "").trim();
   if (message) parts.push(`<blockquote>${esc(message).replace(/\n/g, "<br>")}</blockquote>`);
-  const table = scoreTable(p);
-  if (table.length) {
-    const rows = table.filter((_, i) => i !== 1).map((r) => r.slice(2, -2).split(" | "));
-    parts.push(
-      `<table class="scores"><thead><tr>${rows[0]!.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows
-        .slice(1)
-        .map((r) => `<tr>${r.map((c) => `<td>${esc(c.replace(/\\\|/g, "|")).replace(/`([^`]+)`/g, "<code>$1</code>")}</td>`).join("")}</tr>`)
-        .join("")}</tbody></table>`,
-    );
-  }
+  parts.push(...extra.blocks);
   const comments = Array.isArray(p.comments) ? (p.comments as { selector: string; note: string; choice?: string; part?: string }[]) : [];
   if (comments.length) {
     parts.push(
@@ -99,20 +89,7 @@ function answer(p: PickLine & LogLine, contentRoot: string): string {
         .join("")}</ol>`,
     );
   }
-  type Arrow = { fromElement?: string; toElement?: string };
-  const drawings = Array.isArray(p.drawings) ? (p.drawings as { note: string; elements: string[]; image?: string; arrows?: Arrow[] }[]) : [];
-  if (drawings.length) {
-    const end = (sel: string | undefined) => (sel ? `<code>${esc(sel)}</code>` : "(nothing)");
-    parts.push(
-      `<p class="h">Drawings</p><div class="drawings">${drawings
-        .map((d) => {
-          const img = d.image ? inlineImage(contentRoot, d.image) : null;
-          const arrows = Array.isArray(d.arrows) ? d.arrows.map((a) => `<br><span class="muted">${end(a.fromElement)} → ${end(a.toElement)}</span>`).join("") : "";
-          return `<figure>${img ? `<img src="${img}" alt="">` : ""}<figcaption>${esc(d.note || "(no note)")}${arrows}</figcaption></figure>`;
-        })
-        .join("")}</div>`,
-    );
-  }
+  parts.push(...extra.tails);
   return parts.join("\n");
 }
 
@@ -137,7 +114,8 @@ export function renderExport(input: ExportInput): string {
   for (const l of input.lines) if (l.type === "compare-approved" && typeof l.screen === "string") approved.set(l.screen, l);
   const project = input.cwd.split(/[\\/]/).filter(Boolean).pop() ?? input.cwd;
   const title = `${project}: Visual Companion session, ${input.date.toISOString().slice(0, 10)}`;
-  const toc = input.screens.map((s, i) => `<li><a href="#s${i + 1}">${esc(s.file)}</a>${lastPick.get(s.file) ? "" : ' <span class="muted">(not sent)</span>'}</li>`).join("");
+  const note = (s: ExportInput["screens"][number]) => (s.combinedOf ? ` <span class="muted">(the mixed pick on ${esc(s.combinedOf)}, as the user saw it)</span>` : lastPick.get(s.file) ? "" : ' <span class="muted">(not sent)</span>');
+  const toc = input.screens.map((s, i) => `<li><a href="#s${i + 1}">${esc(s.file)}</a>${note(s)}</li>`).join("");
   const sections = input.screens
     .map((s, i) => {
       const pick = lastPick.get(s.file) ?? null;
@@ -145,7 +123,7 @@ export function renderExport(input: ExportInput): string {
       return `<section class="screen" id="s${i + 1}">
 <h2>${i + 1}. ${esc(s.file)}</h2>
 <iframe sandbox title="${esc(s.file)}" loading="lazy" srcdoc="${esc(staticScreen(s.html, s.dir ?? input.contentDir, pick, input))}"></iframe>
-${pick ? answer(pick, input.sessionDir) : '<p class="muted">Not sent: Claude moved on, or the user left this screen.</p>'}
+${pick ? answer(pick, input.sessionDir) : s.combinedOf ? `<p class="muted">The pick on ${esc(s.combinedOf)} with the mixed parts swapped in, as the user looked at it before sending.</p>` : '<p class="muted">Not sent: Claude moved on, or the user left this screen.</p>'}
 ${build ? `<p><b>Build approved</b>${typeof build.head === "string" ? ` at <code>${esc(build.head.slice(0, 12))}</code>` : ""}.</p>` : ""}
 </section>`;
     })

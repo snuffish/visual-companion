@@ -1,4 +1,6 @@
-// Wire types shared by the server and the web client. No imports: the web build reads this file too.
+// Wire types shared by the server and the web client. Type-only imports: the web build reads this file too.
+
+import type { CarriedFieldName, ResultFieldValues } from "./result-fields.js";
 
 export type ScreenResult = {
   choices: string[];
@@ -8,35 +10,11 @@ export type ScreenResult = {
   /** `carried`: the comment came over from the earlier version and the user kept it. */
   comments: { selector: string; note: string; carried?: boolean; choice?: string; part?: string }[];
   message: string;
-  /** Mix and match: `data-part` name → the choice whose version of that part the user took. */
-  mix?: Record<string, string>;
-  /** Scoring matrix: choice value → criterion → score, for the options the user rated. */
-  scores?: Record<string, Record<string, number>>;
-  /** The user did not decide: "defer" (decide later) or "delegate" (someone else decides; the message says who). */
-  verdict?: Verdict;
-  /**
-   * Boxes the user drew: page coordinates in CSS px at viewport `width`, their note, and the elements
-   * each covers. `image` is the cropped screenshot's path, set by the server once it has made one.
-   * `kind: "mark"` is pen strokes and arrows with one note; its x/y/w/h is their outline box.
-   */
-  drawings?: {
-    kind?: "mark";
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    width: number;
-    note: string;
-    elements: string[];
-    strokes?: [number, number][][];
-    arrows?: { from: [number, number]; to: [number, number]; fromElement?: string; toElement?: string }[];
-    image?: string;
-  }[];
   /** Picked and recommended choice values → the option's title, as the screen showed it. */
   labels?: Record<string, string>;
   /** Choice values the screen marked `.recommended`. */
   recommended?: string[];
-};
+} & ResultFieldValues;
 
 export type Verdict = "decide" | "defer" | "delegate";
 
@@ -66,10 +44,12 @@ export type ScreenCard = {
   replaces?: string;
   /** What the user sent on that earlier version, put back on this one as a starting point. */
   carry?: { from: string; state: CarriedState };
+  /** Bumped each time Claude updates the open screen in place (update_screen); the pane reloads it, picks kept. */
+  rev?: number;
 };
 
 /** The parts of a sent result that carry over to a new version of the screen. */
-export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | "mix" | "scores">;
+export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | CarriedFieldName>;
 
 export type AuthState = "starting" | "subscription" | "failed";
 
@@ -268,7 +248,8 @@ export type ClientMsg =
   /** `runId` is the id useChat made for this turn; the server puts it on the turn's chunks. */
   | { type: "send"; text: string; runId?: string; images?: ImageInput[] }
   | { type: "answer"; id: string; answer: ApprovalAnswer | QuestionAnswer | TrustAnswer }
-  | { type: "screen-submit"; id: string; result: unknown; images?: ImageInput[] }
+  /** `combined`: the screen's markup with a mixed pick's parts swapped in, when the result says `mixSeen`. */
+  | { type: "screen-submit"; id: string; result: unknown; images?: ImageInput[]; combined?: string }
   | { type: "screen-event"; id: string; event: unknown }
   /** Stop the current turn: deny open cards, cancel a waiting screen, interrupt Claude. */
   | { type: "interrupt" }
@@ -321,6 +302,8 @@ export const CAPS = {
   imageChars: 5_000_000,
   /** Base64 characters of all images in one message, so the frame stays under wsPayload. */
   imagesTotalChars: 9_000_000,
+  /** Characters of the combined markup a screen-submit may carry (a screen's HTML with parts swapped). */
+  combinedHtml: 2_000_000,
   /** Images a `vc show` screen may link to (each under imageChars, all under imagesTotalChars). */
   showImages: 16,
 } as const;
