@@ -13,6 +13,10 @@ Decide per question, not per session. The test: would the user understand this b
 - A question about a UI topic is not automatically visual. "What kind of wizard do you want?" is conceptual. "Which of these wizard layouts feels right?" is visual.
 - A quick pick between short text options: use AskUserQuestion. Its option previews are HTML fragments shown side by side in the pane.
 
+## Questions to the user
+
+A question the user answers with a pick (yes or no, go ahead or not, which of a few options) goes in AskUserQuestion, never as a closing line in chat. A question at the end of a chat message sits unnoticed in the rail; AskUserQuestion opens a popover the user answers in one click. Explain the findings behind it in chat first, then call AskUserQuestion with a question that stands on its own (name the file or change it is about) and the option you recommend first. Ask in plain chat only when the answer is free text.
+
 ## show_screen
 
 `mcp__vc__show_screen({file, html})` shows a screen and blocks until the user presses **Send to Claude**. It returns `{status, file, result}`:
