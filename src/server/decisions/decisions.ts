@@ -1,8 +1,9 @@
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { logParts, mixText, namedMd, scoreTable, verdictText, type ResultFieldValues } from "../../shared/result-fields.js";
 
 /** A pick line in `results.jsonl`, as ScreenBroker.submit writes it. Lines with a `type` are other events. */
-export type PickLine = {
+export type PickLine = ResultFieldValues & {
   screen: string;
   /** The earlier screen this one is a new version of, when it is one. */
   replaces?: string;
@@ -10,9 +11,6 @@ export type PickLine = {
   labels?: Record<string, string>;
   recommended?: string[];
   followedRecommendation?: boolean | null;
-  mix?: Record<string, string>;
-  scores?: Record<string, Record<string, number>>;
-  verdict?: "decide" | "defer" | "delegate";
   head?: string | null;
   message?: string;
   timestamp?: number;
@@ -56,39 +54,9 @@ export function readResultsLog(dir: string): LogLine[] {
   return out;
 }
 
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const named = namedMd;
 
-/** "Toolbar (`b`)", or the bare value when the screen gave no title. */
-function named(value: string, labels: Record<string, string> | undefined): string {
-  const title = labels?.[value];
-  return title && title !== value ? `${oneLine(title)} (\`${value}\`)` : `\`${value}\``;
-}
-
-/** A markdown table of the scores, one row per scored option, best total first; [] when nothing was scored. */
-export function scoreTable(p: Pick<PickLine, "scores" | "labels">): string[] {
-  const rows = Object.entries(p.scores ?? {});
-  if (!rows.length) return [];
-  const criteria = [...new Set(rows.flatMap(([, r]) => Object.keys(r)))];
-  const total = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
-  const cell = (s: string) => oneLine(s).replace(/\|/g, "\\|");
-  return [
-    `| Option | ${criteria.map(cell).join(" | ")} | Total |`,
-    `| --- | ${criteria.map(() => "---").join(" | ")} | --- |`,
-    ...rows.sort((a, b) => total(b[1]) - total(a[1])).map(([c, r]) => `| ${cell(named(c, p.labels))} | ${criteria.map((k) => (k in r ? String(r[k]) : "–")).join(" | ")} | ${total(r)} |`),
-  ];
-}
-
-/** The verdict line for a pick that was not a decision, or "". */
-export function verdictText(p: Pick<PickLine, "verdict">): string {
-  return p.verdict === "defer" ? "**Deferred**: decide later" : p.verdict === "delegate" ? "**Delegated**: someone else decides (see the message)" : "";
-}
-
-/** "header from Toolbar (`c`), footer from Plain (`a`)", or "" when nothing was mixed in. */
-export function mixText(p: Pick<PickLine, "mix" | "labels">): string {
-  return Object.entries(p.mix ?? {})
-    .map(([part, choice]) => `${oneLine(part)} from ${named(choice, p.labels)}`)
-    .join(", ");
-}
+export { mixText, scoreTable, verdictText };
 
 /**
  * `decisions.md`: one entry per screen the user sent, oldest first, with what they picked, what Claude
@@ -115,10 +83,8 @@ export function renderDecisions(lines: LogLine[], opts: RenderOptions = {}): str
     const choices = p.choices ?? [];
     const rec = p.recommended ?? [];
     out.push(`- **Picked:** ${choices.length ? choices.map((c) => named(c, p.labels)).join(", ") : "no option"}`);
-    const mix = mixText(p);
-    if (mix) out.push(`- **Mixed in:** ${mix}`);
-    const verdict = verdictText(p);
-    if (verdict) out.push(`- **Answer:** ${verdict}`);
+    const extra = logParts(p);
+    out.push(...extra.items);
     if (rec.length) {
       const verdict = p.followedRecommendation === true ? "followed" : p.followedRecommendation === false ? "**overridden**" : "no option picked";
       out.push(`- **Recommended:** ${rec.map((c) => named(c, p.labels)).join(", ")} (${verdict})`);
@@ -129,8 +95,7 @@ export function renderDecisions(lines: LogLine[], opts: RenderOptions = {}): str
     if (build) out.push(`- **Build approved:** ${build.head ? `at \`${build.head.slice(0, 12)}\`` : "outside git"}${build.compare ? ` (${build.compare})` : ""}`);
     const message = (p.message ?? "").trim();
     if (message) out.push("", ...message.split("\n").map((l) => `> ${l}`.trimEnd()));
-    const table = scoreTable(p);
-    if (table.length) out.push("", ...table);
+    for (const t of extra.tables) out.push("", ...t.lines);
     out.push("");
   });
   return out.join("\n");

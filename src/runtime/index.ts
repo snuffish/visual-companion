@@ -3,6 +3,7 @@
 import "./frame.css";
 import { DOUBLE_ESC_MS, DRAW_TOOLS, type DrawTool, type ParentMsg, type ScreenState } from "../shared/frame-protocol";
 import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "../shared/limits";
+import { summaryParts } from "../shared/result-fields";
 import { installComments } from "./comments";
 import { isRecord, selectorFor, type Post, type RuntimeCtx } from "./dom";
 import { arrowHead, elementsIn, installDraw, simplify } from "./draw";
@@ -20,15 +21,12 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function summarize(s: ScreenState, rankTouched: boolean, label: (choice: string) => string = (c) => c): string {
   const parts: string[] = [];
   if (s.choices.length) parts.push(`Picked: ${s.choices.map(label).join(", ")}`);
-  const mix = Object.entries(s.mix ?? {});
-  if (mix.length) parts.push(mix.map(([part, choice]) => `${part} from ${label(choice)}`).join(", "));
+  parts.push(...summaryParts(s, "pick", label));
   if (rankTouched) parts.push("Rank set");
   const sliders = Object.keys(s.sliders).length;
   if (sliders) parts.push(plural(sliders, "slider"));
   if (s.comments.length) parts.push(plural(s.comments.length, "comment"));
-  if (s.drawings?.length) parts.push(plural(s.drawings.length, "drawing"));
-  const scored = Object.keys(s.scores ?? {}).length;
-  if (scored) parts.push(`${plural(scored, "option")} scored`);
+  parts.push(...summaryParts(s, "end", label));
   return parts.length ? parts.join(" · ") : "Nothing picked yet";
 }
 

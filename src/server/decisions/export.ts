@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import type { Contract } from "./contract.js";
-import { mixText, scoreTable, verdictText, type PickLine } from "./decisions.js";
+import type { PickLine } from "./decisions.js";
+import { htmlParts } from "../../shared/result-fields.js";
 
 type LogLine = Record<string, unknown>;
 
@@ -73,24 +74,13 @@ function answer(p: PickLine & LogLine, contentRoot: string): string {
     const verdict = p.followedRecommendation === true ? "followed" : p.followedRecommendation === false ? "<b>overridden</b>" : "no option picked";
     out.push(`<li><b>Recommended:</b> ${p.recommended.map((c) => named(c, p.labels)).join(", ")} (${verdict})</li>`);
   }
-  const mix = mixText(p);
-  if (mix) out.push(`<li><b>Mixed in:</b> ${esc(mix).replace(/`([^`]+)`/g, "<code>$1</code>")}</li>`);
-  const verdict = verdictText(p);
-  if (verdict) out.push(`<li><b>Answer:</b> ${esc(verdict.replace(/\*\*/g, ""))}</li>`);
+  const extra = htmlParts(p, { esc, named: (v) => named(v, p.labels), image: (path) => inlineImage(contentRoot, path) });
+  out.push(...extra.items);
   if (p.head) out.push(`<li><b>Code at:</b> <code>${esc(p.head.slice(0, 12))}</code></li>`);
   const parts = [`<ul>${out.join("")}</ul>`];
   const message = (p.message ?? "").trim();
   if (message) parts.push(`<blockquote>${esc(message).replace(/\n/g, "<br>")}</blockquote>`);
-  const table = scoreTable(p);
-  if (table.length) {
-    const rows = table.filter((_, i) => i !== 1).map((r) => r.slice(2, -2).split(" | "));
-    parts.push(
-      `<table class="scores"><thead><tr>${rows[0]!.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows
-        .slice(1)
-        .map((r) => `<tr>${r.map((c) => `<td>${esc(c.replace(/\\\|/g, "|")).replace(/`([^`]+)`/g, "<code>$1</code>")}</td>`).join("")}</tr>`)
-        .join("")}</tbody></table>`,
-    );
-  }
+  parts.push(...extra.blocks);
   const comments = Array.isArray(p.comments) ? (p.comments as { selector: string; note: string; choice?: string; part?: string }[]) : [];
   if (comments.length) {
     parts.push(
@@ -99,20 +89,7 @@ function answer(p: PickLine & LogLine, contentRoot: string): string {
         .join("")}</ol>`,
     );
   }
-  type Arrow = { fromElement?: string; toElement?: string };
-  const drawings = Array.isArray(p.drawings) ? (p.drawings as { note: string; elements: string[]; image?: string; arrows?: Arrow[] }[]) : [];
-  if (drawings.length) {
-    const end = (sel: string | undefined) => (sel ? `<code>${esc(sel)}</code>` : "(nothing)");
-    parts.push(
-      `<p class="h">Drawings</p><div class="drawings">${drawings
-        .map((d) => {
-          const img = d.image ? inlineImage(contentRoot, d.image) : null;
-          const arrows = Array.isArray(d.arrows) ? d.arrows.map((a) => `<br><span class="muted">${end(a.fromElement)} → ${end(a.toElement)}</span>`).join("") : "";
-          return `<figure>${img ? `<img src="${img}" alt="">` : ""}<figcaption>${esc(d.note || "(no note)")}${arrows}</figcaption></figure>`;
-        })
-        .join("")}</div>`,
-    );
-  }
+  parts.push(...extra.tails);
   return parts.join("\n");
 }
 

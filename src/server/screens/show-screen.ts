@@ -8,6 +8,7 @@ import { checkScreenResult } from "../session/caps.js";
 import { followedRecommendation, VIA_VC_SHOW, writeDecisions } from "../decisions/decisions.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
 import type { ImageInput, ScreenCard, ScreenResult, ScreenStatus } from "../../shared/protocol.js";
+import { carriedFields } from "../../shared/result-fields.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { earlierVersion } from "../../shared/screen-versions.js";
 import { MIX_WAIVED } from "../decisions/mix-gate.js";
@@ -140,8 +141,8 @@ export class ScreenBroker {
       card.replaces = earlier;
       const sent = this.results.get(earlier);
       if (sent) {
-        const { choices, fields, ranks, sliders, comments, mix, scores } = sent;
-        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments, ...(mix ? { mix } : {}), ...(scores ? { scores } : {}) } };
+        const { choices, fields, ranks, sliders, comments } = sent;
+        card.carry = { from: earlier, state: { choices, fields, ranks, sliders, comments, ...carriedFields(sent) } };
       }
     }
     this.shown.push(card);
