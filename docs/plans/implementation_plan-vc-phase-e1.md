@@ -1,6 +1,6 @@
 # vc phase E1: a shared skill framework, then /vc:debug
 
-**Status:** being built (E1.0 done). User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
+**Status:** being built (E1.0, E1.1 done). User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
 **Inputs:** roadmap theme 6 and the skills ranking; the four skills in `src/plugin/skills/` read at `ce6599a`.
 
 ## Goal
@@ -64,6 +64,18 @@ Short reference files a skill points to by name. Each says what it covers and ad
   - Sections: what was asked, what was decided, what is open, each with its screen file names.
   - Items keep their `<p><k>` ids, so a later run can resume.
 - `triage/card.md` stays triage's own and points to `cards.md` for the shared part.
+
+### Built (E1.1), with these changes
+
+- The five parts are in `src/plugin/skills/_shared/`. Each opens with `# <Part>` and a `Covers:` line, and its sentences come from the skills as they are today, with `<skill>`, `<slug>`, `<p>` and `<k>` for the parts that differ per skill. Where the skills word the same rule differently, the part takes one wording:
+  - `screens.md`: the opening from `redesign` (it adds "do not stack two steps on one screen"); file names and ids from `explain`; one decision per screen and the how-to from `suggest`; `defer` / `delegate` from `redesign`.
+  - `mix.md`: `suggest` step 4, with `redesign`'s "before anything else" and "(no new `mix`)".
+  - `cards.md`: `explain` step 3 (own `.options`, flat values, note field) and `triage/card.md` (ids kept across `-v2`, 15 cards per page, no pick takes the recommended one).
+  - `resume.md`: `redesign` step 0 and `suggest` step 0, plus `read_skill_record` (E1.2).
+  - `record.md`: new text for the E1.2 tool; the sections are the plan's.
+- `screens.md` holds the "markup … is in the app prompt" line once. Skills keep their own `## Sources`.
+- `triage/card.md` is unchanged in E1.1: it moves onto `cards.md` with `triage` in E1.3, so its text is not in two places in between.
+- `plugin.test.ts`: `_shared` is not read as a skill; it has no `SKILL.md`; every `../_shared/<part>.md` a skill or part names exists; every *italic* in a part is a prompt heading. The check that every `mcp__vc__*` name in `_shared/` is a real tool comes in E1.2, when `save_skill_record` and `read_skill_record` exist.
 
 ## E1.2 Record tools
 
