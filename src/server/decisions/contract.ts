@@ -32,6 +32,7 @@ export const ContractInputSchema = z.strictObject({
   screen: z.string(),
   rows: z.array(ContractRowSchema).min(1).max(CONTRACT_MAX_ROWS),
   topic: z.string().regex(TOPIC, "topic: lower-case letters, digits and -, at most 60").optional(),
+  supersedes: z.string().regex(/^\d{1,4}$/, "supersedes: a record number such as 0003").optional(),
 });
 
 export type ContractRowState = ContractRow & { agreed: boolean; note: string };
@@ -56,6 +57,8 @@ export type Contract = {
   edited?: string[];
   /** The record topic Claude named; else the mockup's stem without `-vN`. */
   topic?: string;
+  /** The record number Claude said this build replaces; else Save to repo looks for one by topic. */
+  supersedes?: string;
 };
 
 /** Most edited files a contract keeps; the record also reads the git diff. */
@@ -215,7 +218,7 @@ export async function submitContract(
 ): Promise<ContractToolResult> {
   const parsed = ContractInputSchema.safeParse(raw);
   if (!parsed.success) throw new Error(`The contract is malformed: ${zodMessage(parsed.error)}`);
-  const { screen, rows, topic } = parsed.data;
+  const { screen, rows, topic, supersedes } = parsed.data;
   if (!SCREEN_FILE.test(screen) || GENERATED_SCREEN.test(screen)) throw new Error(`screen must be the file name of a mockup you showed, got "${screen}"`);
   if (!broker.history().some((s) => s.file === screen)) throw new Error(`${screen} has not been shown in this session; show the mockup with show_screen first`);
   const ids = new Set(rows.map((r) => r.id));
@@ -245,6 +248,7 @@ export async function submitContract(
     updatedAt: Date.now(),
     ...(state === "agreed" ? { agreedHead } : {}),
     ...(topic ? { topic } : before?.topic ? { topic: before.topic } : {}),
+    ...(supersedes ? { supersedes: supersedes.padStart(4, "0") } : before?.supersedes ? { supersedes: before.supersedes } : {}),
   });
   return {
     status: "sent",

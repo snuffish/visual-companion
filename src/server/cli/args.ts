@@ -24,13 +24,14 @@ export type VcArgs = {
   dev: boolean;
   /** `vc show <file>`: send one screen to the running vc and print the answer. */
   show: { file: string; port: number | null; timeoutSec: number | null } | null;
-  /** `vc decisions [--all]`: print this repo's decision log. */
-  decisions: { all: boolean } | null;
+  /** `vc decisions [--all]`: print this repo's decision log; `revoke`: mark a record revoked. */
+  decisions: { all: boolean; revoke?: { id: string; reason: string } } | null;
 };
 
 export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>] [--dev]
        vc show <file.html> [--port <n>] [--timeout <seconds>]
        vc decisions [--all]
+       vc decisions revoke <NNNN> --reason <text>
        vc doctor
 
   show            Send one screen to the vc running for this repository, wait until the user presses Send,
@@ -38,6 +39,7 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
                   that many seconds. Exit 0 sent, 3 not sent (superseded, cancelled, timed out), 1 error.
   decisions       Print the decision log of this repository's last vc session as markdown;
                   --all prints every vc session of the repository, oldest first.
+                  revoke marks decision record NNNN in docs/decisions revoked, with the reason.
   doctor          Check this machine's setup (Node, build, token, Claude Code, Chrome, folders) and exit.
 
   --fork <id>     Continue a Claude Code CLI session in the browser (it forks; stop using the original).
@@ -58,6 +60,10 @@ export function parseArgs(argv: string[]): VcArgs {
   const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, dev: false, show: null, decisions: null };
   if (argv[0] === "show") {
     out.show = parseShow(argv.slice(1));
+    return out;
+  }
+  if (argv[0] === "decisions" && argv[1] === "revoke") {
+    out.decisions = { all: false, revoke: parseRevoke(argv.slice(2)) };
     return out;
   }
   if (argv[0] === "decisions") {
@@ -161,6 +167,24 @@ function parseShow(argv: string[]): NonNullable<VcArgs["show"]> {
   if (!out.file) throw new UsageError("vc show needs a screen file, e.g. vc show layout.html");
   if (!/\.html$/i.test(out.file)) throw new UsageError("the screen file must end in .html");
   return out;
+}
+
+function parseRevoke(argv: string[]): { id: string; reason: string } {
+  let id = "";
+  let reason: string | null = null;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--reason" || a.startsWith("--reason=")) {
+      const v = a.startsWith("--reason=") ? a.slice("--reason=".length) : argv[++i];
+      if (v === undefined) throw new UsageError("--reason needs a value");
+      reason = v;
+    } else if (a.startsWith("-")) throw new UsageError(`Unknown argument for vc decisions revoke: ${a}`);
+    else if (id) throw new UsageError("vc decisions revoke takes one record number");
+    else id = a;
+  }
+  if (!/^\d{1,4}$/.test(id)) throw new UsageError("vc decisions revoke needs a record number, e.g. vc decisions revoke 0003 --reason \"…\"");
+  if (!reason?.trim()) throw new UsageError("vc decisions revoke needs --reason \"why\"");
+  return { id: id.padStart(4, "0"), reason: reason.replace(/\s+/g, " ").trim().slice(0, 500) };
 }
 
 /** `--brief` is a file when such a file exists, else the text itself. */

@@ -50,6 +50,11 @@ describe("server/args.ts vc", () => {
     expect(parseArgs(["decisions"]).decisions).toEqual({ all: false });
     expect(parseArgs(["decisions", "--all"]).decisions).toEqual({ all: true });
     expect(() => parseArgs(["decisions", "--port", "1"])).toThrow(/only --all/);
+    expect(parseArgs(["decisions", "revoke", "3", "--reason", "went  back"]).decisions).toEqual({ all: false, revoke: { id: "0003", reason: "went back" } });
+    expect(parseArgs(["decisions", "revoke", "--reason=x", "0012"]).decisions?.revoke).toEqual({ id: "0012", reason: "x" });
+    expect(() => parseArgs(["decisions", "revoke", "3"])).toThrow(/--reason/);
+    expect(() => parseArgs(["decisions", "revoke", "abc", "--reason", "x"])).toThrow(/record number/);
+    expect(() => parseArgs(["decisions", "revoke", "1", "2", "--reason", "x"])).toThrow(/one record/);
     expect(parseArgs([]).show).toBeNull();
   });
   it("--continue takes --force; neither goes with --fork, and --force needs --continue", () => {

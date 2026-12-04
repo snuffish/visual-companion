@@ -417,6 +417,7 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
                 screen: z.string().describe('The mockup\'s file name, e.g. "layout-v2.html"'),
                 rows: z.array(ContractRowSchema).describe("One row per element of the mockup"),
                 topic: z.string().optional().describe('Record topic, e.g. "settings-page"; default: the mockup name without -vN'),
+                supersedes: z.string().optional().describe('Number of the decision record this build replaces, e.g. "0003"; default: the active record with the same topic'),
               },
               async (input) => {
                 try {

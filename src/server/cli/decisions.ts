@@ -1,4 +1,5 @@
 import { readResultsLog, renderDecisions } from "../decisions/decisions.js";
+import { findRecord, setRecordStatus } from "../decisions/records.js";
 import { appSessionDirs } from "../screens/screen-log.js";
 import { readLastSession } from "../session/last-session.js";
 import { findDecisionLines, lineage, parents } from "../session/session-history.js";
@@ -43,4 +44,16 @@ export function allDecisions(root: string): string {
     out.push(renderDecisions(ls, { level: 3, intro: null }).trimEnd(), "");
   }
   return out.join("\n");
+}
+
+/**
+ * `vc decisions revoke NNNN --reason "…"`: the record's JSON gets `status: revoked` and the reason, its
+ * `.md` only its status line. Returns the line to print.
+ */
+export function revokeRecord(root: string, id: string, reason: string, date = new Date()): string {
+  const r = findRecord(root, id);
+  if (!r) throw new Error(`There is no decision record ${id} in ${root}/docs/decisions.`);
+  if (r.kind === "json" && r.record.status !== "active") throw new Error(`Decision record ${r.id} is already ${r.record.status}.`);
+  setRecordStatus(root, r, { status: "revoked", revoked: { reason, date: date.toISOString().slice(0, 10) } });
+  return `Revoked decision record ${r.id}${r.kind === "legacy" ? " (legacy: only its .md status line changed)" : ""}. Commit docs/decisions with the change that replaces it.\n`;
 }

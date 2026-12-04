@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { ContractStore, type Contract } from "../../../src/server/decisions/contract.js";
-import { buildFiles, buildRecord, CONFIRM_TOOL, copyMockup, MOCKUP_MAX_BYTES, mockupFiles, nextNumber, saveDecision, writeRecordFiles } from "../../../src/server/decisions/decision-record.js";
+import { buildFiles, buildRecord, CONFIRM_TOOL, SUPERSEDE_TOOL, supersedeTarget, copyMockup, MOCKUP_MAX_BYTES, mockupFiles, nextNumber, saveDecision, writeRecordFiles } from "../../../src/server/decisions/decision-record.js";
 import { loadRecords, renderRecordMd, validateRecord, type DecisionRecord } from "../../../src/server/decisions/records.js";
 import { Hub, type Client } from "../../../src/server/session/hub.js";
 import type { ServerMsg } from "../../../src/shared/protocol.js";
@@ -154,6 +154,48 @@ describe("server/decision-record.ts", () => {
     store.save(contract({ screen: "other.html" }));
     expect(await saveDecision(deps, "other.html")).toBe(join("docs", "decisions", "0002-other.md"));
     expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("supersedes the active record of the same topic after one card, and rewrites only its status", async () => {
+    const { files, store, repo } = setup();
+    const confirm = vi.fn(async () => true);
+    const deps = { contracts: store, files, cwd: repo, confirm, repoRoot: async () => repo, changed: async () => [], now: () => new Date("2026-12-03T00:00:00Z") };
+    await saveDecision(deps, "layout-v2.html");
+    const dir = join(repo, "docs", "decisions");
+    const firstMd = readFileSync(join(dir, "0001-layout-v2.md"), "utf8");
+    // layout-v3 has the same topic (layout): saving it supersedes 0001.
+    store.save(contract({ screen: "layout-v3.html" }));
+    expect(supersedeTarget(repo, store.get("layout-v3.html")!)?.id).toBe("0001");
+    await saveDecision(deps, "layout-v3.html");
+    expect(confirm).toHaveBeenLastCalledWith(SUPERSEDE_TOOL, expect.stringContaining("0001 (layout, layout-v2.html)"));
+    const old = JSON.parse(readFileSync(join(dir, "0001-layout-v2.json"), "utf8"));
+    expect(old).toMatchObject({ status: "superseded", supersededBy: "0002" });
+    expect(readFileSync(join(dir, "0001-layout-v2.md"), "utf8")).toBe(firstMd.replace("- **Status:** Approved", "- **Status:** Superseded by 0002"));
+    expect(JSON.parse(readFileSync(join(dir, "0002-layout-v3.json"), "utf8"))).toMatchObject({ status: "active", supersedes: "0001" });
+    expect(readFileSync(join(dir, "0002-layout-v3.md"), "utf8")).toContain("- **Supersedes:** 0001");
+    // Declined: the new record is written, the older one stays active.
+    store.save(contract({ screen: "layout-v4.html" }));
+    confirm.mockImplementation(async (tool: string) => tool !== SUPERSEDE_TOOL);
+    await saveDecision(deps, "layout-v4.html");
+    expect(JSON.parse(readFileSync(join(dir, "0002-layout-v3.json"), "utf8")).status).toBe("active");
+    expect(JSON.parse(readFileSync(join(dir, "0003-layout-v4.json"), "utf8")).supersedes).toBeUndefined();
+  });
+
+  it("supersedes the record Claude named, and refuses one that is missing or no longer active", async () => {
+    const { files, store, repo } = setup();
+    const deps = { contracts: store, files, cwd: repo, confirm: async () => true, repoRoot: async () => repo, changed: async () => [] };
+    const dir = join(repo, "docs", "decisions");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "0001-legacy.md"), "# 0001. legacy\n\n- **Status:** Approved\n");
+    store.save(contract({ screen: "other.html", supersedes: "0007" }));
+    await expect(saveDecision(deps, "other.html")).rejects.toThrow(/0007 does not exist/);
+    store.save(contract({ screen: "other.html", supersedes: "0001" }));
+    await saveDecision(deps, "other.html");
+    expect(readFileSync(join(dir, "0001-legacy.md"), "utf8")).toContain("- **Status:** Superseded by 0002");
+    store.save(contract({ screen: "third.html", supersedes: "0002" }));
+    await saveDecision(deps, "third.html");
+    store.save(contract({ screen: "fourth.html", supersedes: "0002" }));
+    await expect(saveDecision(deps, "fourth.html")).rejects.toThrow(/already superseded by 0003/);
   });
 
   it("refuses an unapproved contract, and writes nothing when the folder is not allowed", async () => {

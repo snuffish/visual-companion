@@ -7,7 +7,8 @@ import { Agent, editTarget, hasPluginCommands } from "../agent/agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
-import { allDecisions, latestDecisions } from "./decisions.js";
+import { allDecisions, latestDecisions, revokeRecord } from "./decisions.js";
+import { repoRoot } from "../decisions/decision-record.js";
 import { writeRunFile, type RunFile } from "./running.js";
 import { runShow } from "./show.js";
 import { cliShow } from "../screens/cli-show.js";
@@ -117,7 +118,9 @@ async function main(): Promise<number> {
   if (args.decisions) {
     const at = artifactRoot(process.cwd());
     try {
-      process.stdout.write(args.decisions.all ? allDecisions(at) : latestDecisions(at));
+      const rv = args.decisions.revoke;
+      if (rv) process.stdout.write(revokeRecord(await repoRoot(process.cwd()), rv.id, rv.reason));
+      else process.stdout.write(args.decisions.all ? allDecisions(at) : latestDecisions(at));
     } catch (e) {
       process.stderr.write(`vc: ${(e as Error).message}\n`);
       process.exitCode = 1;

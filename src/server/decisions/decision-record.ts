@@ -3,7 +3,21 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSyn
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Contract, ContractStore } from "./contract.js";
 import { readResultsLog, type PickLine } from "./decisions.js";
-import { padId, RECORD_SCHEMA, RECORDS_DIR, recordFields, renderRecordMd, slug, topicOf, type DecisionRecord, type RecordCompare } from "./records.js";
+import {
+  activeRecords,
+  loadRecords,
+  padId,
+  RECORD_SCHEMA,
+  RECORDS_DIR,
+  recordFields,
+  renderRecordMd,
+  setRecordStatus,
+  slug,
+  topicOf,
+  type DecisionRecord,
+  type FoundRecord,
+  type RecordCompare,
+} from "./records.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { changedSince } from "../util/git.js";
 
@@ -200,6 +214,26 @@ export type SaveDeps = {
 };
 
 export const CONFIRM_TOOL = "Save decision records to the repository";
+export const SUPERSEDE_TOOL = "Mark an earlier decision record superseded";
+
+/**
+ * The record a new save of `c` would supersede: the one Claude named (`supersedes`), else the newest
+ * active JSON record with the same topic. Throws when the named one is missing or no longer active.
+ */
+export function supersedeTarget(root: string, c: Pick<Contract, "screen" | "topic" | "supersedes">): FoundRecord | null {
+  const found = loadRecords(root);
+  if (c.supersedes) {
+    const r = found.find((f) => f.id === c.supersedes);
+    if (!r) throw new Error(`Decision record ${c.supersedes} does not exist in ${RECORDS_DIR}.`);
+    if (r.kind === "invalid") throw new Error(`Decision record ${r.id} is not valid (${r.error}).`);
+    if (r.kind === "json" && r.record.status !== "active") throw new Error(`Decision record ${r.id} is already ${r.record.status}${r.record.supersededBy ? ` by ${r.record.supersededBy}` : ""}.`);
+    return r;
+  }
+  const topic = c.topic ?? topicOf(c.screen);
+  return activeRecords(found).filter((r) => r.record.topic === topic).pop() ?? null;
+}
+
+const describeRecord = (r: FoundRecord) => (r.kind === "json" ? `${r.id} (${r.record.topic}, ${r.record.mockup.screen})` : `${r.id} (${r.slug})`);
 
 /**
  * "Save to repo" on an approved contract: writes `docs/decisions/NNNN-<mockup>.json` and `.md`, and the
@@ -219,6 +253,9 @@ export async function saveDecision(d: SaveDeps, screen: string): Promise<string>
     allowed.add(root);
     saveAllowedRecordRoots(statePath, allowed);
   }
+  // One card per save, before anything is written: may this save mark the earlier record superseded?
+  const target = supersedeTarget(root, c);
+  const supersede = target && (await d.confirm(SUPERSEDE_TOOL, `${describeRecord(target)} becomes superseded by the record this save writes.`)) ? target : null;
   const lines = [...d.files.inherited, ...readResultsLog(d.files.dir)];
   const pick = ([...lines].reverse().find((l) => !("type" in l) && l.screen === screen) as PickLine | undefined) ?? null;
   const approved = [...lines].reverse().find((l) => l.type === "compare-approved" && l.screen === screen) ?? null;
@@ -226,9 +263,13 @@ export async function saveDecision(d: SaveDeps, screen: string): Promise<string>
   const files = await buildFiles(root, c, d.changed);
   const session = c.session ?? d.files.session ?? null;
   const dir = join(root, RECORDS_DIR);
-  const path = writeRecordFiles(root, screen, (id, base) => ({
-    record: buildRecord({ id, contract: c, pick, approved, session, date, files, mockup: { screen, contractVersion: c.version, ...copyMockup(dir, base, d.mockup?.(screen) ?? null) } }),
-  }));
+  let newId = "";
+  const path = writeRecordFiles(root, screen, (id, base) => {
+    newId = id;
+    const mockup = { screen, contractVersion: c.version, ...copyMockup(dir, base, d.mockup?.(screen) ?? null) };
+    return { record: buildRecord({ id, contract: c, pick, approved, session, date, files, mockup, supersedes: supersede?.id ?? null }) };
+  });
+  if (supersede) setRecordStatus(root, supersede, { status: "superseded", supersededBy: newId });
   // The contract may have moved on while the card was open: mark what is there now.
   const now = d.contracts.get(screen) ?? c;
   d.contracts.save({ ...now, recorded: path });
