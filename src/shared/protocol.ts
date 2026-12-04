@@ -174,6 +174,8 @@ export type SubagentInfo = {
   description: string;
   /** subagent_type, e.g. Explore or general-purpose. */
   agentType: string | null;
+  /** The `name` the main thread gave it in the Agent call, if any: SendMessage reaches it by that name. */
+  name?: string;
   prompt: string | null;
   status: SubagentStatus;
   background: boolean;
@@ -261,6 +263,8 @@ export type ServerMsg =
   | { type: "live-sent"; count: number }
   /** The compare view's notes reached Claude: the tab that sent them reloads the newer screen clean. */
   | { type: "compare-sent"; after: string }
+  /** The viewer's note about subagent `id` reached Claude: the tab that sent it clears the box and pins. */
+  | { type: "subagent-note-sent"; id: string }
   /** One subagent started or changed: replaces the entry with its id, or adds it. */
   | { type: "subagent"; subagent: SubagentInfo }
   | { type: "usage"; usage: UsageInfo }
@@ -349,7 +353,14 @@ export type ClientMsg =
    * Send to Claude from the compare view: the comments and drawings on the newer screen `after`
    * (a screen state, checked like a screen result), compared with `before`. Goes as a chat message.
    */
-  | { type: "compare-submit"; before: string; after: string; result: unknown; message: string; images?: ImageInput[] };
+  | { type: "compare-submit"; before: string; after: string; result: unknown; message: string; images?: ImageInput[] }
+  /** Stop one running subagent (its task id), not the turn. */
+  | { type: "stop-subagent"; id: string }
+  /**
+   * A note about one subagent, to the main thread (no host message reaches a subagent). `pins`: the
+   * subagent's steps to quote, by number from its first step (dropped ones count).
+   */
+  | { type: "subagent-note"; id: string; text: string; pins?: number[] };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";

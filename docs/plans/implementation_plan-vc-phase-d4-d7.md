@@ -98,6 +98,19 @@
 - **Pin:** a pin toggle on each step in the viewer. It is client state, cleared after the note is sent.
 - **Log:** `subagent-stop` and `subagent-note` events go to `events.jsonl` with counts only.
 
+**Built (D5), with these changes from the text above:**
+- The note always goes through `hub.submit`, mid-turn too, as the Live pane's notes and a `wait: false` answer do: it is queued after the running turn. `agent.append` (`shouldQuery: false`) is only read with the next prompt, so a note sent near the end of a turn could sit unread (Rec 6). Whether the CLI hands a message queued mid-turn to the model inside that turn is one of the real-session checks below.
+- The relay line names whom to send to: `SendMessage (to: "<name>")`, or the task id when the Agent call gave no name. For a subagent that already ended it says to act on the note directly.
+- Pins are step numbers counted from the subagent's first step (dropped ones count), so the server quotes its own copy of the steps; the browser never sends step text. At most 50 pins; the quotes stop at 4 KB, and the note says how many were left out.
+- `subagent-stop` logs `background`; `subagent-note` logs `chars` and `pins`. Neither logs text.
+- The bar's Stop acts on the newest running subagent (the one the bar shows); the viewer has Stop on the selected one. Stop has no hotkey; the note sends with Mod+Enter (shown as `<Kbd>`).
+- A stop that the SDK refuses comes back to the tab as an error. Foreground subagents get no special path yet (no `backgroundTasks` first): that waits on the real-session check.
+
+**Open (needs a real Claude session; none could run here, no API token):**
+- A subagent's `show_screen` lands in the inbox tagged with its description (only checked with a synthetic stream and `_meta`).
+- Stop on a foreground subagent ends it and the main turn goes on. If not: `backgroundTasks(toolUseId)` first, then `stopTask`.
+- A note reaches Claude and Claude relays it with `SendMessage`; and whether a note queued mid-turn reaches the model within that turn.
+
 ## D6. Ask only where Claude is unsure
 
 - Markup: `data-confidence="high|medium|low"` on the `.recommended` element or its `[data-choice]`.

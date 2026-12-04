@@ -228,6 +228,8 @@ export function buildOptions(cfg: AgentConfig): Options {
     includePartialMessages: true,
     // The subagent viewer shows what subagents write, not only their tool calls.
     forwardSubagentText: true,
+    // The viewer has a Stop per subagent (D5): the main Stop then spares background agents.
+    perTaskStopAffordance: true,
     // show_screen is allowed by CardBroker.canUseTool when mcpServer.source is "sdk"; a bare
     // allowedTools entry would shadow canUseTool (SDK warning CLAUDE_SDK_CAN_USE_TOOL_SHADOWED).
     mcpServers: { vc: cfg.mcp },
@@ -442,6 +444,11 @@ export class Agent {
 
   async interrupt(): Promise<void> {
     if (this.q && !this.closed) await this.q.interrupt().catch(() => undefined);
+  }
+
+  /** Stops one subagent (its task id), not the turn; it ends with a task_notification of status stopped. */
+  async stopTask(taskId: string): Promise<void> {
+    await this.live().stopTask(taskId);
   }
 
   private live(): Query {

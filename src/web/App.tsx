@@ -144,9 +144,18 @@ function Rail(props: {
         {working && <Working messages={messages} results={results} since={since} onStop={stop} />}
         <div ref={chatEnd} />
       </div>
-      <SubagentBar subagents={state.subagents} onOpen={(id) => setAgentView({ id })} />
+      <SubagentBar subagents={state.subagents} onOpen={(id) => setAgentView({ id })} onStop={props.live ? (id) => send({ type: "stop-subagent", id }) : undefined} />
       {agentView && (
-        <SubagentPanel subagents={state.subagents} selected={agentView.id} onSelect={(id) => setAgentView({ id })} onClose={() => setAgentView(null)} />
+        <SubagentPanel
+          subagents={state.subagents}
+          selected={agentView.id}
+          onSelect={(id) => setAgentView({ id })}
+          onClose={() => setAgentView(null)}
+          onStop={(id) => send({ type: "stop-subagent", id })}
+          onNote={(id, text, pins) => send({ type: "subagent-note", id, text, pins })}
+          noteSent={state.noteSent}
+          disabled={!props.live || !state.connected}
+        />
       )}
       <Composer
         disabled={!props.live}

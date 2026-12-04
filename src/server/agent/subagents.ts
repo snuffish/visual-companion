@@ -56,6 +56,8 @@ export class SubagentTracker {
   private early = new Map<string, SubagentStep[]>();
   /** Tool calls a subagent made before its task_started told us its task id, by its Agent call. */
   private earlyCalls = new Map<string, string[]>();
+  /** The `name` the main thread gave each Agent call, by its tool_use id (SendMessage reaches it by that name). */
+  private names = new Map<string, string>();
 
   constructor(
     private onChange: (s: SubagentInfo) => void,
@@ -84,6 +86,7 @@ export class SubagentTracker {
     const content = (msg as { message?: { content?: unknown } }).message?.content;
     if (!parent) {
       if (msg.type === "user") this.onMainResults(content);
+      else this.onMainCalls(content);
       return;
     }
     if (msg.type === "assistant") {
@@ -147,6 +150,8 @@ export class SubagentTracker {
       this.byId.set(s.id, s);
       if (t.tool_use_id) {
         s.toolUseId = t.tool_use_id;
+        const name = this.names.get(t.tool_use_id);
+        if (name) s.name = name;
         this.byToolUse.set(t.tool_use_id, s.id);
         const early = this.early.get(t.tool_use_id);
         this.early.delete(t.tool_use_id);
@@ -185,6 +190,21 @@ export class SubagentTracker {
     s.endedAt ??= this.now();
     s.status = status;
     for (const st of s.steps) if (st.kind === "tool" && st.status === "running") st.status = status === "completed" ? "done" : "error";
+  }
+
+  /** The main thread's Agent calls: the `name` it gave the subagent, kept for task_started (or set now). */
+  private onMainCalls(content: unknown): void {
+    for (const b of blocks(content)) {
+      if (b.type !== "tool_use" || !b.id || (b.name !== "Agent" && b.name !== "Task")) continue;
+      const name = (b.input as { name?: unknown } | undefined)?.name;
+      if (typeof name !== "string" || !name.trim()) continue;
+      this.names.set(b.id, cap(name.trim(), 100));
+      const s = this.byId.get(this.byToolUse.get(b.id) ?? "");
+      if (s && s.name !== this.names.get(b.id)) {
+        s.name = this.names.get(b.id)!;
+        this.onChange(copy(s));
+      }
+    }
   }
 
   /** The main thread got an Agent tool's result: a foreground subagent's answer, and its end. */

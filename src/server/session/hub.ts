@@ -17,6 +17,7 @@ import { handoverFor, HISTORY_TYPES, RECORD_TYPES, SessionSwitcher } from "./ses
 import { RecordsView } from "./records-view.js";
 import { ChatController } from "./chat-controller.js";
 import { LiveController } from "./live-controller.js";
+import { SubagentController } from "./subagent-controller.js";
 import { Tabs } from "./tabs.js";
 import { AgentStatus } from "./agent-status.js";
 import type { AgentLike, Client, HubOptions, UsageUpdate } from "./hub-types.js";
@@ -59,6 +60,8 @@ export class Hub {
   readonly live: LiveController;
   /** The Decisions tab and the chip's "supersedes NNNN". */
   readonly records: RecordsView;
+  /** The subagent viewer's Stop and note (D5). */
+  private subagentCtl: SubagentController;
 
   constructor(private opts: HubOptions) {
     this.clock = opts.clock ?? realClock;
@@ -109,6 +112,7 @@ export class Hub {
     this.chat = new ChatController(core);
     this.live = new LiveController(core);
     this.records = new RecordsView(core);
+    this.subagentCtl = new SubagentController(core, (id) => this.status.subagent(id));
     this.contracts.supersedeHint = (c) => this.records.supersedes(c);
   }
 
@@ -337,6 +341,9 @@ export class Hub {
       case "close-live":
       case "live-submit":
         return this.live.handle(client, msg);
+      case "stop-subagent":
+      case "subagent-note":
+        return this.subagentCtl.handle(client, msg);
     }
   }
 

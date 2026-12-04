@@ -453,3 +453,21 @@ button .kbd { margin: 0; padding: 0 4px; border-color: currentColor; border-bott
 .inbox-conf { flex: none; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
 .inbox-conf.low { background: #fde8e7; color: #b3261e; }
 .inbox-conf.medium { background: #fff3d6; color: #8a5a00; }
+/* D5: steer subagents */
+.subagent-bar-row { display: flex; align-items: stretch; gap: 6px; margin: 0 12px 6px; min-width: 0; }
+.subagent-bar-row .subagent-bar { flex: 1; margin: 0; }
+.subagent-stop { flex: none; background: transparent; color: #ff6961; border: 1px solid #ff453a88; border-radius: 6px; padding: 3px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.subagent-stop:hover:not(:disabled) { background: #ff453a1f; }
+.subagent-stop:disabled { opacity: .45; }
+.subagents .history-preview-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.subagent-step-row { display: flex; align-items: flex-start; gap: 6px; }
+.subagent-step-row > :first-child { flex: 1; min-width: 0; }
+.subagent-step-row.pinned > :first-child { box-shadow: inset 3px 0 0 #ffd60a; }
+.step-pin { flex: none; opacity: 0; background: transparent; border: 1px solid #48484a; border-radius: 4px; color: #a1a1a6; font-size: 11px; padding: 0 5px; line-height: 18px; }
+.subagent-step-row:hover .step-pin, .step-pin:focus-visible, .step-pin.on { opacity: 1; }
+.step-pin.on { border-color: #ffd60a; color: #ffd60a; }
+.subagent-note { border-top: 1px solid #3a3a3c; padding: 8px 16px 10px; display: flex; flex-direction: column; gap: 6px; }
+.subagent-note textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; background: #1c1c1e; color: #f5f5f7; border: 1px solid #48484a; border-radius: 6px; padding: 6px 8px; font: 13px system-ui, sans-serif; }
+.subagent-note textarea:focus { outline: none; border-color: #0a84ff; }
+.subagent-note-foot { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #8e8e93; }
+.subagent-note-foot .send:disabled { opacity: .45; }

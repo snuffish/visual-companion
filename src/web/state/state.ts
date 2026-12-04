@@ -60,6 +60,8 @@ export type State = {
   liveRaised: number;
   /** The compare view's notes reached Claude: how many times, so the newer screen reloads clean. */
   compareSent: number;
+  /** A subagent note reached Claude: which subagent, bumped each time, so the viewer clears its box and pins. */
+  noteSent: { id: string; n: number } | null;
 };
 
 export const initialState: State = {
@@ -97,6 +99,7 @@ export const initialState: State = {
   liveSent: 0,
   liveRaised: 0,
   compareSent: 0,
+  noteSent: null,
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -225,6 +228,8 @@ export function reduce(s: State, a: Action): State {
       return { ...s, contract: a.contract };
     case "live":
       return { ...s, live: a.live, liveRaised: a.live?.by === "claude" ? s.liveRaised + 1 : s.liveRaised };
+    case "subagent-note-sent":
+      return { ...s, noteSent: { id: a.id, n: (s.noteSent?.n ?? 0) + 1 } };
     case "compare-sent":
       return { ...s, compareSent: s.compareSent + 1 };
     case "live-sent":

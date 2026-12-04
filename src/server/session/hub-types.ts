@@ -25,6 +25,8 @@ export type AgentLike = {
   /** Adds a message to the conversation without starting a turn. */
   append?: (text: string, uuid?: string) => void;
   interrupt: () => Promise<void>;
+  /** Stops one subagent by its task id (D5); absent on agents that cannot. */
+  stopTask?: (taskId: string) => Promise<void>;
   close: () => void;
   sessionId: string | null;
   /** True once the agent has stopped; sends to it throw. */

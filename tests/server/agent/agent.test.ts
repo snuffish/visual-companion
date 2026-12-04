@@ -245,6 +245,7 @@ describe("server/agent.ts turns (AG-UI runs)", () => {
     expect(runIds(ev.chunks, "RUN_STARTED")).toHaveLength(1);
     expect(ev.log.filter((l) => l.startsWith("busy:"))).toEqual(["busy:true", "busy:false"]);
     expect(buildOptions(config()).forwardSubagentText).toBe(true);
+    expect(buildOptions(config()).perTaskStopAffordance).toBe(true);
   });
 
   it("chunks carry the runId the browser made", async () => {
