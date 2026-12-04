@@ -174,7 +174,7 @@ Evidence board, hypotheses scored on likelihood and the cost of testing them, a 
 
 ## Still open (needs a real model session)
 
-No API token in the container this was built in, so these were not run:
+No API token in the container this was built in, so these were not run. `real-session-checks-e1.md` is the script to run them, with a results table.
 
 1. Claude reads `../_shared/<part>.md` when a skill points to it, and follows it (E1.0).
 2. Whether that Read of the plugin folder shows an approval card in vc (as `triage/card.md` may today).
@@ -218,3 +218,8 @@ No API token in the container this was built in, so these were not run:
 3. May `/vc:debug` add temporary log lines to project files? Rec: yes, only as sent on the probe screen and marked `vc-debug`, and removed before the results ask; without that it cannot debug much.
 4. Change the wording of the four skills while moving them? Rec: no; move text as it is, so a change in behaviour shows up as a diff in `_shared/`, not hidden in a rewrite.
 5. Next skill after `/vc:debug`? Rec: `/vc:onboard`; it is the smallest, and tests the framework on a skill that decides nothing.
+
+## After E1
+
+- `/vc:redesign` now saves `redesign-<page>.md` with `save_skill_record` (step 9, and after each sent step through `record.md`), so its Resume finds something. E1.3 had it read a record it never saved.
+- `real-session-checks-e1.md`: the checks above as a script, the same shape as `real-session-checks-d4-d7.md`.
