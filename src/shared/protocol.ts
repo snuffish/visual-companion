@@ -141,13 +141,29 @@ export const EMPTY_USAGE: UsageInfo = {
 export type SlashCommandInfo = { name: string; description: string; argumentHint: string };
 
 /** A past Claude Code session, as the History panel lists it. */
-export type SessionSummary = { sessionId: string; title: string; cwd: string; lastModified: number; gitBranch: string | null };
+export type SessionSummary = {
+  sessionId: string;
+  title: string;
+  cwd: string;
+  lastModified: number;
+  gitBranch: string | null;
+  /** Screens vc showed in the session whose files still exist: what a Continue here brings back. */
+  screens: number;
+};
+
+/** A past session whose conversation mentions the searched words, with the words in context. */
+export type SessionMatch = { sessionId: string; snippet: string };
+
+/** Shortest query the content search runs for; shorter ones match almost every session. */
+export const SEARCH_MIN = 2;
 
 export type ServerMsg =
   /** Answer to list-sessions, newest first. `current` is the session this app is in, if it has one yet. */
   | { type: "sessions"; sessions: SessionSummary[]; current: string | null }
   /** Answer to preview-session: the past conversation as UIMessage[], read-only. */
   | { type: "session-preview"; sessionId: string; cwd: string; messages: unknown[] }
+  /** Answer to search-sessions: listed sessions whose conversation mentions `query`, newest first. */
+  | { type: "session-matches"; query: string; matches: SessionMatch[] }
   | {
       type: "hello";
       context: SessionContext;
@@ -216,6 +232,8 @@ export type ClientMsg =
   | { type: "interrupt" }
   | { type: "list-sessions" }
   | { type: "preview-session"; sessionId: string }
+  /** Search the conversations of the sessions list-sessions returned last. */
+  | { type: "search-sessions"; query: string }
   /** Continue a past session here, as a fork: the original transcript is left as it was. */
   | { type: "switch-session"; sessionId: string }
   /** Start a fresh session in the current folder. */

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
+import { Kbd } from "../chrome/Hotkeys";
 
 export type ToolStatus = "running" | "done" | "error" | "idle";
 
@@ -42,6 +44,7 @@ function elapsed(secs: number): string {
 
 /** Live status row: animated dots, the current phase, time since the turn started, and Stop. */
 export function Working(props: { messages: readonly UIMessage[]; results: Map<string, "done" | "error">; since: number; onStop: () => void }) {
+  const hotkeys = useAppHotkeys();
   const [now, setNow] = useState(() => Date.now());
   const [lastChange, setLastChange] = useState(() => Date.now());
   useEffect(() => {
@@ -60,8 +63,9 @@ export function Working(props: { messages: readonly UIMessage[]; results: Map<st
       </span>
       <span>{phase}…</span>
       {secs >= 2 && <span className="elapsed">{elapsed(secs)}</span>}
-      <button className="stop" onClick={props.onStop} title="Stop this turn (Esc)">
+      <button className="stop" onClick={props.onStop} title="Stop this turn (Esc in the message box)">
         Stop
+        <Kbd hotkey={hotkeys["chat.stop"]} />
       </button>
     </div>
   );

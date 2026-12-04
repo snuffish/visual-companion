@@ -52,13 +52,37 @@ export function readLog(path: string): ScreenLogLine[] {
   return out;
 }
 
+const visualCompanionDirs = (roots: string[]) => [...new Set(roots)].map((r) => resolve(r, ".visual-companion"));
+
+/** Only screens vc itself saved: a log line can't point the screen route at any other file. */
+const savedByVc = (bases: string[]) => (p: string) => bases.some((b) => resolve(p).startsWith(b + sep)) && p.endsWith(".html");
+
+/** How many screens each session showed, counted like findScreens counts them, for every session under `roots`. */
+export function screenCounts(roots: string[]): Map<string, number> {
+  const bases = visualCompanionDirs(roots);
+  const ours = savedByVc(bases);
+  const paths = new Map<string, Set<string>>();
+  for (const dir of appSessionDirs(roots)) {
+    let lines: ScreenLogLine[];
+    try {
+      lines = readLog(join(dir, "screens.jsonl"));
+    } catch {
+      continue; // no screens.jsonl in this run
+    }
+    for (const l of lines) {
+      if (l.t !== "shown" || typeof l.session !== "string" || typeof l.path !== "string" || !ours(l.path) || !existsSync(l.path)) continue;
+      paths.set(l.session, (paths.get(l.session) ?? new Set()).add(l.path));
+    }
+  }
+  return new Map([...paths].map(([session, set]) => [session, set.size]));
+}
+
 /** Every screen any vc run showed under `sessionId`, looked up in the app-session folders under `roots`. */
 export function findScreens(roots: string[], sessionId: string): FoundScreens {
   const shown: { file: string; path: string; closed: ScreenLogLine | undefined }[] = [];
   const seen = new Set<string>();
-  const bases = [...new Set(roots)].map((r) => resolve(r, ".visual-companion"));
-  // Only screens vc itself saved: a log line can't point the screen route at any other file.
-  const ours = (p: string) => bases.some((b) => resolve(p).startsWith(b + sep)) && p.endsWith(".html");
+  const bases = visualCompanionDirs(roots);
+  const ours = savedByVc(bases);
   for (const base of bases) {
     let dirs: string[];
     try {

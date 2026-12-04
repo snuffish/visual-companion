@@ -1,6 +1,6 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { Card } from "../../shared/protocol";
-import { HotkeyHint, OverlayScope } from "./Hotkeys";
+import { Kbd, OverlayScope } from "./Hotkeys";
 
 type BackToCliProps = { cards: Card[]; screenFile: string | null; onStay: () => void; onGo: () => void };
 
@@ -35,9 +35,13 @@ function BackToCliBody(props: BackToCliProps) {
           {waiting === 0 && !props.screenFile && <li>Nothing is waiting on you.</li>}
         </ul>
         <div className="row">
-          <button className="btn-ghost" onClick={props.onStay} autoFocus>Stay</button>
+          <button className="btn-ghost" onClick={props.onStay} autoFocus>
+            Stay
+            <Kbd hotkey="Escape" />
+          </button>
           <button className="btn-blue" onClick={props.onGo}>
-            Stop and hand over<HotkeyHint hotkey="Mod+Enter" />
+            Stop and hand over
+            <Kbd hotkey="Mod+Enter" />
           </button>
         </div>
       </div>

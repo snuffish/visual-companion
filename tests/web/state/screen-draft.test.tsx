@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenCard } from "../../../src/shared/protocol";
 import type { ScreenState } from "../../../src/shared/frame-protocol";
+import { AppHotkeysRoot } from "../../../src/web/chrome/Hotkeys";
 import { ScreenPane } from "../../../src/web/panes/ScreenPane";
 import { clearScreenDraft, loadScreenDraft, screenDraftKey } from "../../../src/web/state/screen-draft";
 
@@ -15,7 +16,7 @@ const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, co
 const PICKED: ScreenState = { ...EMPTY, choices: ["b"], comments: [{ selector: "#hdr", note: "taller" }] };
 
 function mount(props: Partial<Parameters<typeof ScreenPane>[0]> = {}) {
-  const { container } = render(<ScreenPane screen={card} disabled={false} onSend={() => {}} onEvent={() => {}} draftKey={KEY} {...props} />);
+  const { container } = render(<ScreenPane screen={card} disabled={false} onSend={() => {}} onEvent={() => {}} draftKey={KEY} {...props} />, { wrapper: AppHotkeysRoot });
   const win = container.querySelector("iframe")!.contentWindow!;
   const toParent = vi.spyOn(win, "postMessage").mockImplementation(() => {});
   /** The frame reports its state, as the runtime does on load and after every change. */

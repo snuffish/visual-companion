@@ -171,7 +171,9 @@ body.resizing iframe { pointer-events: none; }
 .pane .step-back { color: #0071e3; border-color: #c7c7cc; }
 .resume-actions { display: flex; gap: 8px; }
 .steps { display: inline-flex; align-items: center; gap: 4px; }
-.steps button { background: transparent; border: 1px solid #c7c7cc; border-radius: 4px; color: #1d1d1f; width: 20px; height: 18px; line-height: 1; padding: 0; font-size: 13px; }
+.steps button { background: transparent; border: 1px solid #c7c7cc; border-radius: 4px; color: #1d1d1f; min-width: 20px; height: 18px; line-height: 1; padding: 0 4px; font-size: 13px; }
+.steps button:has(> .kbd) { gap: 4px; }
+.steps button .kbd { line-height: 11px; padding: 0 3px; }
 .steps button:hover:not(:disabled) { background: #e5e5ea; }
 .steps button:disabled { opacity: .35; }
 .pane.preview .pane-h > span:first-child::before { content: "Earlier · "; color: #ff9f0a; }
@@ -221,6 +223,12 @@ body.resizing iframe { pointer-events: none; }
 
 /* Keyboard shortcuts */
 .kbd { display: inline-block; margin-left: 4px; padding: 0 5px; border: 1px solid #8e8e93; border-bottom-width: 2px; border-radius: 4px; background: #1c1c1e; color: #f5f5f7; font: 600 10px/16px ui-monospace, monospace; vertical-align: middle; }
+/* On a button: a plain, muted label in the button's own color, so it suits every button style. */
+/* The gap sits on the button, so the key can come after the words or before them (›). */
+button:has(> .kbd) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+button .kbd { margin: 0; padding: 0 4px; border-color: currentColor; border-bottom-width: 1px; background: transparent; color: inherit; opacity: .6; font-size: 9px; line-height: 13px; letter-spacing: 0; text-transform: none; }
+/* The shortcuts button's icon is its own key, so it is not faded like a hint. */
+.btn-shortcuts .kbd { opacity: 1; font-size: 11px; line-height: 15px; padding: 0 5px; }
 .dialog.shortcuts { width: 480px; max-height: calc(100vh - 100px); overflow: auto; }
 .shortcuts h5 { margin: 12px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #8e8e93; }
 .shortcuts table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -242,6 +250,16 @@ body.resizing iframe { pointer-events: none; }
 .history-group { padding: 0 6px 8px; }
 .history-group h5 { margin: 8px 4px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #8e8e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .history-group h5 span { text-transform: none; letter-spacing: 0; color: #636366; font-weight: 400; margin-left: 4px; }
+.history-group-toggle { all: unset; display: block; width: 100%; cursor: pointer; overflow: hidden; text-overflow: ellipsis; border-radius: 4px; }
+.history-group-toggle:disabled { cursor: default; }
+.history-group-toggle:focus-visible { outline: 1px solid #0a84ff; }
+.history-group-toggle i { font-style: normal; display: inline-block; width: 10px; }
+.history-group-toggle em { font-style: normal; text-transform: none; color: #8e8e93; background: #2c2c2e; border-radius: 8px; padding: 0 6px; margin-left: 6px; }
+.history-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.history-title-row > :first-child { flex: 1; min-width: 0; }
+.history-screens { flex-shrink: 0; font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 8px; color: #64d2ff; background: #64d2ff1f; border: 1px solid #64d2ff55; }
+.history-snippet { font-size: 11px; color: #a1a1a6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
+.history-searching { padding: 0 12px 6px; font-size: 11px; color: #8e8e93; }
 .history-item { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; color: inherit; padding: 6px 8px; }
 .history-item:hover { background: #2c2c2e; }
 .history-item.selected { background: #0a84ff26; border-color: #0a84ff80; }
