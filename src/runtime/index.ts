@@ -1,0 +1,217 @@
+// Runs inside the screen frame (served from the screen port, cross-origin to the app; CSP: no network).
+// It reports screen state to the parent with postMessage and nothing else.
+import "./frame.css";
+import { DOUBLE_ESC_MS, DRAW_TOOLS, type DrawTool, type ParentMsg, type ScreenState } from "../shared/frame-protocol";
+import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "../shared/limits";
+import { installComments } from "./comments";
+import { isRecord, selectorFor, type Post, type RuntimeCtx } from "./dom";
+import { arrowHead, elementsIn, installDraw, simplify } from "./draw";
+import { installInputs } from "./inputs";
+import { installQuote } from "./quote";
+
+export { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS, arrowHead, elementsIn, selectorFor, simplify };
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * Footer line next to Send, per the Build contract: "Picked: Toolbar · 1 comment" or "Rank set · 2 sliders · 2 comments".
+ * Fields are left out (contract rows "Footer summary"); `label` turns a choice value into the option's title.
+ */
+export function summarize(s: ScreenState, rankTouched: boolean, label: (choice: string) => string = (c) => c): string {
+  const parts: string[] = [];
+  if (s.choices.length) parts.push(`Picked: ${s.choices.map(label).join(", ")}`);
+  const mix = Object.entries(s.mix ?? {});
+  if (mix.length) parts.push(mix.map(([part, choice]) => `${part} from ${label(choice)}`).join(", "));
+  if (rankTouched) parts.push("Rank set");
+  const sliders = Object.keys(s.sliders).length;
+  if (sliders) parts.push(plural(sliders, "slider"));
+  if (s.comments.length) parts.push(plural(s.comments.length, "comment"));
+  if (s.drawings?.length) parts.push(plural(s.drawings.length, "drawing"));
+  const scored = Object.keys(s.scores ?? {}).length;
+  if (scored) parts.push(`${plural(scored, "option")} scored`);
+  return parts.length ? parts.join(" · ") : "Nothing picked yet";
+}
+
+/** An option's title: its heading, else its text without the letter badge, else the value. */
+export function choiceTitle(el: Element | null, value: string): string {
+  if (!el) return value;
+  const heading = el.querySelector("h1, h2, h3, h4, .card-body > :first-child");
+  const text = heading ? (heading.cloneNode(true) as Element) : (el.cloneNode(true) as Element);
+  text.querySelectorAll(".letter, .recommended").forEach((n) => n.remove());
+  const t = (text.textContent ?? "").replace(/\s+/g, " ").trim();
+  return t ? (t.length > 40 ? t.slice(0, 39) + "…" : t) : value;
+}
+
+export type Runtime = {
+  state: () => ScreenState;
+  setCommentMode: (on: boolean) => void;
+  commentMode: () => boolean;
+  setDrawMode: (on: boolean) => void;
+  drawMode: () => boolean;
+  handle: (m: ParentMsg) => void;
+  /** Puts saved picks back: choices, fields, rank order, sliders and comments. */
+  apply: (s: unknown, opts?: { from?: string; carried?: boolean }) => void;
+};
+
+export function install(doc: Document, post: Post): Runtime {
+  const win = doc.defaultView!;
+  const root = doc.getElementById("vc-screen") ?? doc.body;
+  let commenting = false;
+
+  const title = (value: string) =>
+    choiceTitle(Array.from(root.querySelectorAll<HTMLElement>("[data-choice]")).find((el) => el.dataset.choice === value) ?? null, value);
+
+  const list = doc.createElement("div");
+  list.className = "vc-comments";
+  doc.body.appendChild(list);
+
+  const report = () => {
+    comments.relayout();
+    const s = state();
+    post({ vc: "screen", type: "state", state: s, summary: summarize(s, inputs.rankTouched(), title) });
+  };
+
+  const ctx: RuntimeCtx = { doc, win, root, list, post, report };
+  const inputs = installInputs(ctx);
+  const comments = installComments(ctx);
+  const draw = installDraw(ctx);
+  installQuote(ctx);
+
+  const state = (): ScreenState => {
+    const picked = inputs.choices();
+    const rec = inputs.recommended();
+    const m = inputs.mix(picked);
+    const notes = comments.state();
+    const sc = inputs.scores();
+    const shapes = draw.state();
+    const named = [...picked, ...rec, ...Object.values(m ?? {}), ...Object.keys(sc ?? {}), ...notes.flatMap((n) => (n.choice ? [n.choice] : []))];
+    return {
+      choices: picked,
+      fields: inputs.fields(),
+      ranks: inputs.ranks(),
+      sliders: inputs.sliders(),
+      comments: notes,
+      // Titles of every option the result names, so the decision log reads as words, not values.
+      labels: Object.fromEntries([...new Set(named)].map((v) => [v, title(v)])),
+      recommended: rec,
+      ...(m ? { mix: m } : {}),
+      ...(shapes.length ? { drawings: shapes } : {}),
+      ...(sc ? { scores: sc } : {}),
+    };
+  };
+
+  const setCommentMode = (on: boolean) => {
+    commenting = on;
+    doc.body.classList.toggle("vc-commenting", on);
+    if (on && draw.active()) {
+      setDrawMode(false);
+      post({ vc: "screen", type: "draw-mode", on: false });
+    }
+  };
+
+  const setDrawMode = (on: boolean, nextTool?: DrawTool) => {
+    draw.setActive(on, nextTool);
+    if (on && commenting) {
+      setCommentMode(false);
+      post({ vc: "screen", type: "comment-mode", on: false });
+    }
+  };
+
+  doc.addEventListener(
+    "click",
+    (e) => {
+      const target = e.target as Element | null;
+      if (!target || list.contains(target) || target.closest(".vc-comment")) return;
+      if (inputs.handlePriorityClick(target, e)) return;
+      if (draw.active()) {
+        // A drag in draw mode makes a box; its click must not also pick an option.
+        if (!target.closest(".vc-box-note")) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
+      if (commenting) {
+        if (!root.contains(target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        comments.add(target, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
+        return;
+      }
+      inputs.handleChoiceClick(target);
+    },
+    true,
+  );
+
+  /** When Escape was last pressed in a field, for Esc Esc. */
+  let lastFieldEsc = -Infinity;
+  doc.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement | null;
+    const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if (typing && e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      // Esc Esc leaves the field, as in the app.
+      if (e.timeStamp - lastFieldEsc <= DOUBLE_ESC_MS) {
+        lastFieldEsc = -Infinity;
+        t.blur();
+      } else lastFieldEsc = e.timeStamp;
+      return;
+    }
+    if (typing) lastFieldEsc = -Infinity;
+    if (typing || e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+    if (!e.altKey && (e.key === "c" || e.key === "C")) {
+      setCommentMode(!commenting);
+      post({ vc: "screen", type: "comment-mode", on: commenting });
+    } else if (!e.altKey && (e.key === "d" || e.key === "D")) {
+      setDrawMode(!draw.active());
+      draw.postMode();
+    } else if (e.key === "Escape" && draw.active()) {
+      setDrawMode(false);
+      draw.postMode();
+    } else if (draw.active() && !e.altKey && /^[bwa]$/i.test(e.key)) {
+      draw.setTool(({ b: "box", w: "pen", a: "arrow" } as const)[e.key.toLowerCase() as "b" | "w" | "a"]);
+      draw.postMode();
+    } else if (draw.active() && !e.altKey && /^z$/i.test(e.key)) {
+      draw.undoPart();
+    } else if (draw.active() && e.key === "Enter" && draw.hasOpenMark()) {
+      draw.closeMark();
+    } else if (e.key !== "Shift" && e.key !== "Alt") {
+      // Keystrokes stay in the focused frame; pass this one up so the app's view hotkeys (F, Alt+[) work here too.
+      post({ vc: "screen", type: "key", key: e.key, code: e.code, shift: e.shiftKey, alt: e.altKey });
+    }
+  });
+
+  root.addEventListener("input", report);
+  root.addEventListener("change", report);
+
+  const apply = (raw: unknown, opts: { from?: string; carried?: boolean } = {}) => {
+    if (!isRecord(raw)) return;
+    inputs.apply(raw);
+    draw.apply(raw);
+    comments.apply(raw, opts);
+    report();
+  };
+
+  const handle = (m: ParentMsg) => {
+    if (m.type === "collect") {
+      const s = state();
+      post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title) });
+    } else if (m.type === "comment-mode") setCommentMode(Boolean(m.on));
+    else if (m.type === "draw-mode") setDrawMode(Boolean(m.on), (DRAW_TOOLS as readonly unknown[]).includes(m.tool) ? m.tool : undefined);
+    else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });
+  };
+
+  win.addEventListener("message", (e: MessageEvent) => {
+    if (e.source !== win.parent) return;
+    const d = e.data as ParentMsg | null;
+    if (d && typeof d === "object" && d.vc === "parent") handle(d);
+  });
+
+  report();
+  return { state, setCommentMode, commentMode: () => commenting, setDrawMode, drawMode: () => draw.active(), handle, apply };
+}
+
+if (typeof window !== "undefined" && window.parent !== window) {
+  const start = () => install(document, (m) => window.parent.postMessage(m, "*"));
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+}

@@ -11,10 +11,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright-core";
-import { newSecret } from "../server/auth.js";
-import { AppServer } from "../server/http.js";
-import { Hub } from "../server/hub.js";
-import { SessionFiles } from "../server/session-files.js";
+import { newSecret } from "../src/server/http/auth.js";
+import { AppServer } from "../src/server/http/http.js";
+import { Hub } from "../src/server/session/hub.js";
+import { SessionFiles } from "../src/server/session/session-files.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "docs", "images");
@@ -270,7 +270,7 @@ const STAGES: Stage[] = [
       await page.getByRole("button", { name: "Send to Claude" }).click();
       await page.waitForTimeout(400);
       await page.getByRole("button", { name: "⇩ Export" }).click();
-      await page.waitForFunction(() => document.querySelector('button[title*="export.html"]'));
+      await page.locator('button[title*="export.html"]').waitFor({ state: "attached" });
       await page.goto(pathToFileURL(join(files.dir, "export.html")).href);
       await page.waitForTimeout(600);
     },
@@ -317,7 +317,7 @@ async function main(): Promise<void> {
       const files = new SessionFiles(scratch, stage.name);
       let server: AppServer | null = null;
       const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id) });
-      server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content });
+      server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "dist", "web"), runtimeDist: join(root, "dist", "runtime"), contentDir: files.content });
       hub.configure({ frameCss: () => server!.frameCss() });
       await server.listen(0);
       await stage.setup(hub);

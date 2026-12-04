@@ -2,10 +2,10 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
-    "outDir": "server/dist",
-    "rootDir": "server",
+    "outDir": "dist",
+    "rootDir": "src",
     "sourceMap": true
   },
-  "include": ["server/**/*.ts"],
-  "exclude": ["server/dist"]
+  "include": ["src/server/**/*.ts", "src/shared/**/*.ts"],
+  "exclude": ["dist", "src/shared/frame-protocol.ts"]
 }

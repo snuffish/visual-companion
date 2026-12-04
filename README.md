@@ -13,7 +13,7 @@ A browser app on the Claude Agent SDK. Chat on the left; screens, questions with
 ./install.sh
 ```
 
-It runs `npm ci` and `npm run build`, then links `~/.local/bin/vc`. Builds are not committed: `node_modules`, `web/dist` and `server/dist` are git-ignored, so each machine builds its own.
+It runs `npm ci` and `npm run build`, then links `~/.local/bin/vc`. Builds are not committed: `node_modules` and `dist` are git-ignored, so each machine builds its own.
 
 Auth uses your Claude subscription. Run `claude setup-token` and save the token in `~/.claude/settings.api-key.json` as `{"env": {"CLAUDE_CODE_OAUTH_TOKEN": "…"}}`, mode 0600. `vc` reads it from there, because Claude Code never passes that variable to the commands it runs. `vc` refuses to start if Claude Code would bill an API key instead.
 
@@ -50,6 +50,6 @@ npm run test:e2e    # after a build: the real server and web app in headless Chr
 npm run docs:screenshots   # regenerates docs/images from canned data; set CHROME to your browser binary, ONLY=mix,draw for some
 ```
 
-While working on vc itself, run `vc --dev` after one `npm run build`. It rebuilds `web/src` (the app and the screen runtime) on save and reloads the open page, so the session and its screens carry on. Changes under `server/` still need a vc restart.
+While working on vc itself, run `vc --dev` after one `npm run build`. It rebuilds `src/web` and `src/runtime` on save and reloads the open page, so the session and its screens carry on. Changes under `src/server/` still need a vc restart.
 
-`server/` is the Node app (HTTP, WebSocket, SDK session), `web/` the React client and the screen runtime that runs inside each screen frame (served from its own port), `prompt.md` the system prompt appended for the agent.
+`src/server/` is the Node app (HTTP, WebSocket, SDK session, `agent/prompt.md`), `src/web/` the React client, `src/runtime/` the screen runtime that runs inside each screen frame (served from its own port), and `src/shared/` the wire contracts shared between them.

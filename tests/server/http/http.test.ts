@@ -1,0 +1,244 @@
+import { linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import { AppServer, screenDocument } from "../../../src/server/http/http.js";
+import { Hub } from "../../../src/server/session/hub.js";
+import { CAPS, type ServerMsg } from "../../../src/shared/protocol.js";
+import { SessionFiles } from "../../../src/server/session/session-files.js";
+import { tempDir } from "../helpers.js";
+
+const CAP = "c".repeat(32);
+
+let server: AppServer;
+let hub: Hub;
+let files: SessionFiles;
+let port: number;
+let base: string;
+
+beforeEach(async () => {
+  const root = tempDir();
+  const web = join(root, "web-dist");
+  const runtime = join(root, "runtime-dist");
+  mkdirSync(join(web, "assets"), { recursive: true });
+  mkdirSync(runtime, { recursive: true });
+  writeFileSync(join(web, "index.html"), "<!DOCTYPE html><div id=root></div>");
+  writeFileSync(join(web, "assets", "app.js"), "console.log(1)");
+  writeFileSync(join(runtime, "runtime.js"), "window.vcRuntime=1");
+  writeFileSync(join(runtime, "frame.css"), "body{}");
+  files = new SessionFiles(root, "app-session");
+  hub = new Hub({ files, context: { cwd: "/repo", forkOf: null, sessionId: null }, screenUrl: (id) => server.screenUrl(id), graceMs: 50 });
+  server = new AppServer({ hub, screenCap: CAP, webDist: web, runtimeDist: runtime, contentDir: files.content });
+  port = await server.listen(0);
+  base = `http://127.0.0.1:${port}`;
+});
+
+afterEach(async () => {
+  await server.close();
+});
+
+const get = (path: string, headers: Record<string, string> = {}) => fetch(/^https?:/.test(path) ? path : base + path, { headers, redirect: "manual" });
+/** A path on the screen-only listener. */
+const sget = (path: string) => get(server.screenOrigin + path);
+
+function wsOpen(opts: { path?: string; origin?: string | null; host?: string } = {}): Promise<{ ws: WebSocket; first: Promise<ServerMsg> } | number> {
+  return new Promise((resolve) => {
+    const headers: Record<string, string> = {};
+    if (opts.origin !== null) headers.origin = opts.origin ?? base;
+    if (opts.host) headers.host = opts.host;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${opts.path ?? "/ws"}`, { headers });
+    const first = new Promise<ServerMsg>((r) => ws.once("message", (d) => r(JSON.parse(d.toString()))));
+    ws.once("open", () => resolve({ ws, first }));
+    ws.once("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
+    ws.once("error", () => resolve(-1));
+  });
+}
+
+describe("server/http.ts no key", () => {
+  it("serves the app at / with no key, no cookie and no redirect", async () => {
+    expect(server.url).toBe(`${base}/`);
+    const r = await get("/");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("set-cookie")).toBeNull();
+    expect(await r.text()).toContain('<div id=root>');
+    expect((await get("/", { host: `localhost:${port}` })).status).toBe(200);
+  });
+
+  it("refuses a foreign Host on the app routes (DNS rebinding)", async () => {
+    // fetch() won't override Host, so speak HTTP over a raw socket.
+    const raw = (host: string) =>
+      new Promise<string>((resolve, reject) => {
+        const s = connect(port, "127.0.0.1", () => s.end(`GET / HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`));
+        let out = "";
+        s.on("data", (d) => (out += d.toString()));
+        s.on("end", () => resolve(out.split("\r\n")[0]!));
+        s.on("error", reject);
+      });
+    expect(await raw(`evil.example:${port}`)).toContain("403");
+    expect(await raw(`127.0.0.1:${port + 1}`)).toContain("403");
+    expect(await raw(`127.0.0.1:${port}`)).toContain("200");
+  });
+
+  it("WS upgrade: /ws 101 + hello with no key; other paths 403", async () => {
+    const ok = await wsOpen();
+    expect(typeof ok).toBe("object");
+    const { ws, first } = ok as { ws: WebSocket; first: Promise<ServerMsg> };
+    expect((await first).type).toBe("hello");
+    ws.close();
+    expect(await wsOpen({ path: "/other" })).toBe(403);
+  });
+});
+
+describe("server/http.ts Origin and Host", () => {
+  it("refuses a wrong Origin, a null Origin and a foreign Host", async () => {
+    expect(await wsOpen({ origin: "http://evil.example" })).toBe(403);
+    expect(await wsOpen({ origin: "null" })).toBe(403);
+    expect(await wsOpen({ origin: `http://127.0.0.1:${port + 1}` })).toBe(403);
+    expect(await wsOpen({ host: `evil.example:${port}`, origin: `http://evil.example:${port}` })).toBe(403);
+  });
+  it("accepts localhost with a matching Origin", async () => {
+    const r = await wsOpen({ host: `localhost:${port}`, origin: `http://localhost:${port}` });
+    expect(typeof r).toBe("object");
+    (r as { ws: WebSocket }).ws.close();
+  });
+});
+
+describe("server/http.ts bind", () => {
+  it("listens on 127.0.0.1 only, screens on a second port", () => {
+    expect((server.http.address() as { address: string }).address).toBe("127.0.0.1");
+    const screens = server.screens.address() as { address: string; port: number };
+    expect(screens.address).toBe("127.0.0.1");
+    expect(screens.port).not.toBe(port);
+    expect(server.screenOrigin).toBe(`http://127.0.0.1:${screens.port}`);
+  });
+});
+
+describe("server/http.ts headers", () => {
+  it("app page is never framed", async () => {
+    const r = await get("/");
+    expect(r.headers.get("x-frame-options")).toBe("DENY");
+    expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(r.headers.get("content-security-policy")).toContain(`frame-src 'self' ${server.screenOrigin};`);
+  });
+  it("screen route: on the screen port, CSP with nonce, no network, framed by the app only", async () => {
+    const shown = hub.screens.show("layout.html", "<h2>Pick</h2><script>alert(1)</script>");
+    const id = hub.screens.current()!.id;
+    // Cross-origin to the app: that isolates the frame now that it has no sandbox (desktop browser, 2026-12-03).
+    expect(new URL(server.screenUrl(id)).origin).toBe(server.screenOrigin);
+    expect(server.screenOrigin).not.toBe(base);
+    const r = await get(server.screenUrl(id));
+    expect(r.status).toBe(200);
+    const csp = r.headers.get("content-security-policy")!;
+    expect(csp).toMatch(/script-src 'nonce-[^']+'/);
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("connect-src 'none'");
+    expect(csp).toContain(`frame-ancestors ${base} http://localhost:${port}`);
+    expect(csp).not.toContain("frame-ancestors 'self'");
+    expect(csp).toContain("img-src 'self' data:");
+    expect(r.headers.get("cross-origin-resource-policy")).toBe("same-site");
+    expect(r.headers.get("x-frame-options")).toBeNull();
+    const nonce = /nonce-([^']+)/.exec(csp)![1]!;
+    const body = await r.text();
+    expect(body).toContain(`<script nonce="${nonce}">window.vcRuntime=1</script>`);
+    hub.screens.cancel("stopped");
+    await shown;
+  });
+  it("screen route needs the screen cap", async () => {
+    void hub.screens.show("a.html", "<p>x</p>");
+    const id = hub.screens.current()!.id;
+    expect((await sget(`/cap/${"k".repeat(32)}/${id}`)).status).toBe(403);
+    expect((await sget(`/cap/${CAP}/unknown-id`)).status).toBe(404);
+    hub.screens.cancel("stopped");
+  });
+  it("the app port no longer serves screens; the screen port serves nothing else", async () => {
+    void hub.screens.show("a.html", "<p>x</p>");
+    const id = hub.screens.current()!.id;
+    expect((await get(`/cap/${CAP}/${id}`)).status).toBe(404);
+    expect((await sget(`/cap/${CAP}/${id}`)).status).toBe(200);
+    expect((await sget("/")).status).toBe(404);
+    expect((await sget("/assets/app.js")).status).toBe(404);
+    hub.screens.cancel("stopped");
+  });
+});
+
+describe("server/http.ts files", () => {
+  it("serves a regular file; ../, dotfile, symlink and hardlink get 404", async () => {
+    writeFileSync(join(files.content, "shot.png"), "png");
+    writeFileSync(join(files.content, ".secret"), "s");
+    writeFileSync(join(files.dir, "outside.txt"), "o");
+    symlinkSync(join(files.dir, "outside.txt"), join(files.content, "link.txt"));
+    writeFileSync(join(files.content, "hard-src.txt"), "h");
+    linkSync(join(files.content, "hard-src.txt"), join(files.content, "hard.txt"));
+    const f = (n: string) => sget(`/cap/${CAP}/files/${n}`).then((r) => r.status);
+    expect(await f("shot.png")).toBe(200);
+    // Same origin as the screen frame that shows them, so same-origin CORP holds.
+    expect((await sget(`/cap/${CAP}/files/shot.png`)).headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect((await sget(`/cap/wrong-cap/files/shot.png`)).status).toBe(403);
+    expect(await f("..%2Foutside.txt")).toBe(404);
+    expect(await f(".secret")).toBe(404);
+    expect(await f("link.txt")).toBe(404);
+    expect(await f("hard.txt")).toBe(404);
+    expect([403, 404]).toContain(await f(""));
+  });
+  it("assets: traversal gets 404", async () => {
+    expect((await get("/assets/app.js")).status).toBe(200);
+    expect((await get("/assets/..%2Findex.html")).status).toBe(404);
+  });
+});
+
+describe("server/http.ts caps", () => {
+  it("closes a socket that sends more than maxPayload", async () => {
+    const { ws, first } = (await wsOpen()) as { ws: WebSocket; first: Promise<ServerMsg> };
+    await first;
+    const closed = new Promise<number>((r) => ws.once("close", (code) => r(code)));
+    ws.send("x".repeat(CAPS.wsPayload + 1));
+    expect(await closed).toBe(1009);
+  });
+  it("rejects an oversize message with an error", async () => {
+    const { ws, first } = (await wsOpen()) as { ws: WebSocket; first: Promise<ServerMsg> };
+    await first;
+    const reply = new Promise<ServerMsg>((r) => ws.once("message", (d) => r(JSON.parse(d.toString()))));
+    ws.send(JSON.stringify({ type: "send", text: "x".repeat(CAPS.message + 1) }));
+    expect(await reply).toMatchObject({ type: "error", message: expect.stringContaining("longer than") });
+    ws.close();
+  });
+});
+
+describe("server/http.ts screenDocument", () => {
+  it("wraps a fragment and injects into a full document", () => {
+    expect(screenDocument("<p>x</p>", "c", "j", "n")).toContain('<main id="vc-screen"><p>x</p></main><script nonce="n">j</script>');
+    const full = screenDocument("<!DOCTYPE html><html><head></head><body><p>y</p></body></html>", "c", "j", "n");
+    expect(full).toContain("<style>c</style></head>");
+    expect(full).toContain('<script nonce="n">j</script></body>');
+  });
+});
+
+describe("server/http.ts dev mode", () => {
+  it("caches the screen runtime normally, reads it fresh with dev, and tells open pages to reload", async () => {
+    const webDist = server["opts"].webDist;
+    const runtimeDist = server["opts"].runtimeDist;
+    const runtimeJs = join(runtimeDist, "runtime.js");
+    hub.screens.show("a.html", "<p>a</p>");
+    const screenHtml = async () => (await get(server.screenUrl(hub.screens.current()!.id))).text();
+    expect(await screenHtml()).toContain("window.vcRuntime=1");
+    writeFileSync(runtimeJs, "window.vcRuntime=2");
+    expect(await screenHtml()).toContain("window.vcRuntime=1");
+
+    await server.close();
+    server = new AppServer({ hub, screenCap: CAP, webDist, runtimeDist, contentDir: files.content, dev: true });
+    port = await server.listen(0);
+    base = `http://127.0.0.1:${port}`;
+    expect(await screenHtml()).toContain("window.vcRuntime=2");
+    writeFileSync(runtimeJs, "window.vcRuntime=3");
+    expect(await screenHtml()).toContain("window.vcRuntime=3");
+
+    const open = await wsOpen();
+    if (typeof open === "number") throw new Error(`socket refused: ${open}`);
+    await open.first;
+    const next = new Promise<ServerMsg>((r) => open.ws.once("message", (d) => r(JSON.parse(d.toString()))));
+    server.reloadClients();
+    expect(await next).toEqual({ type: "dev-reload" });
+    open.ws.close();
+  });
+});

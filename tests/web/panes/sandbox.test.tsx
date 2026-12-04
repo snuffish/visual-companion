@@ -1,0 +1,296 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { QuestionCard, ScreenCard } from "../../../src/shared/protocol";
+import { App } from "../../../src/web/App";
+import { ApprovalCardView } from "../../../src/web/chat/ApprovalCard";
+import { BackToCliDialog } from "../../../src/web/chrome/BackToCliDialog";
+import { HandoverPage } from "../../../src/web/chrome/HandoverPage";
+import { previewDoc, screenMessage, screenOrigin } from "../../../src/shared/frame-protocol";
+import { QuestionPane, QuestionPrompt } from "../../../src/web/panes/QuestionPane";
+import { ScreenPane } from "../../../src/web/panes/ScreenPane";
+
+afterEach(cleanup);
+
+const card: ScreenCard = { id: "s1", file: "header-styles.html", index: 2, total: 2, url: "/cap/c/s1" };
+
+describe("web sandbox", () => {
+  it("screen iframe has no sandbox attribute: the screen port's origin isolates it", () => {
+    // The Claude desktop app's browser never loads a sandboxed iframe (2026-12-03).
+    const remote: ScreenCard = { ...card, url: "http://127.0.0.1:5001/cap/c/s1" };
+    const { container } = render(<ScreenPane screen={remote} disabled={false} onSend={() => {}} onEvent={() => {}} />);
+    const frame = container.querySelector("iframe")!;
+    expect(frame.hasAttribute("sandbox")).toBe(false);
+    expect(frame.getAttribute("src")).toBe("http://127.0.0.1:5001/cap/c/s1");
+  });
+
+  it("parent messages go only to the screen's origin", () => {
+    const remote: ScreenCard = { ...card, url: "http://127.0.0.1:5001/cap/c/s1" };
+    expect(screenOrigin(remote.url)).toBe("http://127.0.0.1:5001");
+    const { container } = render(<ScreenPane screen={remote} disabled={false} onSend={() => {}} onEvent={() => {}} />);
+    const win = container.querySelector("iframe")!.contentWindow!;
+    const spy = vi.spyOn(win, "postMessage").mockImplementation(() => {});
+    fireEvent.click(screen.getByText("✎ Comment (C)"));
+    expect(spy).toHaveBeenCalledWith({ vc: "parent", type: "comment-mode", on: true }, "http://127.0.0.1:5001");
+  });
+
+  it("question previews: sandbox with no permissions and a no-network CSP", () => {
+    const q: QuestionCard = {
+      id: "q1",
+      kind: "question",
+      questions: [{ question: "Which?", header: "Empty state", multiSelect: false, options: [{ label: "Checklist", description: "3 steps", preview: "<b>hi</b>" }] }],
+    };
+    const { container } = render(<QuestionPane card={q} onAnswer={() => {}} />);
+    const frame = container.querySelector("iframe")!;
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
+    expect(previewDoc("<script>x</script>")).toContain("default-src 'none'");
+  });
+
+  it("screenMessage: only the screen frame's window, only screen types", () => {
+    const frame = {} as Window;
+    const other = {} as Window;
+    const ev = (source: unknown, data: unknown) => ({ source, data }) as MessageEvent;
+    expect(screenMessage(ev(frame, { vc: "screen", type: "state", state: {}, summary: "" }), frame)).not.toBeNull();
+    expect(screenMessage(ev(other, { vc: "screen", type: "state", state: {}, summary: "" }), frame)).toBeNull();
+    expect(screenMessage(ev(frame, { type: "answer", id: "a1", answer: { decision: "allow" } }), frame)).toBeNull();
+    expect(screenMessage(ev(frame, { vc: "screen", type: "answer", id: "a1" }), frame)).toBeNull();
+    expect(screenMessage(ev(frame, { vc: "screen", type: "state" }), null)).toBeNull();
+  });
+
+  it("an approve message posted by a screen never reaches the server", async () => {
+    const sent: unknown[] = [];
+    const ws = vi.fn(function (this: Record<string, unknown>) {
+      this.readyState = 1;
+      this.send = (d: string) => sent.push(JSON.parse(d));
+      this.close = () => {};
+      setTimeout(() => {
+        (this.onopen as () => void)?.();
+        (this.onmessage as (e: { data: string }) => void)?.({
+          data: JSON.stringify({
+            type: "hello",
+            context: { cwd: "/r", forkOf: null, sessionId: null },
+            auth: "subscription",
+            threadId: "t1",
+            messages: [],
+            cards: [{ id: "a1", kind: "approval", tool: "Bash", detail: "rm -rf /", rule: null }],
+            screen: card,
+            busy: true,
+            handover: null,
+            stopped: false,
+          }),
+        });
+      });
+    });
+    vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
+    const { container } = render(<App />);
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+    const frame = container.querySelector("iframe")!;
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { type: "answer", id: "a1", answer: { decision: "allow" } } }));
+      window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { vc: "screen", type: "answer", id: "a1" } }));
+    });
+    expect(sent).toEqual([]);
+    expect(screen.getByText("APPROVE BASH?", { exact: false })).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
+  it("keys passed up by a focused frame reach only the view hotkeys, never Send", async () => {
+    const sent: unknown[] = [];
+    const ws = vi.fn(function (this: Record<string, unknown>) {
+      this.readyState = 1;
+      this.send = (d: string) => sent.push(JSON.parse(d));
+      this.close = () => {};
+      setTimeout(() => {
+        (this.onopen as () => void)?.();
+        (this.onmessage as (e: { data: string }) => void)?.({
+          data: JSON.stringify({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: card, busy: false, handover: null, stopped: false }),
+        });
+      });
+    });
+    vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
+    try {
+      const { container } = render(<App />);
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      const frame = container.querySelector("iframe")!;
+      const body = container.querySelector(".body")!;
+      const key = (data: Record<string, unknown>) =>
+        act(() => window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { vc: "screen", type: "key", shift: false, alt: false, ...data } })));
+
+      key({ key: "f", code: "KeyF" });
+      expect(body.classList.contains("max")).toBe(true);
+      key({ key: "Escape", code: "Escape" });
+      expect(body.classList.contains("max")).toBe(false);
+
+      // Send is Mod+Shift+Enter; the frame cannot claim a modifier it has no field for.
+      key({ key: "Enter", code: "Enter", shift: true, meta: true, ctrl: true });
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      expect(sent.filter((m) => (m as { type?: string }).type !== "hello")).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("new chat entries don't crash when scrollIntoView returns a Promise (Chromium)", async () => {
+    const proto = Element.prototype as unknown as { scrollIntoView?: unknown };
+    const original = proto.scrollIntoView;
+    proto.scrollIntoView = () => Promise.resolve();
+    let push: (m: unknown) => void = () => {};
+    const ws = vi.fn(function (this: Record<string, unknown>) {
+      this.readyState = 1;
+      this.send = () => {};
+      this.close = () => {};
+      push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
+      setTimeout(() => {
+        (this.onopen as () => void)?.();
+        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false });
+      });
+    });
+    vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent) => errors.push(e.error);
+    window.addEventListener("error", onError);
+    try {
+      render(<App />);
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      const snapshot = (...texts: string[]) => ({
+        type: "agui",
+        chunk: { type: "MESSAGES_SNAPSHOT", timestamp: 1, messages: texts.map((t, i) => ({ id: `a${i}`, role: "assistant", parts: [{ type: "text", content: t }] })) },
+      });
+      act(() => push(snapshot("one")));
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      act(() => push(snapshot("one", "two")));
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      expect(screen.getByText("two")).toBeTruthy();
+      expect(errors).toEqual([]);
+    } finally {
+      window.removeEventListener("error", onError);
+      proto.scrollIntoView = original;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("streamed output doesn't pull the chat to the bottom while the reader is scrolled up", async () => {
+    const proto = Element.prototype as unknown as { scrollIntoView?: unknown };
+    const original = proto.scrollIntoView;
+    const scrolls = vi.fn();
+    proto.scrollIntoView = scrolls;
+    let push: (m: unknown) => void = () => {};
+    const ws = vi.fn(function (this: Record<string, unknown>) {
+      this.readyState = 1;
+      this.send = () => {};
+      this.close = () => {};
+      push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
+      setTimeout(() => {
+        (this.onopen as () => void)?.();
+        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false });
+      });
+    });
+    vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
+    const snapshot = (...texts: string[]) => ({
+      type: "agui",
+      chunk: { type: "MESSAGES_SNAPSHOT", timestamp: 1, messages: texts.map((t, i) => ({ id: `a${i}`, role: "assistant", parts: [{ type: "text", content: t }] })) },
+    });
+    const flush = () => act(() => new Promise((r) => setTimeout(r, 10)));
+    try {
+      const { container } = render(<App />);
+      await flush();
+      const chat = container.querySelector(".chat") as HTMLDivElement;
+      const at = (scrollTop: number) => {
+        Object.defineProperties(chat, {
+          scrollHeight: { configurable: true, value: 2000 },
+          clientHeight: { configurable: true, value: 500 },
+          scrollTop: { configurable: true, writable: true, value: scrollTop },
+        });
+        fireEvent.scroll(chat);
+      };
+
+      at(200);
+      scrolls.mockClear();
+      act(() => push(snapshot("one")));
+      await flush();
+      expect(scrolls).not.toHaveBeenCalled();
+
+      at(1500);
+      act(() => push(snapshot("one", "two")));
+      await flush();
+      expect(scrolls).toHaveBeenCalled();
+    } finally {
+      proto.scrollIntoView = original;
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("web components per Build contract", () => {
+  it("approval card: header, command, session-only rule line, three buttons; deny sends the note", () => {
+    const onAnswer = vi.fn();
+    render(<ApprovalCardView card={{ id: "a", kind: "approval", tool: "Bash", detail: "npx playwright screenshot", rule: "Bash(npx playwright screenshot:*)" }} onAnswer={onAnswer} />);
+    expect(screen.getByText("Approve Bash?")).toBeTruthy();
+    expect(screen.getByText("Bash(npx playwright screenshot:*)").parentElement!.textContent).toBe("Always saves Bash(npx playwright screenshot:*) · this session only");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Allow", "Always", "Deny…"]);
+    fireEvent.click(screen.getByText("Deny…"));
+    fireEvent.change(screen.getByPlaceholderText(/Tell Claude why/), { target: { value: "use a temp dir" } });
+    fireEvent.click(screen.getByText("Deny"));
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "deny", note: "use a temp dir" });
+  });
+
+  it("question pane: header, Other row and Answer send answers keyed by question", () => {
+    const onAnswer = vi.fn();
+    const q: QuestionCard = {
+      id: "q",
+      kind: "question",
+      questions: [{ question: "Which empty state?", header: "Empty state", multiSelect: false, options: [{ label: "Illustration", description: "" }, { label: "Checklist", description: "" }] }],
+    };
+    render(<QuestionPane card={q} onAnswer={onAnswer} />);
+    expect(screen.getByText("Question · Empty state")).toBeTruthy();
+    expect(screen.getByText("1 of 1")).toBeTruthy();
+    fireEvent.click(screen.getByText("Checklist"));
+    fireEvent.click(screen.getByText("Answer"));
+    expect(onAnswer).toHaveBeenCalledWith({ answers: { "Which empty state?": "Checklist" } });
+  });
+
+  it("question prompt: opens beside its stub, Esc folds it into the stub, the stub opens it again", () => {
+    const q: QuestionCard = {
+      id: "q",
+      kind: "question",
+      questions: [
+        { question: "First?", header: "One", multiSelect: false, options: [{ label: "A", description: "" }] },
+        { question: "Second?", header: "Two", multiSelect: false, options: [{ label: "B", description: "" }] },
+      ],
+    };
+    const onAnswer = vi.fn();
+    render(<QuestionPrompt card={q} onAnswer={onAnswer} />);
+    const dialog = screen.getByRole("dialog", { name: "Question" });
+    expect(dialog.parentElement).toBe(document.body);
+    expect(screen.getByRole("button", { expanded: true }).textContent).toBe("❓ Question 1 of 2 · answer beside →");
+    fireEvent.click(screen.getByText("A"));
+    fireEvent.click(screen.getByText("Answer"));
+    expect(screen.getByRole("button", { expanded: true }).textContent).toBe("❓ Question 2 of 2 · answer beside →");
+    fireEvent.keyDown(screen.getByText("Second?"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    fireEvent.click(screen.getByText("B"));
+    fireEvent.click(screen.getByText("Answer"));
+    expect(onAnswer).toHaveBeenCalledWith({ answers: { "First?": "A", "Second?": "B" } });
+  });
+
+  it("Back to CLI confirm lists what gets denied and cancelled", () => {
+    render(<BackToCliDialog cards={[{ id: "a", kind: "approval", tool: "Bash", detail: "x", rule: null }]} screenFile="header-styles.html" onStay={() => {}} onGo={() => {}} />);
+    expect(screen.getByText("Stop here and continue in the terminal?")).toBeTruthy();
+    expect(screen.getByText(/1 approval waiting/).textContent).toBe("1 approval waiting → denied");
+    expect(screen.getByText(/waiting → /, { selector: "li:nth-child(2)" }).textContent).toBe("Screen header-styles.html waiting → cancelled (your picks so far are saved)");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Stay", "Stop and hand over"]);
+  });
+
+  it("hand-over page has the command, Copy, result path, the warning and no composer", () => {
+    const { container } = render(
+      <HandoverPage handover={{ command: "cd /r && claude --resume 7f2c91ab", cwd: "/r", sessionId: "7f2c91ab", resultPath: "/a/result.json", originalId: "3439c035-x" }} />,
+    );
+    expect(screen.getByText("Continue in your terminal")).toBeTruthy();
+    expect(screen.getByText("cd /r && claude --resume 7f2c91ab")).toBeTruthy();
+    expect(screen.getByText("Copy")).toBeTruthy();
+    expect(screen.getByText(/older than this one/).textContent).toBe("Your original terminal session (3439c035) is older than this one: don't continue there.");
+    expect(container.querySelector("textarea")).toBeNull();
+  });
+});
