@@ -2,7 +2,7 @@
 
 ## Status
 
-`/vc:testgap` built (2026-12-04), with these changes. `/vc:postmortem` built (2026-12-04): its changes are under its section. The other four are planned, not built.
+`/vc:testgap` built (2026-12-04), with these changes. `/vc:postmortem` and `/vc:schema` built (2026-12-04): their changes are under their sections. The other three are planned, not built.
 
 - **Shared graph part (Open Question 4).** `_shared/graph.md` holds the graph commands (codegraph or `rg` import edges) and the lane and box rules (ids `l-…` and `n-…`, at most 25 boxes, lines only up to 12). `/vc:explain` and `/vc:onboard` point to it instead of explain's step 0, and their `USES` rows name it. `docs/writing-skills.md` lists it.
 - **Coverage per function.** `json-summary` alone has only per-file totals, so it cannot name untested functions or branches. The skill adds the `json` reporter (`coverage-final.json`, istanbul's `fnMap`/`f` and `branchMap`/`b`) for vitest and jest; coverage.py's `coverage.json` has `missing_lines` and `functions`. A coverage JSON newer than the last commit is read instead of running again.

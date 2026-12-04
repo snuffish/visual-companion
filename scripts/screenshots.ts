@@ -947,6 +947,7 @@ const STAGES: Stage[] = [
       await frame.locator("#c1 .wf-title").scrollIntoViewIfNeeded();
       await page.mouse.move(100, 500);
     },
+  },
   {
     name: "rank",
     setup: (hub) => {
