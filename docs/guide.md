@@ -175,6 +175,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 - **[`/vc:triage [<PR>]`](skills.md#vctriage)** goes through a GitHub pull request's review threads as cards with the code, a recommendation and a draft reply, and posts only the replies you approve.
 - **[`/vc:suggest <question>`](skills.md#vcsuggest)** answers an open "how should I do X?" with two to four option cards to pick, score and mix.
 - **[`/vc:debug <symptom>`](skills.md#vcdebug)** finds a bug's cause from an evidence board, hypotheses and probes you approve, then offers fixes with a regression test.
+- **[`/vc:onboard [<role or goal>]`](skills.md#vconboard)** gives someone new to the repo a route through it in reading order, one card per stop to mark "got it" or "confused", and explains the confused ones again.
 
 If the plugin does not load, vc prints a warning in the terminal it was started from, and the `/vc:` commands are missing.
 

@@ -9,20 +9,21 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:triage [<PR>]`](#vctriage) | Answering a GitHub pull request's review threads | Posted replies, resolved fixed threads | Only the fixes you agree to |
 | [`/vc:suggest <question>`](#vcsuggest) | An open "how should I do X?" | Your pick, then the task goes on | Not before you pick |
 | [`/vc:debug <symptom>`](#vcdebug) | Finding a bug's cause before fixing it | The cause, a fix you picked and its regression test | Only the probes you send, removed again; then the fix |
+| [`/vc:onboard [<role or goal>]`](#vconboard) | Learning a repo you are new to | A route you marked stop by stop, and your first task | No, unless you ask for `ONBOARDING.md` |
 
 The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
 
 ## How the skills work
 
-All five follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
+All six follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
 
 - **One screen per step.** Each step is a screen in the pane, and Claude waits for your **Send** before the next one. It never puts two steps on one screen.
 - **A recommendation on top.** Every screen that asks you to choose opens with Claude's pick and its cost, and tags that option **Recommended**. Picking another one is fine; `decisions.md` records whether you followed it.
 - **Defer and Ask someone else.** The menu next to **Send** leaves a question open. Claude lists it in chat as open, builds nothing that depends on it, and goes on with the rest.
 - **Your message counts.** The note beside **Send**, comments and drawings count as much as a chat message.
-- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`), so `decisions.md` shows which page, area, PR, decision or bug each pick was for.
-- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage` and `/vc:debug` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
-- **Run it again to resume.** `/vc:redesign`, `/vc:triage` and `/vc:debug` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
+- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`), so `decisions.md` shows which page, area, PR, decision, bug or tour each pick was for.
+- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug` and `/vc:onboard` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
+- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug` and `/vc:onboard` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
 - **Mixed picks are shown first.** When you take a part from another option, press **Show combined** on your pick before you send and Claude goes straight on; otherwise it shows the combination before it builds anything. See [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
 
 ## /vc:redesign
@@ -149,6 +150,25 @@ Give it a plan file and Claude takes the plan's open questions as decisions, one
 
 Claude never runs a probe that was not on the probe screen you sent, never leaves a `vc-debug` line behind, and edits no project file before you pick a fix.
 
+## /vc:onboard
+
+`/vc:onboard [<role or goal>]` gives someone new to the repo a tour in reading order, one stop at a time, and keeps track of what they understood. With no argument, the first screen asks for both.
+
+![The route for a frontend person who will add tax to the cart page: lanes src/server, src/web and src/shared with numbered stops s1 to s4, the reading order as a list with price.js dragged above cart-view.js, and "How the tests run" typed as a stop to add](images/skill-onboard.png)
+
+1. **Who.** Your role (Frontend, Backend, Full stack, Reviewer or Other) and the first task you will do. In a monorepo, also which package to tour.
+2. **Read.** Claude reads the README, `CLAUDE.md` or `AGENTS.md`, the manifest's entry points and scripts, the top folders, and the import graph, the same way as [`/vc:explain`](#vcexplain). No screen.
+3. **Route.** A map of the top folders with the stops in them, numbered, at most 12 and fewer in a small repo, picked for your role and task. Under it the reading order as a list: drag it to reorder. Comment on a stop to drop it or ask about it, and type stops you want added.
+4. **Stops.** Up to six cards per page, in your order. Each has the files, what the stop does, the 10 to 20 lines that matter, the command that runs it or its tests, and the decision records in `docs/decisions/` that own its files. Mark each **Got it** or **Confused**, and say in the note what is unclear. Claude recommends neither: a card you leave unmarked counts as not seen yet.
+
+   ![Stop cards: s2 The cart view, with its code, npm test and decision record 0001, marked Confused with the note "Where does the total come from?"; s5 How the tests run, below it](images/skill-onboard-stops.png)
+
+5. **Again.** Each stop you marked **Confused** comes back on its own screen, explained another way: smaller pieces, a diagram, or one example traced through the code. Confused a second time, it goes into the record as open, and Claude says in chat which file and line to ask about.
+6. **First task.** The files to open first, the test to run, and who or which decision record to ask. A switch, off by default, also writes the record to `ONBOARDING.md` in the repo.
+7. **Record.** `onboard-<slug>.md`: your role and task, the route with each stop's mark, and the stops still open. The slug names the role and task (`frontend-cart-tax`), never a person. Run `/vc:onboard` again with the same role and task and the stops you got are left out: the confused and unseen ones come first.
+
+Claude edits nothing in the project, except `ONBOARDING.md` when you turn the switch on; it does not commit it.
+
 ## Files the skills write
 
 All of these sit in the session's artifact folder (see [Screens](guide.md#screens)), except the decision record, which goes into the project.
@@ -163,5 +183,7 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `explain-<area>.md` | `/vc:explain` | The refactor plan |
 | `triage-<pr>.md` | `/vc:triage` | Per card: the pick, the final text, the posted link or why it is held |
 | `debug-<slug>.md` | `/vc:debug` | The cause and its evidence, ruled-out hypotheses, the fix and its test |
+| `onboard-<slug>.md` | `/vc:onboard` | The role and task, the route with each stop's mark, the stops still open |
+| `ONBOARDING.md` | `/vc:onboard`, only when you turn it on | The same, in the project; never committed by vc |
 
 The `.md` records are written by vc's `save_skill_record` tool, one per skill and slug (a later run replaces it), and each save adds a `skill-record` line to `results.jsonl`. To write a skill of your own on the same parts, see [Writing a vc skill](writing-skills.md).

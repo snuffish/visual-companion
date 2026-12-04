@@ -6,7 +6,7 @@
  *
  * Set CHROME to the browser binary when it is not /usr/bin/google-chrome-stable.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -20,6 +20,7 @@ import type { DecisionRecord } from "../src/server/decisions/records.js";
 import { SessionFiles } from "../src/server/session/session-files.js";
 import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
+import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "docs", "images");
@@ -786,6 +787,39 @@ const STAGES: Stage[] = [
       await frame.locator('[data-choice="h2-ruleout"]').click();
       await frame.locator('textarea[name="h2-note"]').fill("e3 is 0, not a string");
       await frame.locator(".recommend").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "skill-onboard",
+    setup: (hub) => {
+      intro(hub, "/vc:onboard frontend, show the cart total with tax", "Your route is on screen: four stops in reading order, in the folders they live in. Drag the list to change the order.", [
+        "Read README.md",
+        "Read package.json",
+      ]);
+      void hub.screens.show("onboard-frontend-cart-tax-route.html", routeScreen(LANES, STOPS, ROUTE_WHY));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-rank="route"] > [data-item="s3"]').focus();
+      await frame.locator('[data-rank="route"] > [data-item="s3"]').press("Alt+ArrowUp");
+      await frame.locator('textarea[name="add"]').fill("How the tests run");
+    },
+  },
+  {
+    name: "skill-onboard-stops",
+    setup: (hub) => {
+      intro(hub, "/vc:onboard frontend, show the cart total with tax", "Page 1 of the stops is on screen. Mark each one Got it or Confused, and say what is unclear.");
+      const read = (path: string) => readFileSync(join(root, "tests", "fixtures", "onboard-repo", path), "utf8");
+      void hub.screens.show("onboard-frontend-cart-tax-p1.html", stopsPage(1, 1, "<code>s3</code>", tourCards(read, "0001 cart-rows: One row per item, total below")));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="s1-got"]').click();
+      await frame.locator('[data-choice="s3-got"]').click();
+      await frame.locator('[data-choice="s2-confused"]').click();
+      await frame.locator('textarea[name="s2-note"]').fill("Where does the total come from?");
+      await frame.locator("#s2 .wf-note").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
     },
   },
   {
