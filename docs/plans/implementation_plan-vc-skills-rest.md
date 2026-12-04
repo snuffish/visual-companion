@@ -2,7 +2,7 @@
 
 ## Status
 
-`/vc:testgap` built (2026-12-04), with these changes. `/vc:postmortem` built (2026-12-04): its changes are under its section. The other four are planned, not built.
+`/vc:testgap` built (2026-12-04), with these changes. `/vc:upgrade`, `/vc:postmortem` and `/vc:schema` built (2026-12-04): their changes are under their sections. The other two are planned, not built.
 
 - **Shared graph part (Open Question 4).** `_shared/graph.md` holds the graph commands (codegraph or `rg` import edges) and the lane and box rules (ids `l-…` and `n-…`, at most 25 boxes, lines only up to 12). `/vc:explain` and `/vc:onboard` point to it instead of explain's step 0, and their `USES` rows name it. `docs/writing-skills.md` lists it.
 - **Coverage per function.** `json-summary` alone has only per-file totals, so it cannot name untested functions or branches. The skill adds the `json` reporter (`coverage-final.json`, istanbul's `fnMap`/`f` and `branchMap`/`b`) for vitest and jest; coverage.py's `coverage.json` has `missing_lines` and `functions`. A coverage JSON newer than the last commit is read instead of running again.
@@ -105,6 +105,19 @@ Argument: an area or a table. Record `schema-<area>.md` with draft SQL. Parts: s
 5. **Record.** The changes in order with the draft SQL and risks. No migration runs; writing it into the repo is a separate request.
 
 Fixture: a small Prisma schema and an SQL migrations folder.
+
+/vc:schema: Built (2026-12-04), with these changes:
+
+- **Search.** Step 1 lists schema files with `git ls-files | rg '<patterns>'` (Prisma, SQL migrations, Rails `db/schema.rb` and `structure.sql`, Django `models.py`, Drizzle `schema.ts` and config, TypeORM `*.entity.ts`). No match: Claude says so in chat with the patterns, and stops with no screen and no record.
+- **Several sources.** A Prisma schema and a raw SQL folder are both read; each box names its source. The fixture has both: Prisma with `@@schema("accounts")` and `@@schema("shop")`, and `migrations/` for a `reporting` schema, with a second migration that adds a column.
+- **Column ids.** Each column row has its own id, `n-<table>--<column>` (two hyphens, so it cannot clash with a table's id), so a comment or an arrow end names the column. The SVG relation layer goes after the lanes, or it takes the arrow ends (`tests/runtime/draw.test.ts`).
+- **Arrows.** Read as `/vc:explain` reads them: to `#l-…` is a move into a table in that lane, to `#n-…` a move into or a merge with that table; the card names the reading.
+- **Draft SQL.** Additive steps first, the backfill, and the destructive step last, marked for a later migration once no code reads the old column. For an ORM, the schema-file change too.
+- **Readers.** `rg -n -w -e <column> -e <db_column> <src>` per changed column, both names; `_shared/graph.md` (on main from the testgap build) for dependents when there is a `.codegraph/` index. Its `USES` row names `graph.md`.
+- **Risk** in four rows: Lock, Backfill, Data loss, Rollback. Recommended **Do** when nothing is lost before the last step, **Change** when the draft should differ from the ask, **Drop** when data is lost with no way to keep it.
+- **No migration runs**, and no database command at all (`prisma migrate`, `db push`, `psql`, a script that wraps them); the SKILL.md names them. The draft SQL lives in the record only.
+- **The e2e** stops after the changes screen and the record, as planned; step 4 (`-map-v2`) is a real-session check. The smoke test also expects `vc:schema`.
+- **Real-session checks** are in `real-session-checks-schema.md`, not run. Check 4 uses a fresh repo for "no schema", since vc's own checkout now holds the fixture schema.
 
 ## /vc:api: an HTTP API change, later
 
