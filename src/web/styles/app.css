@@ -227,6 +227,13 @@ body.resizing iframe { pointer-events: none; }
 .steps button .kbd { line-height: 11px; padding: 0 3px; }
 .steps button:hover:not(:disabled) { background: #e5e5ea; }
 .steps button:disabled { opacity: .35; }
+/* The file name gives way first (ellipsis, down to 80px); only then do the actions wrap, right-aligned,
+   never an item broken in two. Draw's tools sit in the view row below. */
+.pane-h .pane-file { flex: 0 1000 auto; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-h .pane-actions { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+.pane-h .pane-actions > * { white-space: nowrap; }
+.pane-view { flex-wrap: wrap; row-gap: 4px; }
+.pane-view .draw-tools { align-items: center; }
 .pane.preview .pane-h > span:first-child::before { content: "Earlier · "; color: #ff9f0a; }
 .screen-frame { flex: 1; width: 100%; border: 1px solid #d1d1d6; border-radius: 8px; background: #fff; transition: opacity .3s, filter .3s; }
 /* The frame sits in a stage: full width by default, or a fixed preset width centred with scroll. */

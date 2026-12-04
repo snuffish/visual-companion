@@ -3,7 +3,7 @@ import { checkScreenResult } from "../../../src/server/session/caps.js";
 import { renderDecisions } from "../../../src/server/decisions/decisions.js";
 import { buildRecord } from "../../../src/server/decisions/decision-record.js";
 import { renderRecordMd } from "../../../src/server/decisions/records.js";
-import { carriedFields, checkResultFields, htmlParts, logParts, namedChoices, RESULT_FIELDS, summaryParts } from "../../../src/shared/result-fields.js";
+import { carriedFields, checkResultFields, FIELD_VIEWS, htmlParts, logParts, namedChoices, RESULT_FIELDS, summaryParts } from "../../../src/shared/result-fields.js";
 
 const kit = { esc: (s: string) => s.replace(/</g, "&lt;"), named: (v: string) => v, image: () => null };
 
@@ -12,6 +12,10 @@ describe("shared/result-fields.ts", () => {
     const names = RESULT_FIELDS.map((f) => f.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual(["mix", "mixSeen", "verdict", "drawings", "scores", "edits", "tokens", "viewport", "theme"]);
+  });
+
+  it("the runtime's views list the same fields in the same order", () => {
+    expect(Object.keys(FIELD_VIEWS)).toEqual(RESULT_FIELDS.map((f) => f.name));
   });
 
   it("checks only the fields present and drops empty ones", () => {
