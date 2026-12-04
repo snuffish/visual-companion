@@ -7,8 +7,9 @@ import { Agent, editTarget, hasPluginCommands } from "../agent/agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
-import { allDecisions, latestDecisions, revokeRecord } from "./decisions.js";
+import { allDecisions, latestDecisions, revokeRecord, runWhy } from "./decisions.js";
 import { repoRoot } from "../decisions/decision-record.js";
+import { repoPath, why } from "../decisions/why.js";
 import { writeRunFile, type RunFile } from "./running.js";
 import { runShow } from "./show.js";
 import { cliShow } from "../screens/cli-show.js";
@@ -121,6 +122,16 @@ async function main(): Promise<number> {
       const rv = args.decisions.revoke;
       if (rv) process.stdout.write(revokeRecord(await repoRoot(process.cwd()), rv.id, rv.reason));
       else process.stdout.write(args.decisions.all ? allDecisions(at) : latestDecisions(at));
+    } catch (e) {
+      process.stderr.write(`vc: ${(e as Error).message}\n`);
+      process.exitCode = 1;
+    }
+    return 0;
+  }
+  if (args.why) {
+    try {
+      const r = await runWhy(process.cwd(), args.why.target);
+      process.stdout.write(args.why.json ? JSON.stringify(r, null, 2) + "\n" : r.text);
     } catch (e) {
       process.stderr.write(`vc: ${(e as Error).message}\n`);
       process.exitCode = 1;
@@ -371,6 +382,13 @@ async function main(): Promise<number> {
           confirm: (tool, detail) => hub.cards.confirm(tool, detail),
           drawings,
           head: () => headSha(hub.context.cwd),
+          why: async ({ path, line }) => {
+            const here = hub.context.cwd;
+            const top = await repoRoot(here);
+            const rel = repoPath(top, here, path);
+            if (!rel) throw new Error(`${path} is not inside the repository at ${top}.`);
+            return why(top, rel, line ?? null);
+          },
         }),
         canUseTool: hub.cards.canUseTool,
         threadId: hub.threadId,

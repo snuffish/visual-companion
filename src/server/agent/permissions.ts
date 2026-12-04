@@ -8,8 +8,9 @@ export const COMPARE_SCREEN_TOOL = "mcp__vc__compare_screen";
 /** The mixed-pick gate's waiver: its handler asks the user on its own card, so the call itself needs none. */
 export const SKIP_COMBINED_MOCKUP_TOOL = "mcp__vc__skip_combined_mockup";
 export const UPDATE_SCREEN_TOOL = "mcp__vc__update_screen";
+export const WHY_TOOL = "mcp__vc__why";
 /** The app's own tools: allowed without a card, but only from the in-process server (source "sdk"). */
-export const AUTO_ALLOWED_TOOLS: ReadonlySet<string> = new Set([SHOW_SCREEN_TOOL, UPDATE_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL, COMPARE_SCREEN_TOOL, SKIP_COMBINED_MOCKUP_TOOL]);
+export const AUTO_ALLOWED_TOOLS: ReadonlySet<string> = new Set([SHOW_SCREEN_TOOL, UPDATE_SCREEN_TOOL, SUBMIT_CONTRACT_TOOL, COMPARE_SCREEN_TOOL, SKIP_COMBINED_MOCKUP_TOOL, WHY_TOOL]);
 
 type Pending = {
   card: Card;

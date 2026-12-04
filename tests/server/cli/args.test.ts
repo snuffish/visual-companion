@@ -21,6 +21,7 @@ describe("server/args.ts vc", () => {
       dev: false,
       show: null,
       decisions: null,
+      why: null,
     });
     expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
   });
@@ -55,6 +56,10 @@ describe("server/args.ts vc", () => {
     expect(() => parseArgs(["decisions", "revoke", "3"])).toThrow(/--reason/);
     expect(() => parseArgs(["decisions", "revoke", "abc", "--reason", "x"])).toThrow(/record number/);
     expect(() => parseArgs(["decisions", "revoke", "1", "2", "--reason", "x"])).toThrow(/one record/);
+    expect(parseArgs(["why", "src/a.ts:3"]).why).toEqual({ target: "src/a.ts:3", json: false });
+    expect(parseArgs(["why", "--json", "0003"]).why).toEqual({ target: "0003", json: true });
+    expect(() => parseArgs(["why"])).toThrow(/one file/);
+    expect(() => parseArgs(["why", "a", "--x"])).toThrow(/Unknown argument/);
     expect(parseArgs([]).show).toBeNull();
   });
   it("--continue takes --force; neither goes with --fork, and --force needs --continue", () => {

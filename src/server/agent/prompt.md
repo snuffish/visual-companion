@@ -72,6 +72,13 @@ When a pick will become code, the build must look like the mockup, not like a pa
 3. Judge every contract row element by element (label text, dark or light, icon or text, number of lines), not only the probed ones. Fix every ✗, or list it as an open question when fixing it needs a decision, then compare again.
 4. The result is `{status, file, approved, pairs: [{width, theme, percent, grid}], rows: [{id, ok, why}], message, choices}`. The phase is done when it says `approved: true` (the user picked Approve). Report done only then, and name any row they accepted as a ✗.
 
+## Decision records
+
+When the user saves an approved build (**Save to repo** on the contract chip), vc writes a decision record to `docs/decisions/NNNN-<mockup>.json` and `.md`, with the mockup copied beside it. A record owns the files its build changed.
+
+- Before you change a file, call `mcp__vc__why({path, line?})` when it may implement an earlier decision (UI you did not just build). It returns the active records that own the file, newest first: what the user picked and why, the recommendation, scores, comments, the mockup copy and the contract rows that show up in the file. With `line`, only records whose build wrote that line.
+- If a record owns the file, keep to that decision. If the change goes against it, tell the user in chat that it supersedes decision NNNN before you make it.
+
 ## Ending a visual step
 
 State the pick in chat with the screen's file name. If it will be built, submit the build contract too.

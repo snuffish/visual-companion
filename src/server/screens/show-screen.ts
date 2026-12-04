@@ -311,6 +311,13 @@ const COMPARE_DESCRIPTION = [
   `The phase is done only when the result says approved: true. ${SEE_PROMPT}, section Compare.`,
 ].join(" ");
 
+const WHY_DESCRIPTION = [
+  "Read-only: the active decision records (docs/decisions/*.json) that own a file, newest first, with what the user picked,",
+  "the recommendation, scores, comments, the mockup copy and the contract rows that show up in the file.",
+  "With line: only records whose build wrote that line. Call it before you change a file a record may own.",
+  `${SEE_PROMPT}, section Decision records.`,
+].join(" ");
+
 const SKIP_MIX_DESCRIPTION = [
   "Ask the user to let you build a mixed pick without showing the combined screen first.",
   "Use it only when an edit was denied because a mixed pick is waiting and the user said they want to skip that screen",
@@ -342,6 +349,8 @@ export type ToolDeps = {
   drawings?: (file: string, shapes: DrawingShape[]) => Promise<CroppedDrawings>;
   /** HEAD of the session's folder: a contract keeps the commit it was agreed at. */
   head?: () => Promise<string | null>;
+  /** The `why` tool's handler (decision records behind a file); the tool is left out without it. */
+  why?: (input: { path: string; line?: number }) => Promise<unknown>;
 };
 
 /**
@@ -365,7 +374,7 @@ export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolD
 }
 
 export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
-  const { contracts, files, compare, drawings, confirm, head } = deps;
+  const { contracts, files, compare, drawings, confirm, head, why } = deps;
   return createSdkMcpServer({
     name: "vc",
     version: "0.1.0",
@@ -448,6 +457,26 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
                   return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
                 }
               },
+            ),
+          ]
+        : []),
+      ...(why
+        ? [
+            tool(
+              "why",
+              WHY_DESCRIPTION,
+              {
+                path: z.string().describe("The file, relative to the session folder or absolute"),
+                line: z.number().int().min(1).optional().describe("A line of it: only records whose build wrote that line (git blame)"),
+              },
+              async (input) => {
+                try {
+                  return { content: [{ type: "text" as const, text: JSON.stringify(await why(input)) }] };
+                } catch (e) {
+                  return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
+                }
+              },
+              { annotations: { readOnlyHint: true } },
             ),
           ]
         : []),

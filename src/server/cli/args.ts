@@ -26,12 +26,15 @@ export type VcArgs = {
   show: { file: string; port: number | null; timeoutSec: number | null } | null;
   /** `vc decisions [--all]`: print this repo's decision log; `revoke`: mark a record revoked. */
   decisions: { all: boolean; revoke?: { id: string; reason: string } } | null;
+  /** `vc why <path[:line] | NNNN> [--json]`: the decision records behind a file, a line or a number. */
+  why: { target: string; json: boolean } | null;
 };
 
 export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>] [--dev]
        vc show <file.html> [--port <n>] [--timeout <seconds>]
        vc decisions [--all]
        vc decisions revoke <NNNN> --reason <text>
+       vc why <path[:line] | NNNN> [--json]
        vc doctor
 
   show            Send one screen to the vc running for this repository, wait until the user presses Send,
@@ -40,6 +43,8 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
   decisions       Print the decision log of this repository's last vc session as markdown;
                   --all prints every vc session of the repository, oldest first.
                   revoke marks decision record NNNN in docs/decisions revoked, with the reason.
+  why             Print the active decision records that own a file, newest first; with :line, the ones
+                  whose build wrote that line (git blame); with a record number, that record.
   doctor          Check this machine's setup (Node, build, token, Claude Code, Chrome, folders) and exit.
 
   --fork <id>     Continue a Claude Code CLI session in the browser (it forks; stop using the original).
@@ -57,9 +62,18 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
 vc always binds 127.0.0.1; there is no --host.`;
 
 export function parseArgs(argv: string[]): VcArgs {
-  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, dev: false, show: null, decisions: null };
+  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, dev: false, show: null, decisions: null, why: null };
   if (argv[0] === "show") {
     out.show = parseShow(argv.slice(1));
+    return out;
+  }
+  if (argv[0] === "why") {
+    const rest = argv.slice(1);
+    const json = rest.includes("--json");
+    const targets = rest.filter((a) => a !== "--json");
+    if (targets.some((a) => a.startsWith("--"))) throw new UsageError(`Unknown argument for vc why: ${targets.find((a) => a.startsWith("--"))}`);
+    if (targets.length !== 1) throw new UsageError("vc why takes one file (path or path:line) or one record number");
+    out.why = { target: targets[0]!, json };
     return out;
   }
   if (argv[0] === "decisions" && argv[1] === "revoke") {

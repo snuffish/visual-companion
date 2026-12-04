@@ -1,5 +1,9 @@
 import { readResultsLog, renderDecisions } from "../decisions/decisions.js";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { repoRoot } from "../decisions/decision-record.js";
 import { findRecord, setRecordStatus } from "../decisions/records.js";
+import { formatEntry, formatWhy, parseWhyTarget, repoPath, why, whyRecord, type WhyResult } from "../decisions/why.js";
 import { appSessionDirs } from "../screens/screen-log.js";
 import { readLastSession } from "../session/last-session.js";
 import { findDecisionLines, lineage, parents } from "../session/session-history.js";
@@ -56,4 +60,24 @@ export function revokeRecord(root: string, id: string, reason: string, date = ne
   if (r.kind === "json" && r.record.status !== "active") throw new Error(`Decision record ${r.id} is already ${r.record.status}.`);
   setRecordStatus(root, r, { status: "revoked", revoked: { reason, date: date.toISOString().slice(0, 10) } });
   return `Revoked decision record ${r.id}${r.kind === "legacy" ? " (legacy: only its .md status line changed)" : ""}. Commit docs/decisions with the change that replaces it.\n`;
+}
+
+/**
+ * `vc why <path[:line] | NNNN>`: the records behind a file or a line, or one record by number. A bare
+ * number that is also a file name in the folder is read as the file.
+ */
+export async function runWhy(cwd: string, target: string): Promise<WhyResult & { text: string }> {
+  const root = await repoRoot(cwd);
+  if (/^\d{1,4}$/.test(target) && !existsSync(resolve(cwd, target))) {
+    const { record, entry } = whyRecord(root, target);
+    if (!record) throw new Error(`There is no decision record ${target.padStart(4, "0")} in ${root}/docs/decisions.`);
+    if (record.kind === "invalid") throw new Error(`Decision record ${record.id} is not valid: ${record.error}`);
+    if (!entry) return { path: null, line: null, records: [], legacy: 1, note: `${record.id} is a legacy record (Markdown only): docs/decisions/${record.md}`, text: `${record.id} is a legacy record (Markdown only): docs/decisions/${record.md}\n` };
+    return { path: null, line: null, records: [entry], legacy: 0, note: null, text: formatEntry(entry).join("\n") + "\n" };
+  }
+  const { path, line } = parseWhyTarget(target);
+  const rel = repoPath(root, cwd, path);
+  if (!rel) throw new Error(`${path} is not inside the repository at ${root}.`);
+  const res = await why(root, rel, line);
+  return { ...res, text: formatWhy(res) };
 }

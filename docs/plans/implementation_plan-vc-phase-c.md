@@ -130,3 +130,10 @@ An approved decision stays true after the session:
 4. Should static `vc check` fail CI by default? Rec: no, warn; `--fail-on warn` opts in.
 5. Pixel tolerance default? Rec: 2 points below the approved match, per width and theme.
 6. Auto-supersede by topic, or only when Claude passes `supersedes`? Rec: auto by topic, behind the confirmation card.
+
+## Adjustments made while building
+
+- **C1 `code.files`:** not `git diff agreedHead..approvedHead`. At approval the build is usually not committed yet (the user commits it with the record), so that range is often empty. The list is `git diff --name-only <agreedHead>` (commits since, plus uncommitted changes) joined with the files Claude's edit tools wrote while the contract was open (the PostToolUse hook now passes the file), minus `docs/decisions/`.
+- **C1 mockup copy:** `mockup.html` is the fragment exactly as Claude wrote it, not a wrapped page. `vc check --url` wraps it in the frame CSS and runtime from `dist/runtime`, as the app does, so the match is comparable with the approved one.
+- **C3 line rule:** a line belongs to a record when git blame's commit is after `agreedHead` and at or before the commit that added the record's JSON (any commit, or an uncommitted line, while the record is not committed). `approvedHead` is too early an upper bound for the same reason as above.
+- **C3 "rows touching it":** rows have no file link, so `why` lists rows whose label or selector name (`#id`, `.class`, attribute value) appears in the file, or in the line asked about.
