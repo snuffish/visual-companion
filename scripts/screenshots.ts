@@ -18,6 +18,8 @@ import { AppServer } from "../src/server/http/http.js";
 import { Hub, type HubOptions } from "../src/server/session/hub.js";
 import type { DecisionRecord } from "../src/server/decisions/records.js";
 import { SessionFiles } from "../src/server/session/session-files.js";
+import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
+import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "docs", "images");
@@ -751,6 +753,42 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "skill-debug",
+    setup: (hub) => {
+      intro(hub, "/vc:debug the cart total is too low", "The evidence board is on screen: five facts from the failing test, the log and the code. Comment on any that is wrong.", [
+        "Read src/orders/cart.js",
+      ]);
+      void hub.screens.show(
+        "debug-cart-total-evidence.html",
+        evidenceScreen({
+          symptom: "The cart total is too low: the last item is not counted.",
+          repro: "node cart.test.mjs",
+          error: "AssertionError [ERR_ASSERTION]: one item\n0 !== 10",
+          commits: "228563c cart: skip the trailing summary row\ne775019 cart: total()",
+          source: "export function total(items) {\n  let sum = 0;\n  for (let i = 0; i < items.length - 1; i++) sum += items[i].price * items[i].qty;\n  return sum;",
+        }),
+      );
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('textarea[name="facts"]').fill("It started after the summary-row change");
+    },
+  },
+  {
+    name: "skill-debug-hypotheses",
+    setup: (hub) => {
+      intro(hub, "/vc:debug the cart total is too low", "Three hypotheses are on screen, with my estimate of how likely each is and what it costs to test. I would probe h1 first.");
+      void hub.screens.show("debug-cart-total-hypotheses.html", HYPOTHESES);
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="h1-probe"]').click();
+      await frame.locator('[data-choice="h2-ruleout"]').click();
+      await frame.locator('textarea[name="h2-note"]').fill("e3 is 0, not a string");
+      await frame.locator(".recommend").scrollIntoViewIfNeeded();
+    },
+  },
+  {
     name: "rank",
     setup: (hub) => {
       intro(hub, "Help me order the dashboard widgets", "On screen: the four widgets as a ranked list next to a live mockup.");
@@ -788,7 +826,9 @@ const STAGES: Stage[] = [
       await new Promise((r) => setTimeout(r, 100));
       hub.contracts.save({ screen: "account-header-v4.html", version: 1, state: "approved", reminded: false, file: "contract-account-header-v4-1.html", rows: [], updatedAt: Date.now() });
     },
-    after: async (page) => {
+    after: async (page, files) => {
+      // A skill's session note: listed under the repository's records.
+      saveSkillRecord(files, { skill: "triage", slug: "42", markdown: "# Triage of PR 42\n\n## Decided\n\n- **t3** Fix: held until the fix is at the PR head\n- **c2** Reply: posted\n" });
       await page.getByRole("button", { name: /History/ }).click();
       await page.getByRole("tab", { name: "Decisions" }).click();
       await page.frameLocator("iframe.record-mockup").locator("#save").waitFor();

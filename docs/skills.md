@@ -8,19 +8,21 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:explain <area>`](#vcexplain) | Seeing how a folder hangs together and planning moves | A refactor plan | No |
 | [`/vc:triage [<PR>]`](#vctriage) | Answering a GitHub pull request's review threads | Posted replies, resolved fixed threads | Only the fixes you agree to |
 | [`/vc:suggest <question>`](#vcsuggest) | An open "how should I do X?" | Your pick, then the task goes on | Not before you pick |
+| [`/vc:debug <symptom>`](#vcdebug) | Finding a bug's cause before fixing it | The cause, a fix you picked and its regression test | Only the probes you send, removed again; then the fix |
 
 The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
 
 ## How the skills work
 
-All four follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
+All five follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
 
 - **One screen per step.** Each step is a screen in the pane, and Claude waits for your **Send** before the next one. It never puts two steps on one screen.
 - **A recommendation on top.** Every screen that asks you to choose opens with Claude's pick and its cost, and tags that option **Recommended**. Picking another one is fine; `decisions.md` records whether you followed it.
 - **Defer and Ask someone else.** The menu next to **Send** leaves a question open. Claude lists it in chat as open, builds nothing that depends on it, and goes on with the rest.
 - **Your message counts.** The note beside **Send**, comments and drawings count as much as a chat message.
-- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`), so `decisions.md` shows which page, area, PR or decision each pick was for.
-- **Run it again to resume.** `/vc:redesign` and `/vc:suggest` read `decisions.md` first and skip what is already decided; `/vc:triage` reads its own `triage-<pr>.md`. Claude says what it skipped.
+- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`), so `decisions.md` shows which page, area, PR, decision or bug each pick was for.
+- **A record of the run.** `/vc:explain`, `/vc:triage` and `/vc:debug` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
+- **Run it again to resume.** `/vc:redesign`, `/vc:triage` and `/vc:debug` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
 - **Mixed picks are shown first.** When you take a part from another option, press **Show combined** on your pick before you send and Claude goes straight on; otherwise it shows the combination before it builds anything. See [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
 
 ## /vc:redesign
@@ -128,6 +130,25 @@ It needs `gh`, signed in. When the PR is not on GitHub or `gh auth status` fails
 
 Give it a plan file and Claude takes the plan's open questions as decisions, one screen each, in the plan's order. It does not review the plan itself. Questions already picked in `decisions.md` are skipped.
 
+## /vc:debug
+
+`/vc:debug <symptom, error or failing test>` finds a bug's cause with you before anything is fixed: an evidence board, hypotheses with how likely each is and what it costs to test, a probe plan you approve, results, then fix options. With no argument, Claude asks in chat what fails.
+
+![The evidence board for a cart total that is too low: five numbered facts (symptom, how to reproduce, the error, the recent commits on cart.js, the loop) and a field with a fact the user knows](images/skill-debug.png)
+
+1. **Evidence.** Before the first screen Claude runs read-only commands only: the failing test as it is, the recent commits on the files involved, the log. Each fact is a numbered box (`e1`, `e2`…): comment on one to say it is wrong or add context, and type facts you know in the field below.
+2. **Hypotheses.** Two to six cards, each with its cause in one line, the facts for and against it by number, and the probe that would settle it. Two sliders show Claude's estimate of how likely it is and what a test costs: move them where it is off. Pick **Probe**, **Rule out** or **Not sure** per card. Claude recommends the likeliest cheap one first.
+
+   ![Three hypothesis cards with likelihood and test-cost sliders; h1 is recommended and picked Probe, h2 is ruled out with a note](images/skill-debug-hypotheses.png)
+
+3. **Probe plan.** One card per hypothesis you picked **Probe**: the exact command, or the temporary log line and the file it goes in, with **Run**, **Change** or **Skip**. Sending this screen approves exactly what it shows: commands run as shown (each still with its approval card), and a temporary line goes in with a `vc-debug` marker comment.
+4. **Results.** A screen that stays open while the probes run, updated as each one ends: its output and what it shows, and each hypothesis confirmed, ruled out or open. When the probes are done, Claude removes every `vc-debug` line and shows `git diff` on the screen before it asks. **Fix it** goes on with the confirmed cause; **Another round**, or all ruled out, goes back to the hypotheses with the new facts.
+5. **Fix options.** Two to four fixes as option cards, as in `/vc:suggest`, each with the regression test that would have caught the bug.
+6. **Record.** `debug-<slug>.md`: the symptom, the cause and the facts for it, the hypotheses ruled out and why, the fix and its test, and what is open. Run `/vc:debug` on the same bug again and ruled-out hypotheses do not come back unless new evidence reopens them.
+7. **Go on.** Inside a task you asked for, Claude fixes it with your pick, regression test first. Asked on its own, it gives the next steps and stops.
+
+Claude never runs a probe that was not on the probe screen you sent, never leaves a `vc-debug` line behind, and edits no project file before you pick a fix.
+
 ## Files the skills write
 
 All of these sit in the session's artifact folder (see [Screens](guide.md#screens)), except the decision record, which goes into the project.
@@ -138,5 +159,8 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `decisions.md`, `results.jsonl` | vc, on every send | Your picks, scores, mixes and messages |
 | `contract-<mockup>.json` | `/vc:redesign` | The build contract and its state |
 | `docs/decisions/NNNN-<mockup>.md` | **Save to repo**, after `/vc:redesign` | The decision record, in the project; never committed by vc |
-| `refactor-<area>.md` | `/vc:explain` | The refactor plan |
+| `explain-<area>.md` | `/vc:explain` | The refactor plan |
 | `triage-<pr>.md` | `/vc:triage` | Per card: the pick, the final text, the posted link or why it is held |
+| `debug-<slug>.md` | `/vc:debug` | The cause and its evidence, ruled-out hypotheses, the fix and its test |
+
+The `.md` records are written by vc's `save_skill_record` tool, one per skill and slug (a later run replaces it), and each save adds a `skill-record` line to `results.jsonl`. To write a skill of your own on the same parts, see [Writing a vc skill](writing-skills.md).
