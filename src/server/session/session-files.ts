@@ -4,8 +4,11 @@ import { join } from "node:path";
 import type { ScreenLogLine } from "../screens/screen-log.js";
 
 const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}\.html$/;
-/** Server-written files in `content/`, e.g. `compare-layout-1-1280-light-page.png`. */
-const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,150}\.(png|json)$/;
+/**
+ * Server-written files in `content/`, e.g. `compare-layout-1-1280-light-page.png`, or an image a `vc show`
+ * screen links to. No SVG: `content/` is served on the screen origin without a CSP.
+ */
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,150}\.(png|jpe?g|gif|webp|json)$/;
 /** Server-written JSON beside results.jsonl, e.g. `contract-layout.json`. */
 const JSON_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,120}\.json$/;
 
@@ -41,10 +44,16 @@ export class SessionFiles {
 
   /** Saves a mockup. Names are never reused, so every version of a screen stays on disk. */
   writeScreen(file: string, html: string): string {
+    const path = this.newScreenPath(file);
+    writeFileSync(path, html, { mode: 0o600, flag: "wx" });
+    return path;
+  }
+
+  /** Where a new screen of that name goes; throws when the name is not one or is taken. */
+  newScreenPath(file: string): string {
     if (!SCREEN_NAME.test(file)) throw new Error(`file must look like "layout-v2.html" (letters, digits, - and _), got "${file}"`);
     const path = join(this.content, file);
     if (existsSync(path)) throw new Error(`${file} already exists; screens are never overwritten, use a new name such as ${file.replace(/\.html$/, "-v2.html")}`);
-    writeFileSync(path, html, { mode: 0o600, flag: "wx" });
     return path;
   }
 

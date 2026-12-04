@@ -279,6 +279,8 @@ export const CAPS = {
   imageChars: 5_000_000,
   /** Base64 characters of all images in one message, so the frame stays under wsPayload. */
   imagesTotalChars: 9_000_000,
+  /** Images a `vc show` screen may link to (each under imageChars, all under imagesTotalChars). */
+  showImages: 16,
 } as const;
 
 /** A pixel diff of two screens: match %, a 3×3 grid of the same, and the diff image as a data: URL. */

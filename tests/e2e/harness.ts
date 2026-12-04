@@ -6,6 +6,7 @@ import { CompareBrowser, resolveChrome, type ShootFn } from "../../src/server/sc
 import { AppServer } from "../../src/server/http/http.js";
 import { Hub, type HubOptions } from "../../src/server/session/hub.js";
 import { diffScreens } from "../../src/server/screens/screen-diff.js";
+import { cliShow } from "../../src/server/screens/cli-show.js";
 import { SessionFiles } from "../../src/server/session/session-files.js";
 import { tempDir } from "../server/helpers.js";
 
@@ -33,11 +34,15 @@ export type App = { hub: Hub; files: SessionFiles; server: AppServer; page: Page
  * The real app on canned data: AppServer, Hub and the built web client, with no Claude session. A fake
  * agent stands in, so sends and screens work; the pixel diff uses a real headless browser.
  */
-export async function openApp(opts: Partial<HubOptions> = {}): Promise<App> {
+export async function openApp(opts: Partial<HubOptions> = {}, app: { cliToken?: string } = {}): Promise<App> {
   const files = new SessionFiles(tempDir("vc-e2e-"), "e2e");
   let server: AppServer | null = null;
   const hub = new Hub({ files, context: { cwd: tempDir(), forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id), headSha: async () => null, ...opts });
-  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(ROOT, "dist", "web"), runtimeDist: join(ROOT, "dist", "runtime"), contentDir: files.content });
+  // `vc show`'s route as main.ts wires it, minus the drawing crops and the idle watch.
+  const cli = app.cliToken
+    ? { token: app.cliToken, pid: process.pid, handle: (body: unknown, signal: AbortSignal) => cliShow({ broker: hub.screens, files, notice: (t) => hub.notice(t), stopped: () => hub.isStopped }, body, signal) }
+    : undefined;
+  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(ROOT, "dist", "web"), runtimeDist: join(ROOT, "dist", "runtime"), contentDir: files.content, ...(cli ? { cliShow: cli } : {}) });
   await server.listen(0);
   const shots = new CompareBrowser(
     () => CHROME,

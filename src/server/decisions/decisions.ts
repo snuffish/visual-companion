@@ -16,6 +16,21 @@ export type PickLine = {
   head?: string | null;
   message?: string;
   timestamp?: number;
+  /** "vc show": a terminal session sent the screen, not the vc session's own Claude. */
+  via?: string;
+};
+
+/** The `via` of a pick made on a screen that `vc show` sent. */
+export const VIA_VC_SHOW = "vc show";
+
+/** The intro line of `decisions.md`. */
+export const DECISIONS_INTRO = "One entry per screen sent in this session, oldest first. vc writes this file from `results.jsonl`; edits are overwritten.";
+
+export type RenderOptions = {
+  /** Heading level of each entry (2: `##`); the `# Decisions` title is left out when it is above 2. */
+  level?: number;
+  /** The line under the title; null leaves it out. */
+  intro?: string | null;
 };
 
 type LogLine = Record<string, unknown>;
@@ -79,7 +94,9 @@ export function mixText(p: Pick<PickLine, "mix" | "labels">): string {
  * `decisions.md`: one entry per screen the user sent, oldest first, with what they picked, what Claude
  * recommended, whether they followed it, the commit the code was at, and their message.
  */
-export function renderDecisions(lines: LogLine[]): string {
+export function renderDecisions(lines: LogLine[], opts: RenderOptions = {}): string {
+  const level = opts.level ?? 2;
+  const intro = opts.intro === undefined ? DECISIONS_INTRO : opts.intro;
   const picks = lines.filter((l) => !("type" in l) && typeof l.screen === "string") as PickLine[];
   /** Per mockup, the last approved compare: the commit the build was approved at. */
   const approved = new Map<string, { head: string | null; compare: string }>();
@@ -89,10 +106,12 @@ export function renderDecisions(lines: LogLine[]): string {
     }
   }
   const lastPick = new Map(picks.map((p, i) => [p.screen, i]));
-  const out = ["# Decisions", "", "One entry per screen sent in this session, oldest first. vc writes this file from `results.jsonl`; edits are overwritten.", ""];
+  const out = level <= 2 ? ["# Decisions", ""] : [];
+  if (intro !== null) out.push(intro, "");
   if (!picks.length) out.push("Nothing sent yet.", "");
   picks.forEach((p, i) => {
-    out.push(`## ${i + 1}. ${p.screen}`, "");
+    out.push(`${"#".repeat(level)} ${i + 1}. ${p.screen}`, "");
+    if (p.via === VIA_VC_SHOW) out.push("- **From:** a terminal session (`vc show`)");
     const choices = p.choices ?? [];
     const rec = p.recommended ?? [];
     out.push(`- **Picked:** ${choices.length ? choices.map((c) => named(c, p.labels)).join(", ") : "no option"}`);

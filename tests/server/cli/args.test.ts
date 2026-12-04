@@ -19,6 +19,8 @@ describe("server/args.ts vc", () => {
       doctor: false,
       permissionMode: null,
       dev: false,
+      show: null,
+      decisions: null,
     });
     expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
   });
@@ -32,6 +34,23 @@ describe("server/args.ts vc", () => {
     expect(parseArgs(["doctor"]).doctor).toBe(true);
     expect(() => parseArgs(["doctor", "--port", "1"])).toThrow(/no arguments/);
     expect(() => parseArgs(["--no-open", "doctor"])).toThrow(/Unknown argument/);
+  });
+  it("show takes one .html file, --port and --timeout", () => {
+    expect(parseArgs(["show", "a.html"]).show).toEqual({ file: "a.html", port: null, timeoutSec: null });
+    expect(parseArgs(["show", "--port", "4242", "dir/a.html", "--timeout=90"]).show).toEqual({ file: "dir/a.html", port: 4242, timeoutSec: 90 });
+    expect(() => parseArgs(["show"])).toThrow(/needs a screen file/);
+    expect(() => parseArgs(["show", "a.html", "b.html"])).toThrow(/one screen file/);
+    expect(() => parseArgs(["show", "a.png"])).toThrow(/end in .html/);
+    expect(() => parseArgs(["show", "a.html", "--port", "0"])).toThrow(/1-65535/);
+    expect(() => parseArgs(["show", "a.html", "--timeout", "-1"])).toThrow(/above 0/);
+    expect(() => parseArgs(["show", "a.html", "--timeout"])).toThrow(/needs a value/);
+    expect(() => parseArgs(["show", "a.html", "--no-open"])).toThrow(/Unknown argument for vc show/);
+  });
+  it("decisions takes only --all", () => {
+    expect(parseArgs(["decisions"]).decisions).toEqual({ all: false });
+    expect(parseArgs(["decisions", "--all"]).decisions).toEqual({ all: true });
+    expect(() => parseArgs(["decisions", "--port", "1"])).toThrow(/only --all/);
+    expect(parseArgs([]).show).toBeNull();
   });
   it("--continue takes --force; neither goes with --fork, and --force needs --continue", () => {
     expect(parseArgs(["--continue"])).toMatchObject({ continue: true, force: false, fork: null });

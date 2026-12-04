@@ -1,0 +1,46 @@
+import { readResultsLog, renderDecisions } from "../decisions/decisions.js";
+import { appSessionDirs } from "../screens/screen-log.js";
+import { readLastSession } from "../session/last-session.js";
+import { findDecisionLines, lineage, parents } from "../session/session-history.js";
+
+type LogLine = Record<string, unknown>;
+
+const when = (l: LogLine) => (typeof l.timestamp === "number" ? l.timestamp : 0);
+const iso = (t: number) => (t ? new Date(t).toISOString() : "unknown time");
+
+/**
+ * `vc decisions`: the log of the repo's last vc session (from `last-session.json`), with the picks of
+ * every session it continues, as `decisions.md` shows them.
+ */
+export function latestDecisions(root: string): string {
+  const last = readLastSession(root);
+  if (!last) throw new Error("No vc session for this repository yet. Run vc to start one.");
+  const chain = lineage([root], last.sessionId);
+  // No folder is skipped: every run's lines are read from disk.
+  const lines = findDecisionLines([root], new Set(chain), "\0");
+  const continues = chain.length > 1 ? ` It continues ${chain.slice(1).map((id) => `\`${id}\``).join(", ")}.` : "";
+  return renderDecisions(lines, { intro: `Session \`${last.sessionId}\` in \`${last.cwd}\`, last run ${iso(last.at)}.${continues}` });
+}
+
+/** `vc decisions --all`: every vc session of the repo, oldest first; each with only its own picks. */
+export function allDecisions(root: string): string {
+  const groups = new Map<string, LogLine[]>();
+  for (const dir of appSessionDirs([root])) {
+    for (const l of readResultsLog(dir)) {
+      const id = typeof l.session === "string" ? l.session : "";
+      groups.set(id, [...(groups.get(id) ?? []), l]);
+    }
+  }
+  const parent = parents([root]);
+  const first = (ls: LogLine[]) => Math.min(...ls.map(when));
+  const sorted = [...groups].map(([id, ls]) => [id, [...ls].sort((a, b) => when(a) - when(b))] as const).sort((a, b) => first(a[1]) - first(b[1]));
+  const out = ["# Decisions", "", "Every vc session of this repository, oldest first.", ""];
+  if (!sorted.length) out.push("Nothing sent yet.", "");
+  for (const [id, ls] of sorted) {
+    out.push(id ? `## Session \`${id}\`` : "## Unknown session", "");
+    const from = parent.get(id);
+    out.push(`First entry ${iso(first(ls))}.${from ? ` Continues \`${from}\`.` : ""}`, "");
+    out.push(renderDecisions(ls, { level: 3, intro: null }).trimEnd(), "");
+  }
+  return out.join("\n");
+}

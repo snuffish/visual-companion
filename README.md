@@ -28,6 +28,8 @@ vc --continue                       # resume the last vc session of this folder,
 vc --brief "Show me 3 header styles"
 vc --no-open --port 4321
 vc doctor                           # check this machine's setup
+vc show layout.html                 # from a terminal: one screen to the running vc, answer printed as JSON
+vc decisions [--all]                # print this repo's decision log
 ```
 
 `vc --fork` continues a CLI session in the browser. Stop using the original terminal session after that. `vc --continue` picks up the last vc session of the current folder in place (the same session id, its trust answer and its screens); when vc stops it prints that command. After **⟲ Back to CLI** the terminal may be using the session, so `--continue` forks it instead; add `--force` to resume in place once the terminal is closed. **⟲ Back to CLI** denies anything still waiting, stops the turn and shows the `claude --resume` command to continue in a terminal.

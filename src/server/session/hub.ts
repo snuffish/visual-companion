@@ -126,6 +126,11 @@ export class Hub {
   private commands: SlashCommandInfo[] = [];
   private handover: Handover | null = null;
   private stopped = false;
+
+  /** Claude Code stopped or the app is stopping: no screen can be answered until a resume. */
+  get isStopped(): boolean {
+    return this.stopped;
+  }
   private agent: AgentLike | null = null;
   /** Switcher values in effect; they carry over to the next session (rewind, fork, new, resume). */
   private settings: SessionSettings;

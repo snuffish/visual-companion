@@ -31,4 +31,19 @@ describe("server/session-files.ts", () => {
     expect(() => files.writeFile("compare-a-1-1280-light-page.png", Buffer.from("x"))).toThrow();
     for (const bad of ["../x.png", "a/../../x.png", "sub/x.png", "..png", "x.html", ".hidden.png"]) expect(() => files.writeFile(bad, Buffer.from("x")), bad).toThrow();
   });
+
+  it("writeFile takes the raster images a vc show screen links to, never SVG or a disguised name", () => {
+    const files = new SessionFiles(tempDir(), "s1");
+    for (const ok of ["shot-img1.jpg", "shot-img2.jpeg", "shot-img3.gif", "shot-img4.webp"]) expect(files.writeFile(ok, Buffer.from("x"))).toBe(`${files.content}/${ok}`);
+    for (const bad of ["a.svg", "a.png.exe", "../x.jpg", "a.jpg/b"]) expect(() => files.writeFile(bad, Buffer.from("x")), bad).toThrow();
+  });
+
+  it("newScreenPath refuses a bad or taken name without writing anything", () => {
+    const files = new SessionFiles(tempDir(), "s1");
+    expect(files.newScreenPath("a.html")).toBe(`${files.content}/a.html`);
+    expect(readdirSync(files.content)).toEqual([]);
+    files.writeScreen("a.html", "<p>a</p>");
+    expect(() => files.newScreenPath("a.html")).toThrow(/already exists/);
+    expect(() => files.newScreenPath("../a.html")).toThrow(/must look like/);
+  });
 });
