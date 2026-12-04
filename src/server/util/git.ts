@@ -43,11 +43,15 @@ export function gitLines(cwd: string, args: string[], timeoutMs = 5000): Promise
 }
 
 /**
- * Files changed since `base`, relative to the repository root: its commits since then and what is not
+ * Files changed since `base`, relative to the repository root: the files of this branch's own commits
+ * since then (first parent, merges left out, so a branch merged in does not count) and what is not
  * committed yet. null when git cannot tell.
  */
 export async function changedSince(root: string, base: string): Promise<string[] | null> {
-  return gitLines(root, ["diff", "--name-only", "--no-renames", base, "--"]);
+  const committed = await gitLines(root, ["log", "--first-parent", "--no-merges", "--no-renames", "--name-only", "--format=", `${base}..HEAD`, "--"]);
+  const uncommitted = await gitLines(root, ["diff", "--name-only", "--no-renames", "HEAD", "--"]);
+  if (committed === null || uncommitted === null) return null;
+  return [...new Set([...committed, ...uncommitted])].sort();
 }
 
 /** Files git does not track and does not ignore, relative to the repository root. */

@@ -231,3 +231,29 @@ describe("server/decision-record.ts", () => {
     expect(got.at(-1)).toEqual({ type: "error", message: "There is no build contract for missing.html." });
   });
 });
+
+describe("changedSince", () => {
+  it("counts the branch's own commits and uncommitted changes, not a branch merged in", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { changedSince } = await import("../../../src/server/util/git.js");
+    const root = tempDir();
+    const git = (...a: string[]) => execFileSync("git", ["-C", root, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(root, "a.ts"), "1");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    const agreed = git("rev-parse", "HEAD");
+    git("checkout", "-qb", "other");
+    writeFileSync(join(root, "theirs.ts"), "x");
+    git("add", "-A");
+    git("commit", "-qm", "theirs");
+    git("checkout", "-q", "main");
+    writeFileSync(join(root, "a.ts"), "2");
+    git("commit", "-qam", "build");
+    git("merge", "-q", "--no-edit", "other");
+    writeFileSync(join(root, "b.ts"), "new");
+    git("add", "b.ts");
+    expect(await changedSince(root, agreed)).toEqual(["a.ts", "b.ts"]);
+    expect(await changedSince(root, "nope")).toBeNull();
+  });
+});
