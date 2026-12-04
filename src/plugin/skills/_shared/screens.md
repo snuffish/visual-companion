@@ -1,6 +1,6 @@
 # Every screen
 
-Covers: the opening of a skill, screen file names, ids, one decision per screen, the how-to line, and `defer` / `delegate`. A skill that points here names its `<skill>` prefix and what its `<slug>` names; its own steps say which steps are screens.
+Covers: the opening of a skill, screen file names, ids, one decision per screen, the how-to line, and `defer` / `delegate`. A skill that points here names its file-name prefix and what its `<slug>` names; its own steps say which steps are screens.
 
 The markup, inputs, versions and result fields are in the app prompt (sections *show_screen*, *Markup* and *Every option screen carries a recommendation*). Follow them; this skill does not repeat them.
 
@@ -11,7 +11,7 @@ The markup, inputs, versions and result fields are in the app prompt (sections *
 
 ## File names and ids
 
-- Start every screen file name with `<skill>-<slug>-` (`explain-server-map.html`), so `decisions.md` shows which `<slug>` each pick was for.
+- Start every screen file name with the skill's prefix (`explain-<slug>-`, so `explain-server-map.html`), so `decisions.md` shows which `<slug>` each pick was for.
 - Ids are slugs (`n-session-hub`, not `n-session/hub.ts`). Every id is unique, and stays the same on later versions of a screen.
 
 ## One decision per `.options`
