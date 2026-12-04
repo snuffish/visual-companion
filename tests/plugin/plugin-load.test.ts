@@ -41,7 +41,7 @@ async function commandsWith(settingSources: SettingSource[]): Promise<string[]> 
 }
 
 describe.runIf(process.env.VC_PLUGIN_SMOKE === "1")("bundled plugin loads in a real session", () => {
-  it.each([[["user"]], [["user", "project", "local"]]] as SettingSource[][][])("lists /vc:redesign, /vc:explain, /vc:triage and /vc:suggest with settingSources %j", async (sources) => {
+  it.each([[["user"]], [["user", "project", "local"]]] as SettingSource[][][])("lists /vc:redesign, /vc:explain, /vc:triage, /vc:suggest and /vc:debug with settingSources %j", async (sources) => {
     const names = await commandsWith(sources);
     const ours = names.filter((n) => n.startsWith("vc:"));
     console.log(`settingSources ${JSON.stringify(sources)}: ${ours.join(", ") || "(no vc: command)"}`);
@@ -49,6 +49,7 @@ describe.runIf(process.env.VC_PLUGIN_SMOKE === "1")("bundled plugin loads in a r
     expect(ours).toContain("vc:explain");
     expect(ours).toContain("vc:triage");
     expect(ours).toContain("vc:suggest");
+    expect(ours).toContain("vc:debug");
     // `skills/_shared/` holds the parts the skills read; it has no SKILL.md and is not a command.
     expect(names.filter((n) => n.includes("_shared"))).toEqual([]);
   }, 60_000);

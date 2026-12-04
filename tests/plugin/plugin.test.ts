@@ -63,7 +63,12 @@ describe("bundled plugin", () => {
     redesign: ["screens.md", "resume.md", "mix.md"],
     explain: ["screens.md", "cards.md", "record.md"],
     triage: ["screens.md", "resume.md", "cards.md", "record.md"],
+    debug: ["screens.md", "resume.md", "cards.md", "mix.md", "record.md"],
   };
+
+  it("every skill folder is in USES, so a new skill states the parts it is built on", () => {
+    expect([...skills].sort()).toEqual(Object.keys(USES).sort());
+  });
   it.each(Object.entries(USES))("skill %s names the shared parts it relies on", (skill, parts) => {
     const text = readdirSync(join(PLUGIN, "skills", skill))
       .filter((f) => f.endsWith(".md"))

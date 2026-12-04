@@ -1,6 +1,6 @@
 # vc phase E1: a shared skill framework, then /vc:debug
 
-**Status:** being built (E1.0 to E1.3 done). User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
+**Status:** built (E1.0 to E1.4 and docs); the checks under "Still open" need a real model session. User accepted every Rec. PR base main. Branch `claude/visual-companion-phase-e1` off main (`ce6599a`, phases A–D).
 **Inputs:** roadmap theme 6 and the skills ranking; the four skills in `src/plugin/skills/` read at `ce6599a`.
 
 ## Goal
@@ -153,6 +153,34 @@ Evidence board, hypotheses scored on likelihood and the cost of testing them, a 
 
 - Uses: `show_screen`, `update_screen`, `why` (a cause in code a decision record owns is named on its card), `save_skill_record`, `read_skill_record`.
 - Never: run a probe that was not on the sent probe screen; leave a `vc-debug` line in the tree; edit a project file before step 5's pick.
+
+### Built (E1.4), with these changes
+
+- `src/plugin/skills/debug/SKILL.md`, on `screens.md`, `resume.md`, `cards.md`, `mix.md` and `record.md`, with the steps above.
+- **Scores are two sliders per card, not `data-criteria`.** `data-criteria` on a card's `.options` gives each *verdict* a rating row ("Likelihood for Rule out"), which says nothing about the hypothesis. Each card has `h<k>-likelihood` and `h<k>-cost` (1 to 5), set to Claude's estimate; they come back in `sliders`. Six cards stay under the 50 entries: six picks, six notes, twelve sliders.
+- Verdict values are `h<k>-probe`, `h<k>-ruleout`, `h<k>-unsure`; probes `p<k>-run`, `p<k>-change`, `p<k>-skip`, a probe keeping its hypothesis's number. Step 4's ask is one `.options` with `results-fix` and `results-again`.
+- The evidence screen has a `facts` field and fact boxes `<div class="wf-fact" id="e<k>">`; a fact the user says is wrong leaves the evidence.
+- Fixture: `tests/fixtures/debug-bug/` (an off-by-one in `cart.js`, `cart.test.mjs` fails). `tests/e2e/debug.e2e.ts` puts it in a fresh repository with the bug in its last commit, runs the step 1 read-only commands, shows the evidence screen in the skill's markup (`tests/e2e/debug-screens.ts`), comments on `e2` and adds a fact, then the hypotheses screen (picks, a note, a slider), then saves and reads the record. It checks the project is unchanged throughout.
+- **The e2e plays Claude's part from a script.** There is no model here, so it shows that the skill's markup works in the real pane (ids, comments, fields, per-card picks, sliders, confidence) and that the record round-trips, not that Claude follows the steps.
+- `plugin.test.ts`: `debug` in the `USES` table, and every skill folder must be in it. `plugin-load.test.ts` also expects `vc:debug`; the E1.0 spike script, run on `src/plugin`, lists `vc:debug`, `vc:explain`, `vc:redesign`, `vc:suggest`, `vc:triage` and no `_shared`.
+
+### Built (docs)
+
+- `docs/skills.md`: the `/vc:debug` row and section (two screenshots), records and resume in "How the skills work", the record files in the table (`explain-<area>.md` for `refactor-<area>.md`).
+- `docs/writing-skills.md`: the parts, the record tools and the checks; linked from the README and the skills page.
+- `docs/guide.md`: `/vc:debug` in the skills list, the Records list in `decisions.md`, skill records in the Decisions tab.
+- `scripts/screenshots.ts`: stages `skill-debug` and `skill-debug-hypotheses`; the `decisions` stage now has a skill record, so `docs/images/decisions.png` shows the new group. Only those three images were regenerated (`ONLY=…`); the others are unchanged.
+- The roadmap page is not in this repository (the plan's input "roadmap theme 6" lives outside it), so it is not updated here.
+
+## Still open (needs a real model session)
+
+No API token in the container this was built in, so these were not run:
+
+1. Claude reads `../_shared/<part>.md` when a skill points to it, and follows it (E1.0).
+2. Whether that Read of the plugin folder shows an approval card in vc (as `triage/card.md` may today).
+3. Each moved skill behaves as before: first screen, file name and markup (E1.3's scripted-run check, replaced by text checks).
+4. `/vc:debug` end to end: Claude runs only read-only commands before the evidence screen, runs only the sent probes, removes every `vc-debug` line, and saves the record.
+5. `VC_PLUGIN_SMOKE=1` `plugin-load.test.ts` with the token file (the same listing was checked here with a placeholder token, which is enough for `supportedCommands`).
 
 ## Security notes
 
