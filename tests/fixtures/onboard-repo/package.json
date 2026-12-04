@@ -1,0 +1,10 @@
+{
+  "name": "tiny-shop",
+  "private": true,
+  "type": "module",
+  "main": "src/server/main.js",
+  "scripts": {
+    "start": "node src/server/main.js",
+    "test": "node tests/price.test.mjs"
+  }
+}

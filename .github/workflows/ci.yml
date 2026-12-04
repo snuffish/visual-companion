@@ -28,4 +28,6 @@ jobs:
       - run: npm run build
       # The runner image ships Google Chrome; the end-to-end tests fail (not skip) in CI without it.
       - run: google-chrome --version
+      # The /vc:onboard e2e runs the skill's own `rg` import-edge command; the runner image has no ripgrep.
+      - run: sudo apt-get update && sudo apt-get install -y ripgrep && rg --version
       - run: npm run test:e2e
