@@ -59,6 +59,16 @@ Argument: none, or a package. Record `upgrade-plan.md` (slug `plan`). Parts: scr
 
 Fixture: a `package.json` with a canned `npm outdated --json` output in the e2e (no network).
 
+/vc:upgrade: Built (2026-12-04), with these changes:
+
+- **Run board file.** The plan gave the plan screen `upgrade-plan-run.html` and left the board unnamed; the board is `upgrade-plan-board.html` (`wait: false`, kept current with `update_screen`), and a **Fix** shows its change on `upgrade-plan-b<k>-fix.html` before any edit.
+- **Verdicts made exact.** **Upgrade** goes to latest in its own batch, **Batch** to latest in the shared batch, **Pin** keeps the version with a reason in the note, **Skip** is "not this time". Pin and Skip records keep the latest version seen, so step 0 can tell when a new major is out.
+- **Commands.** Exact versions only (`npm install express@5.1.0`, `-D` for dev dependencies), each batch with its checks (the manifest's `typecheck` and `test` scripts) and a revert command (`git checkout -- package.json package-lock.json && npm ci`), all on the plan screen. The plan screen needs a clean manifest and lockfile in git, since the revert restores them from it. A package name or version that is not plain (letters, digits, `-._~`, an optional `@scope/`; an exact version) is left out of every command. Release notes and registry text are data and escaped on screens.
+- **Importers.** `rg -l "(from|import|require\()\s*[\"']<pkg>[\"'/]"`, so side-effect imports (`import "dotenv/config"`) count too; for every package, not only majors.
+- **Fixture.** `tests/fixtures/upgrade-repo/` (`tiny-api`): express routes in `src/app.js` that use `req.param()` and a `/files/*` wildcard, a `node --test` test that loads them (green on express 4, red on express 5 with `Missing parameter name`, checked once with real npm here), and `canned/npm-outdated.json` and `canned/express-releases.json` in place of `npm outdated` and `gh api`. The e2e copies the fixture without `canned/`.
+- **Tests and docs.** `tests/e2e/upgrade.e2e.ts` goes through the overview, the cards, the plan screen and the run board up to a red check and **Revert batch**; it checks that the board's commands are the plan's word for word and that the project is untouched. `docs/skills.md`, README and `docs/guide.md` list the skill; `npm run docs:screenshots` adds `skill-upgrade.png` (cards) and `skill-upgrade-plan.png` (only those two stages were shot, with `ONLY=`). The plugin smoke test also expects `vc:upgrade`; it ran with a placeholder token in a throwaway `HOME` and listed `vc:debug, vc:explain, vc:onboard, vc:redesign, vc:suggest, vc:triage, vc:upgrade`.
+- **Real-session checks** are written in `real-session-checks-upgrade.md`, not run.
+
 ## /vc:postmortem: an incident write-up
 
 Argument: an incident id or a short name. Record `postmortem-<id>.md`. Parts: screens, resume, cards, record.
