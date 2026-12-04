@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { Hub, type AgentLike, type Client, type SessionControl } from "../../../src/server/session/hub.js";
 import { shellQuote } from "../../../src/server/util/shell-quote.js";
@@ -547,5 +548,82 @@ describe("server/hub.ts session menu", () => {
     await flush();
     expect(calls).toEqual([]);
     expect(a.got.at(-1)).toMatchObject({ type: "error", message: expect.stringMatching(/stopped/) });
+  });
+});
+
+describe("server/hub.ts mixed-pick gate", () => {
+  const S = "aaaaaaaa-2222-3333-4444-555555555555";
+  const OLD = "bbbbbbbb-2222-3333-4444-555555555555";
+  const NEW = "cccccccc-2222-3333-4444-555555555555";
+
+  function gate() {
+    const project = realpathSync(tempDir());
+    // The artifact root sits inside the project here, as a repo-local cache would.
+    const files = new SessionFiles(join(project, ".cache", "artifacts"), "s1");
+    const hub = new Hub({ files, context: { cwd: project, forkOf: null, sessionId: null }, screenUrl: (id) => `/cap/c/${id}` });
+    hub.setContext({ sessionId: S });
+    const edit = (file: string, toolName = "Edit") => hub.onBeforeEdit({ toolName, toolInput: { file_path: file } });
+    const denied = (out: ReturnType<Hub["onBeforeEdit"]>) => (out.hookSpecificOutput as { permissionDecision?: string } | undefined)?.permissionDecision === "deny";
+    return { hub, files, project, edit, denied };
+  }
+
+  it("denies a project edit after a mixed pick, and sees lines appended after start", () => {
+    const { hub, files, project, edit, denied } = gate();
+    expect(edit(join(project, "src", "a.ts"))).toEqual({});
+    files.writeResult({ screen: "layout.html", choices: ["b"], mix: { header: "c" } });
+    const out = edit(join(project, "src", "a.ts"));
+    expect(denied(out)).toBe(true);
+    expect((out.hookSpecificOutput as { permissionDecisionReason: string }).permissionDecisionReason).toContain("layout-v2.html");
+    expect(denied(edit("src/a.ts", "Write"))).toBe(true);
+    expect(denied(hub.onBeforeEdit({ toolName: "NotebookEdit", toolInput: { notebook_path: join(project, "n.ipynb") } }))).toBe(true);
+  });
+
+  it("lets edits outside the project and in the artifact root through", () => {
+    const { files, project, edit } = gate();
+    files.writeResult({ screen: "layout.html", choices: ["b"], mix: { header: "c" } });
+    expect(edit(join(files.dir, "notes.md"))).toEqual({});
+    expect(edit(join(project, "..", "elsewhere.ts"))).toEqual({});
+  });
+
+  it("clears once the combined -v2 is sent plainly", () => {
+    const { files, project, edit } = gate();
+    files.writeResult({ screen: "layout.html", choices: ["b"], mix: { header: "c" } });
+    files.writeResult({ screen: "layout-v2.html", choices: ["b"] });
+    expect(edit(join(project, "a.ts"))).toEqual({});
+  });
+
+  it("after a reset to another session the old mix no longer counts", () => {
+    const { hub, files, project, edit, denied } = gate();
+    files.writeResult({ screen: "layout.html", choices: ["b"], mix: { header: "c" } });
+    expect(denied(edit(join(project, "a.ts")))).toBe(true);
+    hub.reset({ cwd: project, forkOf: null, sessionId: NEW });
+    expect(edit(join(project, "a.ts"))).toEqual({});
+  });
+
+  it("inherited lines of the session lineage count, and so do this run's lines of a lineage session", () => {
+    const { hub, files, project, edit, denied } = gate();
+    files.inherited = [{ screen: "layout.html", choices: ["b"], mix: { header: "c" }, session: OLD }];
+    expect(denied(edit(join(project, "a.ts")))).toBe(true);
+    files.inherited = [];
+    // A line this run wrote under the session it continued (before a switch back, say).
+    files.session = OLD;
+    files.writeResult({ screen: "nav.html", mix: { menu: "a" } });
+    files.session = S;
+    expect(edit(join(project, "a.ts"))).toEqual({});
+    hub.setLineage([OLD]);
+    expect(denied(edit(join(project, "a.ts")))).toBe(true);
+  });
+
+  it("an internal error lets the edit through with a warning", () => {
+    const { hub, files } = gate();
+    files.writeResult({ screen: "layout.html", choices: ["b"], mix: { header: "c" } });
+    const warn = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const bad = {
+      get file_path(): string {
+        throw new Error("boom");
+      },
+    };
+    expect(hub.onBeforeEdit({ toolName: "Edit", toolInput: bad })).toEqual({});
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("boom"));
   });
 });

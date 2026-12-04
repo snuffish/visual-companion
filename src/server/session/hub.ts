@@ -20,6 +20,9 @@ import { restoredAnswerText, type FoundScreens } from "../screens/screen-log.js"
 import { headSha } from "../util/git.js";
 import { ContractStore, GENERATED_SCREEN } from "../decisions/contract.js";
 import { readResultsLog } from "../decisions/decisions.js";
+import { mixGateReason, pendingMix } from "../decisions/mix-gate.js";
+import { editTarget, insideProject, type EditInput } from "../agent/agent.js";
+import type { SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { renderExport } from "../decisions/export.js";
 import { saveDecision } from "../decisions/decision-record.js";
 import type { SessionFiles } from "./session-files.js";
@@ -147,6 +150,34 @@ export class Hub {
   /** The agent's Stop hook: the contract reminder, only while a tab is open to compare in. */
   onStop(input: { stop_hook_active?: boolean }): { decision?: "block"; reason?: string } {
     return this.contracts.stopCheck(input, this.clients.size > 0);
+  }
+
+  /** The sessions this run continues (restoreSession's lineage); their lines count for the mixed-pick gate. */
+  private lineageIds = new Set<string>();
+
+  setLineage(ids: Iterable<string>): void {
+    this.lineageIds = new Set(ids);
+  }
+
+  /**
+   * The agent's PreToolUse hook on edits: a project file edit waits until the user has seen their last
+   * mixed pick combined (decisions/mix-gate.ts). Artifact files stay writable. A vc error lets the edit through.
+   */
+  onBeforeEdit(input: EditInput): SyncHookJSONOutput {
+    try {
+      const { files } = this.opts;
+      const target = editTarget(input.toolName, input.toolInput);
+      if (target === null) return {};
+      const sessions = new Set(this.lineageIds);
+      if (files.session) sessions.add(files.session);
+      const own = readResultsLog(files.dir).filter((l) => typeof l.session === "string" && sessions.has(l.session));
+      const mix = pendingMix([...files.inherited, ...own]);
+      if (!mix || !insideProject(target, this.opts.context.cwd, [files.root])) return {};
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: mixGateReason(mix) } };
+    } catch (e) {
+      process.stderr.write(`vc: the mixed-pick check failed, so the edit goes through: ${(e as Error).message}\n`);
+      return {};
+    }
   }
 
   get context(): SessionContext {
@@ -309,6 +340,7 @@ export class Hub {
     this.screens.cancel("switch");
     this.continuing = null;
     this.opts.files.inherited = [];
+    this.lineageIds = new Set();
     this.useSession(context.sessionId);
     this.contracts.clear();
     this.agent = null;

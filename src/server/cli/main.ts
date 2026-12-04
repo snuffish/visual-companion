@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent } from "../agent/agent.js";
+import { Agent, hasPluginCommands } from "../agent/agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
@@ -137,6 +137,10 @@ async function main(): Promise<number> {
 
   const files = new SessionFiles(artifacts, randomUUID());
   const appendPrompt = readFileSync(join(root, "src", "server", "agent", "prompt.md"), "utf8").replaceAll("{{CONTENT_DIR}}", files.content);
+  /** vc's own plugin: its skills show as /vc:<name> in vc sessions only. Read from src/, like prompt.md. */
+  const pluginDir = join(root, "src", "plugin");
+  /** The missing-plugin warning prints once per run, not once per session switch. */
+  let pluginWarned = false;
   let server: AppServer | null = null;
   let agent: Agent | null = null;
   let stopping = false;
@@ -243,6 +247,7 @@ async function main(): Promise<number> {
     }
     try {
       const chain = new Set(lineage(roots, sessionId));
+      hub.setLineage(chain);
       hub.contracts.load(findContracts(roots, chain));
       files.inherited = findDecisionLines(roots, chain, files.dir);
       if (files.inherited.length) writeDecisions(files.dir, files.inherited);
@@ -305,6 +310,7 @@ async function main(): Promise<number> {
           contracts: hub.contracts,
           files,
           compare,
+          confirm: (tool, detail) => hub.cards.confirm(tool, detail),
           drawings: (file, shapes) => {
             const url = (f: string) => {
               const id = hub.screens.idOf(f);
@@ -317,6 +323,8 @@ async function main(): Promise<number> {
         threadId: hub.threadId,
         onStop: (input) => (live() ? hub.onStop(input) : {}),
         onEdit: () => live() && hub.contracts.markBuilt(),
+        beforeEdit: (input) => (live() ? hub.onBeforeEdit(input) : {}),
+        pluginDir,
       },
       {
         onReady: () => {
@@ -343,7 +351,14 @@ async function main(): Promise<number> {
         },
         onBusy: (b) => live() && hub.setBusy(b),
         onUsage: (u) => live() && hub.updateUsage(u),
-        onCommands: (c) => live() && hub.setCommands(c),
+        onCommands: (c) => {
+          if (!live()) return;
+          hub.setCommands(c);
+          if (!pluginWarned && !hasPluginCommands(c)) {
+            pluginWarned = true;
+            process.stderr.write(`vc: the bundled plugin did not load (no /vc: commands); /vc:redesign is missing. Plugin folder: ${pluginDir}\n`);
+          }
+        },
         onExit: (e) => {
           if (!live()) return;
           hub.notice(e ? `Claude Code stopped: ${e.message}` : "Claude Code stopped.");
