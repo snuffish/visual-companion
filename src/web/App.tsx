@@ -1,7 +1,7 @@
 import { useChat } from "@tanstack/ai-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import type { Card, ClientMsg } from "../shared/protocol";
-import type { LiveAnnotation } from "../shared/frame-protocol";
+import type { LiveAnnotation, ScreenState } from "../shared/frame-protocol";
 import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
 import { HotkeysProvider, matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
 import { AppHotkeysRoot, Kbd, ShortcutsDialog } from "./chrome/Hotkeys";
@@ -333,6 +333,15 @@ function AppBody({ connect }: { connect: boolean }) {
     setDraft("");
   };
 
+  /** Send to Claude from the compare view: notes on the newer screen, then any composer text and images. */
+  const compareSend = useRef<(() => void) | null>(null);
+  const sendCompare = (before: string, after: string, result: ScreenState, note: string) => {
+    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    send({ type: "compare-submit", before, after, result, message, ...(images.length ? { images } : {}) });
+    setDraft("");
+  };
+
   const goBack = async () => {
     setConfirming(false);
     if (state.screen && pane.current) {
@@ -403,7 +412,9 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["chat.stop"], () => send({ type: "interrupt" }), { enabled: inApp && state.busy });
   useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
   useHotkey(hotkeys["chat.end"], () => scrollChat(false), { enabled: inApp });
-  useHotkey(hotkeys["screen.send"], () => (liveOpen ? liveSend.current?.() : void sendScreen()), { enabled: inApp && live && (liveOpen || Boolean(state.screen)) });
+  useHotkey(hotkeys["screen.send"], () => (liveOpen ? liveSend.current?.() : inCompare ? compareSend.current?.() : void sendScreen()), {
+    enabled: inApp && live && (liveOpen || inCompare || Boolean(state.screen)),
+  });
   useHotkey(hotkeys["screen.back"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.back.arrow"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
@@ -536,6 +547,10 @@ function AppBody({ connect }: { connect: boolean }) {
                 send({ type: "diff-screens", before: compareBefore!.id, after: compareAfter!.id, width });
               }}
               exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+              onSend={(result, note) => sendCompare(compareBefore!.id, compareAfter!.id, result, note)}
+              sentSignal={state.compareSent}
+              disabled={!live || !state.connected}
+              sendRef={compareSend}
             />
           )}
           {liveOpen && (

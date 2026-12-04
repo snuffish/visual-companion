@@ -247,6 +247,8 @@ export type ServerMsg =
   | { type: "live"; live: LiveCard | null }
   /** The Live pane's notes reached Claude: the tab that sent them clears its queue. */
   | { type: "live-sent"; count: number }
+  /** The compare view's notes reached Claude: the tab that sent them reloads the newer screen clean. */
+  | { type: "compare-sent"; after: string }
   /** One subagent started or changed: replaces the entry with its id, or adds it. */
   | { type: "subagent"; subagent: SubagentInfo }
   | { type: "usage"; usage: UsageInfo }
@@ -330,7 +332,12 @@ export type ClientMsg =
    * Send to Claude from the Live pane: the queued annotations (LiveAnnotation, checked on the server),
    * the note, and any pasted images. Goes to Claude as a chat message, mid-turn too.
    */
-  | { type: "live-submit"; annotations: unknown[]; message: string; images?: ImageInput[] };
+  | { type: "live-submit"; annotations: unknown[]; message: string; images?: ImageInput[] }
+  /**
+   * Send to Claude from the compare view: the comments and drawings on the newer screen `after`
+   * (a screen state, checked like a screen result), compared with `before`. Goes as a chat message.
+   */
+  | { type: "compare-submit"; before: string; after: string; result: unknown; message: string; images?: ImageInput[] };
 
 /** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
 export const NOTICE_FLAG = "vcNotice";

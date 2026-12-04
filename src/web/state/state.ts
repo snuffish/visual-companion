@@ -53,6 +53,8 @@ export type State = {
   liveSent: number;
   /** Bumped each time Claude opens an app (open_live), not on a hello: the Live pane comes up. */
   liveRaised: number;
+  /** The compare view's notes reached Claude: how many times, so the newer screen reloads clean. */
+  compareSent: number;
 };
 
 export const initialState: State = {
@@ -87,6 +89,7 @@ export const initialState: State = {
   live: null,
   liveSent: 0,
   liveRaised: 0,
+  compareSent: 0,
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -186,6 +189,8 @@ export function reduce(s: State, a: Action): State {
       return { ...s, contract: a.contract };
     case "live":
       return { ...s, live: a.live, liveRaised: a.live?.by === "claude" ? s.liveRaised + 1 : s.liveRaised };
+    case "compare-sent":
+      return { ...s, compareSent: s.compareSent + 1 };
     case "live-sent":
       return { ...s, liveSent: s.liveSent + 1 };
     case "session-settings":

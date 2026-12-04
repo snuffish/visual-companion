@@ -212,7 +212,7 @@ export class Hub {
   }
 
   /** History and switching are wired after construction: they need the agent launcher in main. */
-  configure(extra: Pick<HubOptions, "history" | "onSwitch" | "diffScreens" | "frameCss">): void {
+  configure(extra: Pick<HubOptions, "history" | "onSwitch" | "diffScreens" | "frameCss" | "cropScreen">): void {
     Object.assign(this.opts, extra);
   }
 
@@ -302,6 +302,7 @@ export class Hub {
       case "diff-screens":
       case "save-decision":
       case "export-session":
+      case "compare-submit":
         return this.screenCtl.handle(client, msg);
       case "bash":
         return this.chat.bash(client, msg);

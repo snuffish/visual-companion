@@ -33,6 +33,7 @@ import { SessionFiles } from "../session/session-files.js";
 import { showScreenServer } from "../screens/show-screen.js";
 import { CompareBrowser, resolveChrome } from "../screens/browser.js";
 import { compareScreen } from "../screens/compare.js";
+import { codeSince } from "../screens/compare-code.js";
 import { diffScreens } from "../screens/screen-diff.js";
 import { cropDrawings, type DrawingShape } from "../screens/drawings.js";
 import { findContracts, findDecisionLines, lineage } from "../session/session-history.js";
@@ -267,6 +268,7 @@ async function main(): Promise<number> {
         approvedOrigins,
         askOrigin: (origin) => hub.cards.confirm("Compare: screenshot a local page", origin),
         head: () => headSha(hub.context.cwd),
+        code: async (base) => codeSince(await repoRoot(hub.context.cwd), base),
       },
       input,
     );
@@ -606,6 +608,8 @@ async function main(): Promise<number> {
     },
     onSwitch: switchTo,
     frameCss: () => server!.frameCss(),
+    // The compare view's notes: drawn boxes cropped as show_screen crops them.
+    cropScreen: drawings,
     // The compare view's Diff: two of this session's own screens, through compare_screen's browser.
     diffScreens: (before, after, width) =>
       diffScreens({ shoot: browser.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),

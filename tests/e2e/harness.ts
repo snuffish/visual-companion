@@ -51,6 +51,14 @@ export async function openApp(opts: Partial<HubOptions> = {}, app: { cliToken?: 
   );
   hub.configure({
     frameCss: () => server!.frameCss(),
+    // The compare view's notes: boxes cropped as show_screen crops them (main.ts `drawings`).
+    cropScreen: (file, shapes) => {
+      const url = (f: string) => {
+        const id = hub.screens.idOf(f);
+        return id && hub.screens.html(id) !== null ? server!.screenUrl(id) : null;
+      };
+      return cropDrawings({ shoot: shots.shoot, screenUrl: url, dir: files.dir }, file, shapes);
+    },
     diffScreens: (before, after, width) => diffScreens({ shoot: shots.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),
   });
   // The Live pane as main.ts wires it; the origin card is answered by `askOrigin` (allow by default).

@@ -1,6 +1,6 @@
 # vc phase D: the running app in the pane, and agents you can steer
 
-**Status:** D0 done (spike results below); D1–D3 in progress. Branch `claude/visual-companion-phase-d`, stacked on PR #15 (`f12d7de`); phase C runs in parallel (PR #16). User accepted every Rec: build D0–D3 now; D4–D7 wait for C.
+**Status:** D0–D3 done on branch `claude/visual-companion-phase-d`, draft PR #17 (stacked on PR #15). Phase C (PR #16) has since merged into #15's branch and is merged here, so D4–D7 are unblocked; they are not built in this PR. User accepted every Rec.
 **Inputs:** roadmap themes 2 and 4; code read at `f12d7de`. Only D7 needs phase C.
 
 ## Goal
@@ -76,6 +76,12 @@ So D4 keeps "subagent screens in the inbox" (caller found from the stream), and 
   - the files listed, each linked to its diff in the export.
 - The pixel diff, row checks and Approve stay as they are.
 
+**Built (D3), with these changes from the text above:**
+- Compare notes go through the same path as a `wait: false` screen's answer (`Hub.submit`), so they answer no screen; the message names both screens and asks for a new version (`replaces`) when the notes call for changes. Drawn boxes are cropped as show_screen crops them. After Send the newer screen loads again, clean.
+- "To now" means the working tree: `git diff --numstat <pick head>` covers what was committed since and what is not, and untracked files are listed as new (git diff leaves them out). Symlinks are listed but never read.
+- The diffs are saved as `compare-<stem>-<n>-code.json` beside the screenshots, and the Code section links each file to its diff on the compare screen itself; the export shows the same section under the approved build (compare screens are not in the export), with the `compare-approved` line naming the file. A link opens at the closed diff; the user opens it there (screens run no script of their own).
+- No pick with a commit (outside git, or a pick sent before HEAD was read): no Code section.
+
 ## D4. A question inbox
 
 - `ScreenBroker` holds many open screens instead of one `waiting` slot; each knows who asked (main or subagent id).
@@ -125,9 +131,9 @@ So D4 keeps "subagent screens in the inbox" (caller found from the stream), and 
 ## Steps
 
 1. D0 (done): three spikes on subagent tool calls, per-task stop and per-task messages; results above.
-2. D1: live port proxy with header stripping, runtime injection, WebSocket forwarding; `open_live`; Live pane mode.
-3. D2: live-mode runtime with Pick, annotation queue, Send to Claude through the B4 path; prompt.
-4. D3: Comment and Draw in ComparePane; Code section on the compare screen.
+2. D1 (done): live port proxy with header stripping, runtime injection, WebSocket forwarding; `open_live`; Live pane mode.
+3. D2 (done): live-mode runtime with Pick, annotation queue, Send to Claude through the B4 path; prompt.
+4. D3 (done): Comment and Draw in ComparePane; Code section on the compare screen.
 5. D4: broker queue, Inbox list and count, Accept recommended, subagent screens (caller from the stream, D0).
 6. D5: Stop (if possible), Note to Claude, Pin in the subagent viewer.
 7. D6: `confidence` field, prompt rule, inbox order.

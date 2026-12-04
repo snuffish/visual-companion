@@ -2,7 +2,8 @@ import { z } from "zod";
 import { GENERATED_SCREEN, type ContractRowState, type ContractStore } from "../decisions/contract.js";
 import type { Shot } from "./browser.js";
 import type { Probe, ShootFn } from "./browser.js";
-import { writeDecisions } from "../decisions/decisions.js";
+import { readResultsLog, writeDecisions } from "../decisions/decisions.js";
+import { CODE_CSS, pickHead, renderCode, type CodeChange } from "./compare-code.js";
 import type { SessionFiles } from "../session/session-files.js";
 import type { ScreenBroker } from "./show-screen.js";
 import { escapeHtml } from "../util/escape-html.js";
@@ -71,6 +72,8 @@ export type CompareDeps = {
   /** Approval card for a new origin; true when the user allows it. */
   askOrigin: (origin: string) => Promise<boolean>;
   head: () => Promise<string | null>;
+  /** The code changed since a commit (compare-code.ts `codeSince` at the repository root); absent: no Code section. */
+  code?: (base: string) => Promise<CodeChange | null>;
 };
 
 type Pair = { width: number; theme: "light" | "dark"; mockup: string; page: string; diffFile: string; diff: Omit<Diff, "diff"> };
@@ -159,8 +162,14 @@ export async function compareScreen(deps: CompareDeps, raw: unknown): Promise<Co
   });
   const rows = run.rows;
 
+  // The code beside the pixels: what changed since the mockup was picked (its pick line's head).
+  const base = pickHead([...deps.files.inherited, ...readResultsLog(deps.files.dir)], screen);
+  const code = base && deps.code ? await deps.code(base).catch(() => null) : null;
+  const codeFile = code ? `compare-${stem}-${n}-code.json` : null;
+  if (code && codeFile) deps.files.writeFile(codeFile, Buffer.from(JSON.stringify(code)));
+
   if (contract && (contract.state === "agreed" || contract.state === "built")) deps.contracts.advance(screen, "compared");
-  const outcome = await deps.broker.show(file, renderCompare(screen, target.href, pairs, rows));
+  const outcome = await deps.broker.show(file, renderCompare(screen, target.href, pairs, rows, base && deps.code ? code : undefined));
   if (outcome.status !== "sent") return { status: outcome.status, file };
 
   // Only the user's pick on this generated screen approves; the choice names are the server's own.
@@ -179,6 +188,7 @@ export async function compareScreen(deps: CompareDeps, raw: unknown): Promise<Co
       widths,
       themes,
       pairs: pairs.map((p) => ({ width: p.width, theme: p.theme, percent: p.diff.percent })),
+      ...(code && codeFile ? { code: { base: code.base, file: codeFile, files: code.files.map((f) => f.path) } } : {}),
       timestamp: Date.now(),
     });
     try {
@@ -199,7 +209,11 @@ export async function compareScreen(deps: CompareDeps, raw: unknown): Promise<Co
 }
 
 /** The generated compare screen: side by side, onion skin and swipe (range inputs → CSS variables), diff and scores. */
-export function renderCompare(screen: string, url: string, pairs: Pair[], rows: RowCheck[]): string {
+/**
+ * `code`: the Code section's changes; null when git could not tell (the section says so); undefined when
+ * the mockup has no pick with a commit to diff from (no section).
+ */
+export function renderCompare(screen: string, url: string, pairs: Pair[], rows: RowCheck[], code?: CodeChange | null): string {
   const img = (file: string, alt: string, cls = "") => `<img class="${cls}" src="files/${escapeHtml(file)}" alt="${escapeHtml(alt)}">`;
   const grid = (g: number[][]) =>
     `<table class="cmp-grid">${g.map((row) => `<tr>${row.map((v) => `<td class="${v >= 98 ? "cmp-ok" : v >= 90 ? "cmp-warn" : "cmp-bad"}">${v}%</td>`).join("")}</tr>`).join("")}</table>`;
@@ -228,7 +242,12 @@ ${
         )
         .join("")}</tbody></table></section>`
     : "";
+  const codeSection =
+    code === undefined
+      ? ""
+      : `<section class="section"><h3>Code</h3>${code ? renderCode(code, "code") : '<p class="code-sum">Git could not list the changes since the pick.</p>'}</section>`;
   return `<style>
+${CODE_CSS}
 .cmp-side{display:flex;gap:12px}.cmp-side figure{flex:1;margin:0}.cmp-side img,.cmp-diff img{width:100%;border:1px solid #d2d2d7}
 .cmp-stack{position:relative;margin:8px 0;border:1px solid #d2d2d7}.cmp-stack img{display:block;width:100%}
 .cmp-stack .cmp-top{position:absolute;inset:0}
@@ -244,6 +263,7 @@ figcaption{font-size:12px;color:#6e6e73}
 <p class="subtitle">The agreed mockup against <code>${escapeHtml(url)}</code>. Approve only when the build matches.</p>
 ${sections}
 ${rowTable}
+${codeSection}
 <div class="options">
 <div class="option" data-choice="approve"><div class="content"><h3>Approve</h3><p>The build matches the mockup.</p></div></div>
 <div class="option" data-choice="needs-work"><div class="content"><h3>Needs work</h3><p>Say what to fix in the note.</p></div></div>
