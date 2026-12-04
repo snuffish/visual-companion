@@ -14,6 +14,7 @@ import {
   type RecorderRejection,
 } from "@tanstack/react-hotkeys";
 import { useState, type ReactNode } from "react";
+import { DOUBLE_ESC_MS } from "./frame-protocol";
 
 /**
  * Every app shortcut, declared up front so the cheat sheet lists them all and the user can rebind them.
@@ -30,6 +31,9 @@ export const appHotkeys = defineAppHotkeys({
   "screen.forward": { hotkey: "Alt+[BracketRight]", meta: { name: "Step forward to the next screen", group: "Screen" } },
   "layout.narrower": { hotkey: "Mod+Alt+[BracketLeft]", meta: { name: "Narrow the chat", group: "Layout" } },
   "layout.wider": { hotkey: "Mod+Alt+[BracketRight]", meta: { name: "Widen the chat", group: "Layout" } },
+  "layout.maximize": { hotkey: "F", meta: { name: "Maximize the screen (hide the chat), or restore", group: "Layout" } },
+  // Escape keys reach text fields, so this works while typing; the screen frame does the same for its own fields.
+  "field.leave": { hotkey: ["Escape", "Escape"], meta: { name: "Leave the text field (unfocus it)", group: "App" }, options: { timeout: DOUBLE_ESC_MS } },
   "app.back": { hotkey: "Mod+Shift+E", meta: { name: "Back to CLI", group: "App" } },
   "app.shortcuts": { hotkey: "?", meta: { name: "Show keyboard shortcuts", group: "App" } },
 });

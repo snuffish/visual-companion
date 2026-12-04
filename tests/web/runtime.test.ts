@@ -111,6 +111,57 @@ describe("web/src/screen-runtime/runtime.ts result shape", () => {
     expect(rt.state().choices).toEqual([]);
   });
 
+  it("passes up keys it does not use, but not C, Ctrl/Cmd combos or typing", () => {
+    // Its own list: runtimes from earlier tests still listen on this document.
+    const mine: unknown[] = [];
+    install(document, (m) => mine.push(m));
+    const keys = () => mine.filter((m) => (m as { type?: string }).type === "key");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "[", code: "BracketLeft", altKey: true, bubbles: true }));
+    expect(keys()).toEqual([
+      { vc: "screen", type: "key", key: "f", code: "KeyF", shift: false, alt: false },
+      { vc: "screen", type: "key", key: "[", code: "BracketLeft", shift: false, alt: true },
+    ]);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", code: "KeyC", bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", shiftKey: true, metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true }));
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true }));
+    expect(keys()).toHaveLength(2);
+  });
+
+  it("a note field: Enter leaves it, Shift+Enter adds a line", () => {
+    const rt = install(document, (m) => posted.push(m));
+    rt.setCommentMode(true);
+    click($('[data-choice="a"]'));
+    const note = document.querySelector<HTMLTextAreaElement>(".vc-comment textarea")!;
+    note.focus();
+    const shift = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
+    note.dispatchEvent(shift);
+    expect(shift.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(note);
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    note.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(document.activeElement).not.toBe(note);
+  });
+
+  it("Esc Esc leaves a field in the screen; one Esc, or Esc then a key then Esc, does not", () => {
+    install(document, (m) => posted.push(m));
+    const field = document.createElement("input");
+    document.querySelector("#vc-screen")!.append(field);
+    field.focus();
+    const key = (k: string) => field.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    key("Escape");
+    expect(document.activeElement).toBe(field);
+    key("a");
+    key("Escape");
+    expect(document.activeElement).toBe(field);
+    key("Escape");
+    expect(document.activeElement).not.toBe(field);
+  });
+
   it("comment mode: clicking a choice comments instead of picking; C toggles and tells the parent", () => {
     const rt = install(document, (m) => posted.push(m));
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));

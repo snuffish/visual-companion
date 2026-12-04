@@ -27,6 +27,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* Body: chat rail left (380 px by default, dark), drag handle, pane right (light) */
 .body { display: flex; flex: 1; min-height: 0; }
 .rail { width: var(--rail-w, 380px); min-width: 260px; max-width: calc(100% - 324px); flex-shrink: 0; display: flex; flex-direction: column; background: #1d1d1f; }
+/* Maximized: the chat stays mounted (its scroll, draft and stream survive) but out of view. */
+.body.max > .rail, .body.max > .splitter { display: none; }
 .splitter { flex: 0 0 4px; background: #424245; cursor: col-resize; touch-action: none; }
 .splitter:hover, .splitter:focus-visible, body.resizing .splitter { background: #0a84ff; outline: none; }
 body.resizing { cursor: col-resize; user-select: none; }

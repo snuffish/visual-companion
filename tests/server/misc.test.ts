@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { UsageError, missingBuild, parseArgs, readBrief } from "../../server/args.js";
 import { findTranscript, sessionCwd } from "../../server/cwd.js";
+import { RELOAD_DEBOUNCE_MS, debounce, watchBuilds } from "../../server/dev.js";
 import { IdleWatch, installStopHandlers } from "../../server/lifecycle.js";
 import { lockFork } from "../../server/lock.js";
 import { browserCommand } from "../../server/open.js";
@@ -42,6 +43,7 @@ describe("server/args.ts vc", () => {
       help: false,
       doctor: false,
       permissionMode: null,
+      dev: false,
     });
     expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
   });
@@ -61,6 +63,33 @@ describe("server/args.ts vc", () => {
     expect(parseArgs(["--continue", "--force"])).toMatchObject({ continue: true, force: true });
     expect(() => parseArgs(["--continue", "--fork", ID])).toThrow(/cannot be used together/);
     expect(() => parseArgs(["--force"])).toThrow(/only goes with --continue/);
+  });
+  it("--dev is off unless given", () => {
+    expect(parseArgs([]).dev).toBe(false);
+    expect(parseArgs(["--dev", "--continue"])).toMatchObject({ dev: true, continue: true });
+  });
+  it("dev watch: a burst of writes reloads once; neither build empties web/dist", () => {
+    vi.useFakeTimers();
+    try {
+      const fire = vi.fn();
+      const d = debounce(fire, RELOAD_DEBOUNCE_MS);
+      d.call();
+      d.call();
+      vi.advanceTimersByTime(RELOAD_DEBOUNCE_MS - 1);
+      d.call();
+      vi.advanceTimersByTime(RELOAD_DEBOUNCE_MS);
+      expect(fire).toHaveBeenCalledTimes(1);
+      d.call();
+      d.cancel();
+      vi.advanceTimersByTime(RELOAD_DEBOUNCE_MS);
+      expect(fire).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    for (const args of watchBuilds()) {
+      expect(args).toContain("--watch");
+      expect(args).toContain("--no-emptyOutDir");
+    }
   });
   it("--host is refused, unknown flags and missing values too", () => {
     expect(() => parseArgs(["--host", "0.0.0.0"])).toThrow(UsageError);

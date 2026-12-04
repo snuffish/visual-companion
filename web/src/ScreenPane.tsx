@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { CAPS, type ScreenCard, type Verdict } from "../../server/protocol";
-import { QUOTE_MAX, screenMessage, screenOrigin, type ParentMsg, type ScreenState } from "./frame-protocol";
+import { QUOTE_MAX, frameKeyEvent, screenMessage, screenOrigin, type ParentMsg, type ScreenState } from "./frame-protocol";
 import type { QuoteSelection } from "./quote";
 import { loadScreenDraft, saveScreenDraft } from "./screen-draft";
 
@@ -34,6 +34,11 @@ type Props = {
   onCompare?: () => void;
   /** Set while the screen waits for the user: picks and the note are saved under it and put back after a reload. */
   draftKey?: string;
+  /** Hides the chat so the screen fills the window, or brings it back; absent hides the button. */
+  onMaximize?: () => void;
+  maximized?: boolean;
+  /** A key the frame passed up because it has focus; the app decides which hotkeys may act on it. */
+  onFrameKey?: (e: KeyboardEvent) => void;
 };
 
 export type ScreenNav = { index: number; total: number; onBack?: () => void; onForward?: () => void };
@@ -58,8 +63,11 @@ export function ScreenSteps({ nav }: { nav: ScreenNav }) {
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
-export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare }, ref) {
+export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onMaximize, maximized, onFrameKey }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
+  // Read through a ref: the handler changes every render, the message listener should not.
+  const frameKey = useRef(onFrameKey);
+  frameKey.current = onFrameKey;
   const last = useRef<ScreenState>(EMPTY);
   const waiters = useRef<((s: ScreenState) => void)[]>([]);
   const [summary, setSummary] = useState("Nothing picked yet");
@@ -126,7 +134,10 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
       } else if (m.type === "comment-mode") setCommentMode(m.on);
       else if (m.type === "draw-mode") setDrawMode(m.on);
-      else if (m.type === "event") {
+      else if (m.type === "key") {
+        const ev = frameKeyEvent(m);
+        if (ev) frameKey.current?.(ev);
+      } else if (m.type === "event") {
         if (!preview) onEvent(m.event);
       }
       else if (m.type === "selection") {
@@ -199,6 +210,16 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           {onCompare && (
             <button className="mode-off" title="Compare this screen with an earlier one" onClick={onCompare}>
               ⇆ Compare
+            </button>
+          )}
+          {onMaximize && (
+            <button
+              className={maximized ? "mode-on" : "mode-off"}
+              aria-pressed={Boolean(maximized)}
+              title={maximized ? "Bring the chat back (F or Esc)" : "Hide the chat so the screen fills the window (F)"}
+              onClick={onMaximize}
+            >
+              {maximized ? "⤡ Restore (F)" : "⤢ Maximize (F)"}
             </button>
           )}
           {nav ? (

@@ -2,6 +2,9 @@
 // screen state; nothing it sends reaches approvals, questions or the chat. Selected text only
 // reaches the composer when the user clicks Quote.
 
+/** Most time between the two presses of Esc Esc, which leaves a text field (app and screen frame alike). */
+export const DOUBLE_ESC_MS = 500;
+
 /** Longest quote taken from a selection. */
 export const QUOTE_MAX = 4000;
 
@@ -38,6 +41,11 @@ export type FrameMsg =
   | { vc: "screen"; type: "event"; event: { type: string; [k: string]: unknown } }
   | { vc: "screen"; type: "comment-mode"; on: boolean }
   | { vc: "screen"; type: "draw-mode"; on: boolean }
+  /**
+   * A key pressed in the frame that the frame did not use itself; never one held with Ctrl or Cmd.
+   * The app lets only its view hotkeys act on it (see `frameKeyEvent`).
+   */
+  | { vc: "screen"; type: "key"; key: string; code: string; shift: boolean; alt: boolean }
   /** Text selected in the frame, with its box in frame coordinates; empty text when the selection ends. */
   | { vc: "screen"; type: "selection"; text: string; rect: SelectionRect | null };
 
@@ -51,7 +59,13 @@ export type ParentMsg =
    */
   | { vc: "parent"; type: "restore"; state: ScreenState; from?: string; carried?: boolean };
 
-const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "selection"]);
+const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "key", "selection"]);
+
+/** The keydown a frame `key` message stands for, or null when a field is malformed. It carries no Ctrl or Cmd. */
+export function frameKeyEvent(m: { key?: unknown; code?: unknown; shift?: unknown; alt?: unknown }): KeyboardEvent | null {
+  if (typeof m.key !== "string" || typeof m.code !== "string" || m.key.length > 32 || m.code.length > 32) return null;
+  return new KeyboardEvent("keydown", { key: m.key, code: m.code, shiftKey: m.shift === true, altKey: m.alt === true });
+}
 
 /** Accept only messages whose source is the current screen frame's window and whose type is a screen type. */
 export function screenMessage(e: MessageEvent, frame: Window | null | undefined): FrameMsg | null {

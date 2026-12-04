@@ -50,4 +50,6 @@ npm run test:e2e    # after a build: the real server and web app in headless Chr
 npm run docs:screenshots   # regenerates docs/images from canned data; set CHROME to your browser binary, ONLY=mix,draw for some
 ```
 
+While working on vc itself, run `vc --dev` after one `npm run build`. It rebuilds `web/src` (the app and the screen runtime) on save and reloads the open page, so the session and its screens carry on. Changes under `server/` still need a vc restart.
+
 `server/` is the Node app (HTTP, WebSocket, SDK session), `web/` the React client and the screen runtime that runs inside each screen frame (served from its own port), `prompt.md` the system prompt appended for the agent.

@@ -93,6 +93,42 @@ describe("web sandbox", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keys passed up by a focused frame reach only the view hotkeys, never Send", async () => {
+    const sent: unknown[] = [];
+    const ws = vi.fn(function (this: Record<string, unknown>) {
+      this.readyState = 1;
+      this.send = (d: string) => sent.push(JSON.parse(d));
+      this.close = () => {};
+      setTimeout(() => {
+        (this.onopen as () => void)?.();
+        (this.onmessage as (e: { data: string }) => void)?.({
+          data: JSON.stringify({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: card, busy: false, handover: null, stopped: false }),
+        });
+      });
+    });
+    vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
+    try {
+      const { container } = render(<App />);
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      const frame = container.querySelector("iframe")!;
+      const body = container.querySelector(".body")!;
+      const key = (data: Record<string, unknown>) =>
+        act(() => window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { vc: "screen", type: "key", shift: false, alt: false, ...data } })));
+
+      key({ key: "f", code: "KeyF" });
+      expect(body.classList.contains("max")).toBe(true);
+      key({ key: "Escape", code: "Escape" });
+      expect(body.classList.contains("max")).toBe(false);
+
+      // Send is Mod+Shift+Enter; the frame cannot claim a modifier it has no field for.
+      key({ key: "Enter", code: "Enter", shift: true, meta: true, ctrl: true });
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      expect(sent.filter((m) => (m as { type?: string }).type !== "hello")).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("new chat entries don't crash when scrollIntoView returns a Promise (Chromium)", async () => {
     const proto = Element.prototype as unknown as { scrollIntoView?: unknown };
     const original = proto.scrollIntoView;
@@ -127,6 +163,57 @@ describe("web sandbox", () => {
       expect(errors).toEqual([]);
     } finally {
       window.removeEventListener("error", onError);
+      proto.scrollIntoView = original;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("streamed output doesn't pull the chat to the bottom while the reader is scrolled up", async () => {
+    const proto = Element.prototype as unknown as { scrollIntoView?: unknown };
+    const original = proto.scrollIntoView;
+    const scrolls = vi.fn();
+    proto.scrollIntoView = scrolls;
+    let push: (m: unknown) => void = () => {};
+    const ws = vi.fn(function (this: Record<string, unknown>) {
+      this.readyState = 1;
+      this.send = () => {};
+      this.close = () => {};
+      push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
+      setTimeout(() => {
+        (this.onopen as () => void)?.();
+        push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], screen: null, busy: false, handover: null, stopped: false });
+      });
+    });
+    vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
+    const snapshot = (...texts: string[]) => ({
+      type: "agui",
+      chunk: { type: "MESSAGES_SNAPSHOT", timestamp: 1, messages: texts.map((t, i) => ({ id: `a${i}`, role: "assistant", parts: [{ type: "text", content: t }] })) },
+    });
+    const flush = () => act(() => new Promise((r) => setTimeout(r, 10)));
+    try {
+      const { container } = render(<App />);
+      await flush();
+      const chat = container.querySelector(".chat") as HTMLDivElement;
+      const at = (scrollTop: number) => {
+        Object.defineProperties(chat, {
+          scrollHeight: { configurable: true, value: 2000 },
+          clientHeight: { configurable: true, value: 500 },
+          scrollTop: { configurable: true, writable: true, value: scrollTop },
+        });
+        fireEvent.scroll(chat);
+      };
+
+      at(200);
+      scrolls.mockClear();
+      act(() => push(snapshot("one")));
+      await flush();
+      expect(scrolls).not.toHaveBeenCalled();
+
+      at(1500);
+      act(() => push(snapshot("one", "two")));
+      await flush();
+      expect(scrolls).toHaveBeenCalled();
+    } finally {
       proto.scrollIntoView = original;
       vi.unstubAllGlobals();
     }

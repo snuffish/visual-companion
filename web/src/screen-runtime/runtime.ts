@@ -1,7 +1,7 @@
 // Runs inside the screen frame (served from the screen port, cross-origin to the app; CSP: no network).
 // It reports screen state to the parent with postMessage and nothing else.
 import "./frame.css";
-import { QUOTE_MAX, type Drawing, type FrameMsg, type ParentMsg, type ScreenState } from "../frame-protocol";
+import { DOUBLE_ESC_MS, QUOTE_MAX, type Drawing, type FrameMsg, type ParentMsg, type ScreenState } from "../frame-protocol";
 
 type Post = (m: FrameMsg) => void;
 
@@ -137,6 +137,15 @@ function autoGrow(text: HTMLTextAreaElement): () => void {
   };
   text.addEventListener("input", grow);
   return grow;
+}
+
+/** A note field keys like the chat box: Enter finishes the note and leaves the field, Shift+Enter adds a line. */
+function enterLeaves(text: HTMLTextAreaElement): void {
+  text.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    text.blur();
+  });
 }
 
 export function install(doc: Document, post: Post): Runtime {
@@ -506,6 +515,7 @@ export function install(doc: Document, post: Post): Runtime {
     text.placeholder = "What should change here?";
     text.value = note;
     const growNote = autoGrow(text);
+    enterLeaves(text);
     const del = doc.createElement("button");
     del.type = "button";
     del.title = "Remove comment";
@@ -620,6 +630,7 @@ export function install(doc: Document, post: Post): Runtime {
     text.placeholder = "What about this area?";
     text.value = shape.note;
     const growNote = autoGrow(text);
+    enterLeaves(text);
     const del = doc.createElement("button");
     del.type = "button";
     del.title = "Remove drawing";
@@ -730,19 +741,33 @@ export function install(doc: Document, post: Post): Runtime {
     true,
   );
 
+  /** When Escape was last pressed in a field, for Esc Esc. */
+  let lastFieldEsc = -Infinity;
   doc.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement | null;
     const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === "c" || e.key === "C") {
+    if (typing && e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      // Esc Esc leaves the field, as in the app.
+      if (e.timeStamp - lastFieldEsc <= DOUBLE_ESC_MS) {
+        lastFieldEsc = -Infinity;
+        t.blur();
+      } else lastFieldEsc = e.timeStamp;
+      return;
+    }
+    if (typing) lastFieldEsc = -Infinity;
+    if (typing || e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+    if (!e.altKey && (e.key === "c" || e.key === "C")) {
       setCommentMode(!commenting);
       post({ vc: "screen", type: "comment-mode", on: commenting });
-    } else if (e.key === "d" || e.key === "D") {
+    } else if (!e.altKey && (e.key === "d" || e.key === "D")) {
       setDrawMode(!drawing);
       post({ vc: "screen", type: "draw-mode", on: drawing });
     } else if (e.key === "Escape" && drawing) {
       setDrawMode(false);
       post({ vc: "screen", type: "draw-mode", on: false });
+    } else if (e.key !== "Shift" && e.key !== "Alt") {
+      // Keystrokes stay in the focused frame; pass this one up so the app's view hotkeys (F, Alt+[) work here too.
+      post({ vc: "screen", type: "key", key: e.key, code: e.code, shift: e.shiftKey, alt: e.altKey });
     }
   });
 

@@ -20,9 +20,11 @@ export type VcArgs = {
   /** `vc doctor`: check this machine's setup and exit. */
   doctor: boolean;
   permissionMode: VcPermissionMode | null;
+  /** `--dev`: rebuild web/src on save and reload the open pages. */
+  dev: boolean;
 };
 
-export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>]
+export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>] [--dev]
        vc doctor
 
   doctor          Check this machine's setup (Node, build, token, Claude Code, Chrome, folders) and exit.
@@ -36,11 +38,13 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
   --permission-mode <mode>
                   ${PERMISSION_MODES.join(" | ")}; default: your settings' defaultMode.
                   "default" asks before every tool your rules don't allow.
+  --dev           For working on vc itself: rebuilds the app and the screen runtime on save and reloads
+                  the open page. Changes under server/ still need a restart.
 
 vc always binds 127.0.0.1; there is no --host.`;
 
 export function parseArgs(argv: string[]): VcArgs {
-  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null };
+  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, dev: false };
   if (argv[0] === "doctor") {
     if (argv.length > 1) throw new UsageError("vc doctor takes no arguments");
     out.doctor = true;
@@ -85,6 +89,9 @@ export function parseArgs(argv: string[]): VcArgs {
         break;
       case "--force":
         out.force = true;
+        break;
+      case "--dev":
+        out.dev = true;
         break;
       case "--host":
         throw new UsageError("vc binds 127.0.0.1 only; --host is not supported.");

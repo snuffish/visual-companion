@@ -1,8 +1,8 @@
 import { useChat } from "@tanstack/ai-react";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import type { Card, ClientMsg, QuestionCard } from "../../server/protocol";
 import { clampRail, Splitter, useRailWidth } from "./Splitter";
-import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
+import { matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
 import { AppHotkeysRoot, ShortcutsDialog } from "./hotkeys";
 import { toolResults, Working } from "./progress";
 import { attachmentProblem, readImage, type Attachment } from "./images";
@@ -70,9 +70,15 @@ function Rail(props: {
   const working = state.busy && !state.cards.length && !state.screen;
   const stop = () => send({ type: "interrupt" });
 
+  // Follow new output only while the reader is at the bottom; scrolling up to read history unpins it.
+  const pinned = useRef(true);
+  const onChatScroll = (e: UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  };
   // Braces matter: Chromium's scrollIntoView returns a Promise, and an effect's return value is its cleanup.
   useEffect(() => {
-    chatEnd.current?.scrollIntoView?.({ block: "end" });
+    if (pinned.current) chatEnd.current?.scrollIntoView?.({ block: "end" });
   }, [messages, state.cards.length, working]);
 
   /** The user's sent messages, oldest first, for Arrow Up in the composer. */
@@ -93,6 +99,7 @@ function Rail(props: {
   };
 
   const onComposerSend = (text: string) => {
+    pinned.current = true;
     if (state.screen) return void props.sendScreen();
     const bash = /^\s*!([\s\S]*)$/.exec(text);
     if (bash && !attachments.length) {
@@ -114,7 +121,7 @@ function Rail(props: {
 
   return (
     <div className="rail">
-      <div className="chat" aria-live="polite">
+      <div className="chat" aria-live="polite" onScroll={onChatScroll}>
         {messages.map((m, i) => (
           <ChatItem
             key={m.id}
@@ -263,7 +270,14 @@ function AppBody({ connect }: { connect: boolean }) {
   }, [state.error]);
 
   const [quote, setQuote] = useState<QuoteSelection | null>(null);
+  /** The screen fills the window: the chat rail is hidden until restored. */
+  const [maximized, setMaximized] = useState(false);
   const [focusSignal, setFocusSignal] = useState(0);
+  // Focusing the composer needs the chat in view.
+  const focusChat = () => {
+    setMaximized(false);
+    setFocusSignal((n) => n + 1);
+  };
   const chatRoot = useCallback(() => document.querySelector(".rail .chat"), []);
   const onChatSelection = useCallback((q: QuoteSelection | null) => setQuote((prev) => q ?? (prev?.source === "chat" ? null : prev)), []);
   const onScreenSelection = useCallback((q: QuoteSelection | null) => setQuote((prev) => q ?? (prev?.source === "screen" ? null : prev)), []);
@@ -274,7 +288,7 @@ function AppBody({ connect }: { connect: boolean }) {
     setDraft((d) => appendQuote(d, quoteBlock(quote.text, quote.file)));
     setQuote(null);
     document.getSelection()?.removeAllRanges();
-    setFocusSignal((n) => n + 1);
+    focusChat();
   };
 
   const send = useCallback((m: ClientMsg) => conn.current?.send(m), []);
@@ -355,7 +369,7 @@ function AppBody({ connect }: { connect: boolean }) {
     const total = document.querySelector(".body")?.clientWidth || window.innerWidth;
     setRailWidth(clampRail(railWidth + delta, total));
   };
-  useHotkey(hotkeys["chat.focus"], () => setFocusSignal((n) => n + 1), { enabled: inApp && live && Boolean(state.threadId) });
+  useHotkey(hotkeys["chat.focus"], focusChat, { enabled: inApp && live && Boolean(state.threadId) });
   useHotkey(hotkeys["chat.stop"], () => send({ type: "interrupt" }), { enabled: inApp && state.busy });
   useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
   useHotkey(hotkeys["chat.end"], () => scrollChat(false), { enabled: inApp });
@@ -364,8 +378,33 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && !question && state.screens.length > 0 });
   useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp });
+  useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp });
+  useHotkey("Escape", () => setMaximized(false), { enabled: inApp && maximized });
   useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: inApp && !state.stopped });
   useHotkey(hotkeys["app.shortcuts"], () => setShowShortcuts(true));
+  useHotkey(hotkeys["field.leave"], () => {
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) el.blur();
+  });
+
+  /**
+   * A key pressed while the screen frame has focus. Screens are untrusted pages, so only view hotkeys
+   * act on it: never Send, Stop, the composer or Back to CLI. The frame never passes Ctrl or Cmd keys.
+   */
+  const onFrameKey = (e: KeyboardEvent) => {
+    if (!inApp || showShortcuts || confirming) return;
+    if (e.key === "Escape") return void (maximized && setMaximized(false));
+    const views: [AppHotkey, () => void, boolean][] = [
+      [hotkeys["layout.maximize"], () => setMaximized((m) => !m), true],
+      [hotkeys["screen.back"], () => stepScreen(-1), !question && state.screens.length > 0],
+      [hotkeys["screen.forward"], () => stepScreen(1), !question && state.screens.length > 0],
+      [hotkeys["app.shortcuts"], () => setShowShortcuts(true), true],
+    ];
+    for (const [h, run, on] of views) {
+      // Sequences (G G) are left out: a chord at a time is all the frame passes.
+      if (on && typeof h.hotkey === "string" && matchesKeyboardEvent(e, h.hotkey)) return run();
+    }
+  };
 
   return (
     <div className="app">
@@ -402,7 +441,7 @@ function AppBody({ connect }: { connect: boolean }) {
       {state.handover ? (
         <HandoverPage handover={state.handover} />
       ) : (
-        <div className="body" style={{ "--rail-w": `${railWidth}px` } as CSSProperties}>
+        <div className={maximized ? "body max" : "body"} style={{ "--rail-w": `${railWidth}px` } as CSSProperties}>
           {state.threadId ? (
             <Rail
               key={state.threadId}
@@ -442,6 +481,9 @@ function AppBody({ connect }: { connect: boolean }) {
                   nav={previewed ? undefined : nav}
                   hidden={previewed !== null || inCompare}
                   onCompare={openCompare}
+                  onMaximize={() => setMaximized((m) => !m)}
+                  onFrameKey={onFrameKey}
+                  maximized={maximized}
                   draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
                 />
               )}
@@ -464,6 +506,9 @@ function AppBody({ connect }: { connect: boolean }) {
                 <ScreenPane
                   key={previewed.id}
                   onCompare={openCompare}
+                  onMaximize={() => setMaximized((m) => !m)}
+                  onFrameKey={onFrameKey}
+                  maximized={maximized}
                   screen={previewed}
                   disabled
                   onSend={() => {}}

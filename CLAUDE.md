@@ -1,0 +1,4 @@
+- Typecheck with `npm run typecheck`, which covers both the server and web configs.
+- Run `npm run build` before `npm run test:e2e`.
+- Regenerate `docs/images` with `npm run docs:screenshots`.
+- Run `npm run build` once before `vc --dev`; server changes still need a vc restart.

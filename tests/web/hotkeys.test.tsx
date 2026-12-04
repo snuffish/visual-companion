@@ -45,6 +45,35 @@ describe("keyboard shortcuts", () => {
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
   });
 
+  it("F maximizes the screen by hiding the chat, F or Escape restores", () => {
+    const { container } = render(<App connect={false} />);
+    const body = container.querySelector(".body")!;
+    expect(body.classList.contains("max")).toBe(false);
+    press("f", "KeyF");
+    expect(body.classList.contains("max")).toBe(true);
+    press("f", "KeyF");
+    expect(body.classList.contains("max")).toBe(false);
+
+    press("f", "KeyF");
+    press("Escape", "Escape");
+    expect(body.classList.contains("max")).toBe(false);
+  });
+
+  it("Esc Esc leaves a text field; one Esc keeps it focused", () => {
+    const { container } = render(<App connect={false} />);
+    const field = document.createElement("textarea");
+    container.append(field);
+    field.focus();
+    const esc = () => {
+      fireEvent.keyDown(field, { key: "Escape", code: "Escape" });
+      fireEvent.keyUp(field, { key: "Escape", code: "Escape" });
+    };
+    esc();
+    expect(document.activeElement).toBe(field);
+    esc();
+    expect(document.activeElement).not.toBe(field);
+  });
+
   it("records a new binding, rejects one in use and saves the rebinding", () => {
     render(<App connect={false} />);
     pressQuestion();

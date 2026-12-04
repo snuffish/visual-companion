@@ -132,6 +132,9 @@ export function reduce(s: State, a: Action): State {
       return { ...s, stopped: true, cards: [], screen: null, sentScreen: null, busy: false, resumable: a.resumable ?? false };
     case "error":
       return { ...s, error: a.message };
+    case "dev-reload":
+      // The connection reloads the page before this arrives here; nothing to keep.
+      return s;
     case "diff-requested":
       return { ...s, diffs: { ...s.diffs, [diffKey(a.before, a.after)]: { loading: true } } };
     case "screen-diff":

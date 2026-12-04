@@ -56,6 +56,8 @@ export class Connection {
       } catch {
         return;
       }
+      // `vc --dev` rebuilt the app or the screen runtime: load the new code. The server replays the session on reconnect.
+      if (m.type === "dev-reload") return void location.reload();
       if (m.type === "handover" || m.type === "server-stopped") this.serverStopped = true;
       // Resume or a new session after Claude Code stopped: the page is live again.
       else if (m.type === "hello") this.serverStopped = m.stopped === true;

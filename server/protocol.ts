@@ -178,6 +178,8 @@ export type ServerMsg =
   | { type: "session-settings"; settings: SessionSettings }
   /** Pixel diff of two screens, to the tab that asked; `error` when it could not be made. */
   | { type: "screen-diff"; before: string; after: string; diff?: ScreenDiffResult; error?: string }
+  /** `vc --dev` only: web/dist was rebuilt, so the page reloads itself. */
+  | { type: "dev-reload" }
   | { type: "session-export"; name?: string; html?: string; path?: string; error?: string };
 
 export type ScreenStatus = "sent" | "superseded" | "cancelled";

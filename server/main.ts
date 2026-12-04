@@ -6,6 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent } from "./agent.js";
 import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
+import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
 import { PERMISSION_MODES, type EffortLevel, type SessionSettings, type VcPermissionMode } from "./protocol.js";
 import { newSecret } from "./auth.js";
@@ -206,9 +207,14 @@ async function main(): Promise<number> {
     );
   installStopHandlers(process, shutdown);
 
-  server = new AppServer({ hub, key: newSecret(), screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content });
+  server = new AppServer({ hub, key: newSecret(), screenCap: newSecret(), webDist: join(root, "web", "dist"), contentDir: files.content, dev: args.dev });
   await server.listen(args.port);
   process.stdout.write(`Visual Companion: ${server.url}\n`);
+  if (args.dev) {
+    const app = server;
+    startDevWatch(root, () => app.reloadClients());
+    process.stdout.write("Dev mode: web/src rebuilds on save and the page reloads; restart vc for server/ changes.\n");
+  }
   if (args.fork) {
     process.stdout.write(`This app now continues session ${args.fork} as a fork. Stop using the original terminal session.\n`);
   }

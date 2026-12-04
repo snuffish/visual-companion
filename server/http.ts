@@ -27,6 +27,8 @@ export type AppServerOptions = {
   screenCap: string;
   webDist: string;
   contentDir: string;
+  /** `vc --dev`: read the screen runtime fresh for every screen instead of once. */
+  dev?: boolean;
 };
 
 const FORBIDDEN_PAGE =
@@ -150,11 +152,17 @@ export class AppServer {
   }
 
   private loadRuntime(): { css: string; js: string } {
-    if (!this.runtime) {
+    if (!this.runtime || this.opts.dev) {
       const dir = join(this.opts.webDist, "runtime");
       this.runtime = { css: readFileSync(join(dir, "frame.css"), "utf8"), js: readFileSync(join(dir, "runtime.js"), "utf8") };
     }
     return this.runtime;
+  }
+
+  /** `vc --dev`: tells every open page that web/dist changed, so it reloads with the new build. */
+  reloadClients(): void {
+    const msg = JSON.stringify({ type: "dev-reload" });
+    for (const ws of this.wss.clients) ws.send(msg);
   }
 
   private onSocket(ws: WebSocket): void {
