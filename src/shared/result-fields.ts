@@ -71,10 +71,6 @@ export type ResultField<K extends ResultFieldName> = {
   check: (raw: unknown) => ResultFieldValues[K] | undefined;
   /** Put back on the next version of the screen (CarriedState). */
   carries: boolean;
-  /** Choice values the field names, so `labels` may title them. */
-  names?: (v: NonNullable<ResultFieldValues[K]>) => string[];
-  /** Footer summary next to Send. `pick`: right after "Picked:"; `end`: after comments. */
-  summary?: { slot: "pick" | "end"; text: (v: NonNullable<ResultFieldValues[K]>, label: (choice: string) => string) => string };
   /**
    * decisions.md and the decision record. `item`: a bullet after Picked; `table`: lines after the
    * message (the record puts `### heading` over them). `inRecord: false` leaves the item out of the record.
@@ -83,6 +79,17 @@ export type ResultField<K extends ResultFieldName> = {
   inRecord?: boolean;
   /** The HTML export. `item`: an `<li>` after Recommended; `block`: after the message; `tail`: after comments. */
   html?: (v: NonNullable<ResultFieldValues[K]>, p: PickNames, kit: HtmlKit) => { item?: string; block?: string; tail?: string };
+};
+
+/**
+ * What the screen runtime needs of a field: the options it names and its footer summary. Kept apart
+ * from the descriptors (FIELD_VIEWS), so the runtime bundle carries these and not the checks or renderers.
+ */
+export type FieldView<K extends ResultFieldName> = {
+  /** Choice values the field names, so `labels` may title them. */
+  names?: (v: NonNullable<ResultFieldValues[K]>) => string[];
+  /** Footer summary next to Send. `pick`: right after "Picked:"; `end`: after comments. */
+  summary?: { slot: "pick" | "end"; text: (v: NonNullable<ResultFieldValues[K]>, label: (choice: string) => string) => string };
 };
 
 // --- checks -----------------------------------------------------------------------------------
@@ -147,6 +154,23 @@ export function mixText(p: { mix?: Record<string, string> } & PickNames): string
     .join(", ");
 }
 
+// --- what the runtime reads: one entry per field, in the order the footer lists them ---------------
+
+const count = (n: number, word: string, suffix = "") => (n ? `${plural(n, word)}${suffix}` : "");
+
+/** Every field must have an entry (the type says so), even an empty one. */
+export const FIELD_VIEWS: { [K in ResultFieldName]: FieldView<K> } = {
+  mix: { names: (v) => Object.values(v), summary: { slot: "pick", text: (v, label) => Object.entries(v).map(([part, choice]) => `${part} from ${label(choice)}`).join(", ") } },
+  mixSeen: { summary: { slot: "pick", text: () => "shown combined" } },
+  verdict: {},
+  drawings: { summary: { slot: "end", text: (v) => count(v.length, "drawing") } },
+  scores: { names: (v) => Object.keys(v), summary: { slot: "end", text: (v) => count(Object.keys(v).length, "option", " scored") } },
+  edits: { names: (v) => v.flatMap((e) => (e.choice ? [e.choice] : [])), summary: { slot: "end", text: (v) => count(v.length, "edit") } },
+  tokens: { summary: { slot: "end", text: (v) => count(Object.keys(v).length, "token") } },
+  viewport: { summary: { slot: "end", text: (v) => `${v} px` } },
+  theme: { summary: { slot: "end", text: () => "dark" } },
+};
+
 // --- the fields -------------------------------------------------------------------------------
 
 const mix = {
@@ -156,8 +180,6 @@ const mix = {
     const m = checkEntries(raw, "mix").map(([k, v]) => [checkStr(k, CAPS.label, "mix part"), checkStr(v, CAPS.label, `mix ${k}`)] as const);
     return m.length ? Object.fromEntries(m) : undefined;
   },
-  names: (v) => Object.values(v),
-  summary: { slot: "pick", text: (v, label) => Object.entries(v).map(([part, choice]) => `${part} from ${label(choice)}`).join(", ") },
   log: (v, p) => {
     const text = mixText({ mix: v, labels: p.labels });
     return text ? { item: `- **Mixed in:** ${text}` } : {};
@@ -240,7 +262,6 @@ const drawings = {
     });
     return shapes.length ? shapes : undefined;
   },
-  summary: { slot: "end", text: (v) => (v.length ? plural(v.length, "drawing") : "") },
   html: (v, _p, kit) => {
     if (!Array.isArray(v) || !v.length) return {};
     const end = (sel: string | undefined) => (sel ? `<code>${kit.esc(sel)}</code>` : "(nothing)");
@@ -268,8 +289,6 @@ const scores = {
     });
     return rows.length ? Object.fromEntries(rows) : undefined;
   },
-  names: (v) => Object.keys(v),
-  summary: { slot: "end", text: (v) => (Object.keys(v).length ? `${plural(Object.keys(v).length, "option")} scored` : "") },
   log: (v, p) => {
     const lines = scoreTable({ scores: v, labels: p.labels });
     return lines.length ? { table: { heading: "Scores", lines } } : {};
@@ -295,7 +314,6 @@ const mixSeen = {
     if (raw !== true) throw new Error("mixSeen must be true or false");
     return true;
   },
-  summary: { slot: "pick", text: () => "shown combined" },
   log: () => ({ item: "- **Combined:** seen in the screen before sending" }),
   html: () => ({ item: "<li><b>Combined:</b> seen in the screen before sending</li>" }),
 } satisfies ResultField<"mixSeen">;
@@ -316,8 +334,6 @@ const edits = {
     });
     return list.length ? list : undefined;
   },
-  names: (v) => v.flatMap((e) => (e.choice ? [e.choice] : [])),
-  summary: { slot: "end", text: (v) => (v.length ? plural(v.length, "edit") : "") },
   log: (v) => {
     const quote = (s: string) => `“${oneLine(s)}”`;
     const lines = v.map((e) => `- ${quote(e.before)} → ${quote(e.after)} (\`${e.selector}\`${e.choice ? `, option \`${e.choice}\`` : ""})`);
@@ -346,7 +362,6 @@ const tokens = {
     });
     return list.length ? Object.fromEntries(list) : undefined;
   },
-  summary: { slot: "end", text: (v) => (Object.keys(v).length ? plural(Object.keys(v).length, "token") : "") },
   log: (v) => {
     const list = Object.entries(v).map(([k, val]) => `\`${k}: ${val}\``);
     return list.length ? { item: `- **Tokens:** ${list.join(", ")}` } : {};
@@ -364,7 +379,6 @@ const viewport = {
     if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 200 || raw > 4000) throw new Error("viewport must be a width in px from 200 to 4000");
     return raw;
   },
-  summary: { slot: "end", text: (v) => `${v} px` },
   log: (v) => ({ item: `- **Viewport:** ${v} px wide` }),
   html: (v) => ({ item: `<li><b>Viewport:</b> ${v} px wide</li>` }),
 } satisfies ResultField<"viewport">;
@@ -377,7 +391,6 @@ const theme = {
     if (raw !== "dark") throw new Error("theme must be light or dark");
     return raw;
   },
-  summary: { slot: "end", text: () => "dark" },
   log: () => ({ item: "- **Theme:** dark" }),
   html: () => ({ item: "<li><b>Theme:</b> dark</li>" }),
 } satisfies ResultField<"theme">;
@@ -409,26 +422,27 @@ export function carriedFields(v: ResultFieldValues): Pick<ResultFieldValues, Car
   return out as Pick<ResultFieldValues, CarriedFieldName>;
 }
 
-/** Choice values the optional fields name (mixed-in options, scored options). */
+type AnyView = { names?: (v: unknown) => string[]; summary?: { slot: "pick" | "end"; text: (v: unknown, label: (choice: string) => string) => string } };
+const views = Object.entries(FIELD_VIEWS) as [ResultFieldName, AnyView][];
+
+/** Choice values the optional fields name (mixed-in options, scored options, edited ones). */
 export function namedChoices(v: ResultFieldValues): string[] {
-  return fields.flatMap((f) => {
-    const x = v[f.name];
-    return x === undefined || !f.names ? [] : (f.names as (v: unknown) => string[])(x);
+  return views.flatMap(([name, view]) => (v[name] === undefined || !view.names ? [] : view.names(v[name])));
+}
+
+/** Footer summary parts of the optional fields in `slot`. */
+export function summaryParts(v: Partial<Record<ResultFieldName, unknown>>, slot: "pick" | "end", label: (choice: string) => string): string[] {
+  return views.flatMap(([name, view]) => {
+    const x = v[name];
+    if (x === undefined || x === null || view.summary?.slot !== slot) return [];
+    const t = view.summary.text(x, label);
+    return t ? [t] : [];
   });
 }
 
 type Present = { field: AnyField; value: unknown };
 const present = (v: Partial<Record<ResultFieldName, unknown>>): Present[] =>
   fields.flatMap((field) => (v[field.name] === undefined || v[field.name] === null ? [] : [{ field, value: v[field.name] }]));
-
-/** Footer summary parts of the optional fields in `slot`. */
-export function summaryParts(v: Partial<Record<ResultFieldName, unknown>>, slot: "pick" | "end", label: (choice: string) => string): string[] {
-  return present(v).flatMap(({ field, value }) => {
-    if (field.summary?.slot !== slot) return [];
-    const t = (field.summary.text as (v: unknown, l: typeof label) => string)(value, label);
-    return t ? [t] : [];
-  });
-}
 
 /** decisions.md and decision record lines of the optional fields of a logged pick. */
 export function logParts(p: Partial<Record<ResultFieldName, unknown>> & PickNames, opts: { record?: boolean } = {}): { items: string[]; tables: { heading: string; lines: string[] }[] } {
