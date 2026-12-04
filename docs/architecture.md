@@ -97,7 +97,11 @@ Each run also appends to `screens.jsonl` in its app-session folder: a `shown` li
 - mix and match;
 - a new version starting from the earlier answer, with the compare modes and a real pixel diff;
 - an approval card answered in the page;
-- Save to repo with its folder card.
+- Save to repo with its folder card;
+- the Live pane on a fixture dev server that refuses framing (`tests/e2e/fixture-app.ts`): its CSP'd script and reload WebSocket through the live port, route changes, Dark, and Comment, Draw and Pick on two pages sent as one chat message with a crop;
+- notes in the compare view sent as one chat message with a crop.
+
+`tests/spikes/d0-sdk.test.ts` runs the real SDK `query()` against `tests/spikes/fake-cli.mjs`, a stand-in Claude Code on the SDK's stdin/stdout protocol: what `canUseTool` and an MCP tool handler learn about a subagent's call, and that `stopTask` sends its own `stop_task` request (phase D's D0).
 
 `tests/plugin/plugin-load.test.ts` starts a real Claude Code child with the plugin and a prompt that never yields (no model turn, no tokens), in a fresh temp folder, and checks `supportedCommands()`. It runs only with `VC_PLUGIN_SMOKE=1`, since it needs `claude` and the token file. On 2026-12-04 (SDK 0.3.335) it listed the skill as `vc:redesign` with `settingSources: ["user"]` (an untrusted folder) and with all three sources, so the plugin loads whether or not the user trusts the folder. It now expects all four skills, `vc:redesign`, `vc:explain`, `vc:triage` and `vc:suggest`, under both settings.
 
