@@ -1,0 +1,22 @@
+[
+  {
+    "tag_name": "v5.1.0",
+    "name": "5.1.0",
+    "body": "Features and fixes. No breaking changes."
+  },
+  {
+    "tag_name": "v5.0.0",
+    "name": "5.0.0",
+    "body": "Breaking changes:\n- `req.param(name)` is removed: use `req.params`, `req.body` or `req.query`.\n- Path patterns use path-to-regexp 8: a wildcard needs a name, `/*splat` instead of `/*`.\n- Node.js 18 or newer."
+  },
+  {
+    "tag_name": "v4.21.2",
+    "name": "4.21.2",
+    "body": "Fixes."
+  },
+  {
+    "tag_name": "v4.17.0",
+    "name": "4.17.0",
+    "body": "Older than the installed version; the skill leaves it out."
+  }
+]
