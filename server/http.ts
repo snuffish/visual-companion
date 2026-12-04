@@ -182,8 +182,11 @@ export class AppServer {
         client.send({ type: "error", message: (e as Error).message });
       }
     });
-    // ws closes the socket itself (e.g. 1009 over maxPayload); without a listener the error would crash the server.
-    ws.on("error", () => ws.terminate());
+    // Without a listener the error would crash the server. ws already closes the socket itself
+    // (e.g. a 1009 close frame over maxPayload, with a timer that destroys it if the peer never
+    // answers); terminate() here would destroy it before that frame is written, and the client
+    // would see 1006 instead of the reason.
+    ws.on("error", () => {});
     ws.on("close", () => this.opts.hub.disconnect(client));
   }
 
