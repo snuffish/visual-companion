@@ -15,16 +15,19 @@ const RESTORABLE = new Set<string>(["switch", "stopped", "tab-lost"]);
  * A shown line with no closed line is a screen that was still waiting when vc died.
  */
 export type ScreenLogLine =
-  /** `via: "cli"`: sent by `vc show` from a terminal, not by this session's Claude. */
-  | { t: "shown"; id: string; file: string; path: string; session: string; at: number; via?: "cli" }
+  /** `via: "cli"`: sent by `vc show` from a terminal, not by this session's Claude. `asker: "subagent"`: a subagent showed it. `done`: brought back after a restart already answered or closed. */
+  | { t: "shown"; id: string; file: string; path: string; session: string; at: number; via?: "cli"; asker?: "subagent"; done?: true }
   | { t: "closed"; id: string; status: ScreenStatus; reason?: CancelReason; at: number }
   /** This run's session continues `from` (a fork, or --continue after a hand-over): its history is this one's too. */
   | { t: "continues"; session: string; from: string; at: number };
 
 export type FoundScreens = {
-  /** Screens shown under the session, oldest first, whose files still exist. */
-  screens: { file: string; path: string }[];
-  /** The last one was still waiting for the user when vc stopped. */
+  /**
+   * Screens shown under the session, oldest first, whose files still exist. `waiting`: it still waited
+   * for the user when vc stopped (main's screens only: a subagent's caller is gone); `at`: when it was shown.
+   */
+  screens: { file: string; path: string; waiting?: true; at?: number }[];
+  /** At least one of them was still waiting. */
   pending: boolean;
 };
 
@@ -88,7 +91,7 @@ export function screenCounts(roots: string[]): Map<string, number> {
  * otherwise reach this session's Claude as a message.
  */
 export function findScreens(roots: string[], sessionId: string): FoundScreens {
-  const shown: { file: string; path: string; closed: ScreenLogLine | undefined }[] = [];
+  const shown: { file: string; path: string; at: number; subagent: boolean; done: boolean; closed: ScreenLogLine | undefined }[] = [];
   const seen = new Set<string>();
   const bases = visualCompanionDirs(roots);
   const ours = savedByVc(bases);
@@ -107,14 +110,14 @@ export function findScreens(roots: string[], sessionId: string): FoundScreens {
       for (const l of lines) {
         if (l.t !== "shown" || l.via || l.session !== sessionId || typeof l.path !== "string" || seen.has(l.path) || !ours(l.path) || !existsSync(l.path)) continue;
         seen.add(l.path);
-        shown.push({ file: l.file, path: l.path, closed: closed.get(l.id) });
+        shown.push({ file: l.file, path: l.path, at: l.at, subagent: l.asker === "subagent", done: l.done === true, closed: closed.get(l.id) });
       }
     }
   }
-  const last = shown[shown.length - 1];
-  const end = last?.closed;
-  const pending = Boolean(last) && (!end || (end.t === "closed" && end.status === "cancelled" && RESTORABLE.has(end.reason ?? "")));
-  return { screens: shown.map(({ file, path }) => ({ file, path })), pending };
+  // Each asker had at most one open screen: every one still waiting comes back, not only the last.
+  const waits = (s: (typeof shown)[number]) => !s.subagent && !s.done && (!s.closed || (s.closed.t === "closed" && s.closed.status === "cancelled" && RESTORABLE.has(s.closed.reason ?? "")));
+  const screens = shown.map((s) => ({ file: s.file, path: s.path, ...(waits(s) ? { waiting: true as const, ...(typeof s.at === "number" ? { at: s.at } : {}) } : {}) }));
+  return { screens, pending: screens.some((s) => s.waiting) };
 }
 
 /** What Claude gets when the user answers a restored screen: no show_screen call is waiting for it. */

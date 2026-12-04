@@ -14,6 +14,7 @@ import {
 } from "@tanstack/react-hotkeys";
 import { useState, type ReactNode } from "react";
 import { DOUBLE_ESC_MS } from "../../shared/frame-protocol";
+import { PANE_KEYS } from "./pane-keys";
 
 /**
  * Every app shortcut, declared up front so the cheat sheet lists them all and the user can rebind them.
@@ -212,6 +213,23 @@ function ShortcutsBody({ onClose }: { onClose: () => void }) {
             </table>
           </section>
         ))}
+        <section>
+          <h5>Pane</h5>
+          <table>
+            <tbody>
+              {PANE_KEYS.map(({ key, name }) => (
+                <tr key={name}>
+                  <td className="shortcut-name">{name}</td>
+                  <td className="shortcut-keys">
+                    <span className="btn-key fixed" title="A key of the pane itself; it cannot be changed">
+                      {format(key)}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
         <p className="shortcuts-help" role="status">
           {problem ?? (recorder.isRecording ? "Press the new shortcut. Enter saves, Esc cancels, Backspace unassigns." : "Click a shortcut to change it.")}
         </p>
