@@ -29,7 +29,7 @@ beforeEach(async () => {
   writeFileSync(join(runtime, "frame.css"), "body{}");
   files = new SessionFiles(root, "app-session");
   hub = new Hub({ files, context: { cwd: "/repo", forkOf: null, sessionId: null }, screenUrl: (id) => server.screenUrl(id), graceMs: 50 });
-  server = new AppServer({ hub, screenCap: CAP, webDist: web, runtimeDist: runtime, contentDir: files.content });
+  server = new AppServer({ hub, screenCap: CAP, webDist: web, runtimeDist: runtime });
   port = await server.listen(0);
   base = `http://127.0.0.1:${port}`;
 });
@@ -147,15 +147,17 @@ describe("server/http.ts headers", () => {
   it("screen route needs the screen cap", async () => {
     void hub.screens.show("a.html", "<p>x</p>");
     const id = hub.screens.current()!.id;
-    expect((await sget(`/cap/${"k".repeat(32)}/${id}`)).status).toBe(403);
-    expect((await sget(`/cap/${CAP}/unknown-id`)).status).toBe(404);
+    expect((await sget(`/cap/${"k".repeat(32)}/${id}/`)).status).toBe(403);
+    expect((await sget(`/cap/${CAP}/unknown-id/`)).status).toBe(404);
+    // Without the slash, relative files/ would resolve outside the screen's folder.
+    expect((await sget(`/cap/${CAP}/${id}`)).status).toBe(404);
     hub.screens.cancel("stopped");
   });
   it("the app port no longer serves screens; the screen port serves nothing else", async () => {
     void hub.screens.show("a.html", "<p>x</p>");
     const id = hub.screens.current()!.id;
-    expect((await get(`/cap/${CAP}/${id}`)).status).toBe(404);
-    expect((await sget(`/cap/${CAP}/${id}`)).status).toBe(200);
+    expect((await get(`/cap/${CAP}/${id}/`)).status).toBe(404);
+    expect((await sget(`/cap/${CAP}/${id}/`)).status).toBe(200);
     expect((await sget("/")).status).toBe(404);
     expect((await sget("/assets/app.js")).status).toBe(404);
     hub.screens.cancel("stopped");
@@ -170,16 +172,35 @@ describe("server/http.ts files", () => {
     symlinkSync(join(files.dir, "outside.txt"), join(files.content, "link.txt"));
     writeFileSync(join(files.content, "hard-src.txt"), "h");
     linkSync(join(files.content, "hard-src.txt"), join(files.content, "hard.txt"));
-    const f = (n: string) => sget(`/cap/${CAP}/files/${n}`).then((r) => r.status);
+    void hub.screens.show("a.html", '<img src="files/shot.png">');
+    const id = hub.screens.current()!.id;
+    const f = (n: string) => sget(`/cap/${CAP}/${id}/files/${n}`).then((r) => r.status);
     expect(await f("shot.png")).toBe(200);
+    // The screen's relative files/ resolves to this route.
+    expect(new URL("files/shot.png", server.screenUrl(id)).href).toBe(`${server.screenOrigin}/cap/${CAP}/${id}/files/shot.png`);
     // Same origin as the screen frame that shows them, so same-origin CORP holds.
-    expect((await sget(`/cap/${CAP}/files/shot.png`)).headers.get("cross-origin-resource-policy")).toBe("same-origin");
-    expect((await sget(`/cap/wrong-cap/files/shot.png`)).status).toBe(403);
+    expect((await sget(`/cap/${CAP}/${id}/files/shot.png`)).headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect((await sget(`/cap/wrong-cap/${id}/files/shot.png`)).status).toBe(403);
+    expect((await sget(`/cap/${CAP}/unknown-id/files/shot.png`)).status).toBe(404);
+    expect((await sget(`/cap/${CAP}/files/shot.png`)).status).toBe(404);
     expect(await f("..%2Foutside.txt")).toBe(404);
     expect(await f(".secret")).toBe(404);
     expect(await f("link.txt")).toBe(404);
     expect(await f("hard.txt")).toBe(404);
     expect([403, 404]).toContain(await f(""));
+    hub.screens.cancel("stopped");
+  });
+  it("a screen brought back from an earlier run reads files from that run's folder", async () => {
+    const old = new SessionFiles(tempDir(), "earlier-run");
+    const path = old.writeScreen("lantern-v5.html", '<img src="files/1.png">');
+    writeFileSync(join(old.content, "1.png"), "old");
+    // This run pasted its own 1.png: the restored screen must still get the earlier run's.
+    writeFileSync(join(files.content, "1.png"), "new");
+    hub.restoreScreens({ screens: [{ file: "lantern-v5.html", path }], pending: false });
+    const id = hub.screens.history()[0]!.id;
+    const r = await get(new URL("files/1.png", server.screenUrl(id)).href);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe("old");
   });
   it("assets: traversal gets 404", async () => {
     expect((await get("/assets/app.js")).status).toBe(200);
@@ -226,7 +247,7 @@ describe("server/http.ts dev mode", () => {
     expect(await screenHtml()).toContain("window.vcRuntime=1");
 
     await server.close();
-    server = new AppServer({ hub, screenCap: CAP, webDist, runtimeDist, contentDir: files.content, dev: true });
+    server = new AppServer({ hub, screenCap: CAP, webDist, runtimeDist, dev: true });
     port = await server.listen(0);
     base = `http://127.0.0.1:${port}`;
     expect(await screenHtml()).toContain("window.vcRuntime=2");

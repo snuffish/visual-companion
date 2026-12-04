@@ -10,14 +10,14 @@ export type ExportInput = {
   cwd: string;
   session: string | null;
   date: Date;
-  /** Every screen shown, oldest first, with the HTML Claude wrote. */
-  screens: { file: string; html: string }[];
+  /** Every screen shown, oldest first, with the HTML Claude wrote; `dir` holds its `files/` (default `contentDir`). */
+  screens: { file: string; html: string; dir?: string }[];
   /** results.jsonl lines: this run's and those of the runs this session continues. */
   lines: LogLine[];
   contracts: Contract[];
   /** The screen frame's CSS, so each screen looks as it did in the pane. */
   frameCss: string;
-  /** Where `files/<name>` images of the screens live; they are inlined. */
+  /** Where `files/<name>` images of this run's screens live; they are inlined. */
   contentDir: string;
   /** The app-session folder: drawing crops under its `drawings/` are inlined. */
   sessionDir: string;
@@ -50,10 +50,10 @@ export function markTags(html: string, attr: string, values: string[], cls: stri
 }
 
 /** The screen as a static document: frame CSS, picks marked, images inlined, no scripts, no network. */
-function staticScreen(html: string, pick: PickLine | null, input: ExportInput): string {
+function staticScreen(html: string, filesDir: string, pick: PickLine | null, input: ExportInput): string {
   let body = markTags(html, "data-choice", pick?.choices ?? [], "selected");
   body = body.replace(/(<img\b[^>]*\ssrc=")files\/([^"]+)"/g, (m, head: string, name: string) => {
-    const data = inlineImage(input.contentDir, name);
+    const data = inlineImage(filesDir, name);
     return data ? `${head}${data}"` : m;
   });
   const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">`;
@@ -144,7 +144,7 @@ export function renderExport(input: ExportInput): string {
       const build = approved.get(s.file);
       return `<section class="screen" id="s${i + 1}">
 <h2>${i + 1}. ${esc(s.file)}</h2>
-<iframe sandbox title="${esc(s.file)}" loading="lazy" srcdoc="${esc(staticScreen(s.html, pick, input))}"></iframe>
+<iframe sandbox title="${esc(s.file)}" loading="lazy" srcdoc="${esc(staticScreen(s.html, s.dir ?? input.contentDir, pick, input))}"></iframe>
 ${pick ? answer(pick, input.sessionDir) : '<p class="muted">Not sent: Claude moved on, or the user left this screen.</p>'}
 ${build ? `<p><b>Build approved</b>${typeof build.head === "string" ? ` at <code>${esc(build.head.slice(0, 12))}</code>` : ""}.</p>` : ""}
 </section>`;

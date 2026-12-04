@@ -482,10 +482,10 @@ export class Hub {
   exportSession(): Extract<ServerMsg, { type: "session-export" }> {
     try {
       const { files, context } = this.opts;
-      const screens: { file: string; html: string }[] = [];
+      const screens: { file: string; html: string; dir?: string }[] = [];
       for (const card of this.screens.history()) {
         const html = this.screens.html(card.id);
-        if (html !== null && !GENERATED_SCREEN.test(card.file)) screens.push({ file: card.file, html });
+        if (html !== null && !GENERATED_SCREEN.test(card.file)) screens.push({ file: card.file, html, dir: this.screens.filesDir(card.id) ?? undefined });
       }
       const date = new Date(this.clock.now());
       const html = renderExport({

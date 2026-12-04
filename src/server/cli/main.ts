@@ -261,7 +261,6 @@ async function main(): Promise<number> {
     screenCap: newSecret(),
     webDist: join(root, "dist", "web"),
     runtimeDist: join(root, "dist", "runtime"),
-    contentDir: files.content,
     dev: args.dev,
     cliShow: {
       token: cliToken,
