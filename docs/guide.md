@@ -116,6 +116,16 @@ Tools your permission rules don't already allow show up as a card in the chat:
 
 Every open tab sees the same cards; the first answer wins.
 
+## Subagents
+
+While Claude's subagents (the Agent tool) run, a bar above the message box says how many, names the newest, and shows its latest tool call. Background subagents keep the bar up after Claude's turn ends. Each Agent line in the chat names the subagent and has a **View ›** button.
+
+![The chat with two Agent lines and the bar above the message box: 1 agent running, Explore · Map the account settings page, reading Toolbar.tsx](images/subagent-bar.png)
+
+**View ›** opens the viewer. It lists every subagent of the session, newest first, with its status, time, tool calls and tokens. For the one you pick it shows the prompt, what the subagent wrote and each tool call as it runs. When the subagent ends you get its result (a foreground subagent) or its summary (a background one). Esc closes the viewer. vc keeps the last 300 steps of each subagent, and the list starts empty when you switch sessions.
+
+![The subagent viewer: a running Explore agent selected, with its notes and tool calls, and a finished general-purpose agent in the list](images/subagents.png)
+
 ## Model, effort and mode
 
 The menu in the top bar shows the model, the effort level and the permission mode in effect. Click it to switch any of them mid-session; the change applies from Claude's next response. **Default** goes back to what your settings say. Effort lists only the levels the selected model takes.

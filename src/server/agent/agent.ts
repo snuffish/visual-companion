@@ -20,7 +20,8 @@ import { translateSdkStream, type AgentSdkMessage } from "@tanstack/ai-claude-co
 import { Channel, normalizeResult, toAgentSdk } from "./agui.js";
 import { assertAccount, assertSubscription } from "../cli/env.js";
 import type { UsageUpdate } from "../session/hub.js";
-import { EFFORT_LEVELS, type EffortLevel, type ImageInput, type ModelOption, type RateLimit, type SlashCommandInfo, type UsageInfo } from "../../shared/protocol.js";
+import { EFFORT_LEVELS, type EffortLevel, type ImageInput, type ModelOption, type RateLimit, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol.js";
+import { SubagentTracker } from "./subagents.js";
 
 /** A plain string, or image blocks followed by the text when the user pasted images. */
 export function userContent(text: string, images: ImageInput[]): SDKUserMessage["message"]["content"] {
@@ -165,7 +166,14 @@ export type AgentEvents = {
   onUsage?: (update: UsageUpdate) => void;
   /** The slash commands and skills the session offers. */
   onCommands?: (commands: SlashCommandInfo[]) => void;
+  /** A subagent started, did something or ended. */
+  onSubagent?: (subagent: SubagentInfo) => void;
 };
+
+/** True for a message a subagent produced: it belongs to its Agent tool call, not to a turn. */
+export function isSubagentMessage(msg: SDKMessage): boolean {
+  return Boolean((msg as { parent_tool_use_id?: string | null }).parent_tool_use_id);
+}
 
 /** The SDK's model list as switcher options; effort levels vc does not know are dropped. */
 export function modelOptions(models: Awaited<ReturnType<Query["supportedModels"]>>): ModelOption[] {
@@ -216,6 +224,8 @@ export function buildOptions(cfg: AgentConfig): Options {
     settingSources: settingSourcesFor(cfg.resume ? (cfg.resume.fork ? cfg.resume.id : null) : cfg.forkOf, cfg.trusted),
     canUseTool: cfg.canUseTool,
     includePartialMessages: true,
+    // The subagent viewer shows what subagents write, not only their tool calls.
+    forwardSubagentText: true,
     // show_screen is allowed by CardBroker.canUseTool when mcpServer.source is "sdk"; a bare
     // allowedTools entry would shadow canUseTool (SDK warning CLAUDE_SDK_CAN_USE_TOOL_SHADOWED).
     mcpServers: { vc: cfg.mcp },
@@ -255,12 +265,15 @@ export class Agent {
   /** Turns translate one after another so their chunks never interleave. */
   private tail: Promise<void> = Promise.resolve();
   sessionId: string | null = null;
+  private subagents: SubagentTracker;
 
   constructor(
     private cfg: AgentConfig,
     private events: AgentEvents,
     private queryFn: QueryFn = sdkQuery as QueryFn,
-  ) {}
+  ) {
+    this.subagents = new SubagentTracker((s) => this.events.onSubagent?.(s));
+  }
 
   private async *input(): AsyncIterable<SDKUserMessage> {
     while (!this.closed) {
@@ -348,9 +361,12 @@ export class Agent {
           this.events.onSessionId(msg.session_id);
         }
         this.onUsageMessage(msg);
+        this.subagents.handle(msg);
         // A turn the CLI started on its own (a finished background task, a notice a fork carried over),
         // or output after a stray result closed the waiting turn: give it a run, so it shows and counts as busy.
-        const head = this.turns[0] ?? (msg.type === "assistant" || msg.type === "stream_event" ? this.openTurn() : undefined);
+        // A background subagent's output is not a turn: it has no result to end one.
+        const opens = (msg.type === "assistant" || msg.type === "stream_event") && !isSubagentMessage(msg);
+        const head = this.turns[0] ?? (opens ? this.openTurn() : undefined);
         if (head) {
           head.chan.push(toAgentSdk(normalizeResult(msg)));
           if (msg.type === "result") {
@@ -361,9 +377,11 @@ export class Agent {
         if (msg.type === "result") this.setBusy(false);
       }
       this.abortTurns(new Error("Claude Code stopped."));
+      this.subagents.stopAll();
       this.events.onExit();
     } catch (e) {
       this.abortTurns(e as Error);
+      this.subagents.stopAll();
       if (this.closed) this.events.onExit();
       else this.events.onExit(e as Error);
     }

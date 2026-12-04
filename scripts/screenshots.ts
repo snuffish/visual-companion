@@ -290,6 +290,41 @@ const intro = (hub: Hub, brief: string, reply: string, tools: string[] = []) => 
 
 const signal = () => new AbortController().signal;
 
+/** Two subagents started by one turn: one done with its result, one still reading files. */
+function subagents(hub: Hub): void {
+  const now = Date.now();
+  const chunk = (c: Record<string, unknown>) => hub.onAgentChunk({ timestamp: now, ...c } as never);
+  hub.setBusy(true);
+  chunk({ type: "RUN_STARTED", runId: "shot", threadId: hub.threadId });
+  chunk({ type: "TEXT_MESSAGE_START", messageId: "m1", role: "assistant" });
+  chunk({ type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: "I'll split the review: one agent per half." });
+  chunk({ type: "TEXT_MESSAGE_END", messageId: "m1" });
+  for (const [id, description, subagent_type] of [["c1", "Review the checkout flow", "general-purpose"], ["c2", "Map the account settings page", "Explore"]]) {
+    const input = { description, subagent_type, prompt: "…" };
+    chunk({ type: "TOOL_CALL_START", toolCallId: id, toolCallName: "Agent", parentMessageId: "m1" });
+    chunk({ type: "TOOL_CALL_END", toolCallId: id, toolCallName: "Agent", input });
+  }
+  chunk({ type: "TOOL_CALL_RESULT", toolCallId: "c1", messageId: "r1", content: "" });
+  const base = { parentId: null, background: false, summary: null, droppedSteps: 0 };
+  hub.updateSubagent({
+    ...base, id: "t1", toolUseId: "c1", description: "Review the checkout flow", agentType: "general-purpose", prompt: "Review **orders/checkout.ts** for double charges.", status: "completed",
+    startedAt: now - 95_000, endedAt: now - 20_000, tokens: 41_200, toolUses: 14,
+    result: "No double charge: `placeOrder` disables the button before `charge` runs.\n\n- `orders/checkout.ts:42` sets `pending`\n- `payments/stripe.ts:18` is idempotent on the order id",
+    steps: [{ kind: "text", text: "Starting from placeOrder." }, { kind: "tool", id: "a", name: "Read", detail: "web/src/orders/checkout.ts", status: "done" }, { kind: "tool", id: "b", name: "Grep", detail: "charge\\(", status: "done" }],
+  });
+  hub.updateSubagent({
+    ...base, id: "t2", toolUseId: "c2", description: "Map the account settings page", agentType: "Explore", prompt: "List the components of the account settings page and who renders them.", status: "running",
+    startedAt: now - 48_000, endedAt: null, tokens: 18_900, toolUses: 6, result: null,
+    steps: [
+      { kind: "text", text: "Starting with the page component." },
+      { kind: "tool", id: "x1", name: "Glob", detail: "web/src/settings/**/*.tsx", status: "done" },
+      { kind: "tool", id: "x2", name: "Read", detail: "web/src/settings/AccountPage.tsx", status: "done" },
+      { kind: "text", text: "The page renders **Toolbar** and three sections; checking where Toolbar comes from." },
+      { kind: "tool", id: "x3", name: "Read", detail: "web/src/components/Toolbar.tsx", status: "running" },
+    ],
+  });
+}
+
 const STAGES: Stage[] = [
   {
     name: "screen",
@@ -501,6 +536,18 @@ const STAGES: Stage[] = [
     setup: (hub) => {
       intro(hub, "Help me order the dashboard widgets", "On screen: the four widgets as a ranked list next to a live mockup.");
       void hub.screens.show("widgets.html", RANK);
+    },
+  },
+  {
+    name: "subagent-bar",
+    clip: { x: 0, y: 40, width: 380, height: 860 },
+    setup: subagents,
+  },
+  {
+    name: "subagents",
+    setup: subagents,
+    after: async (page) => {
+      await page.getByRole("button", { name: /1 agent running/ }).click();
     },
   },
   {

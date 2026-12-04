@@ -8,7 +8,7 @@ import { realClock, type Clock } from "../cli/lifecycle.js";
 import { CardBroker } from "../agent/permissions.js";
 import type { UIMessage } from "@tanstack/ai";
 import { SESSION_ID } from "./history.js";
-import { CAPS, EFFORT_LEVELS, EMPTY_USAGE, PERMISSION_MODES, type EffortLevel, type ModelOption, type SessionSettings, type VcPermissionMode, type SessionSummary, type SessionMatch, type AuthState, type ClientMsg, type ScreenDiffResult, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type UsageInfo } from "../../shared/protocol.js";
+import { CAPS, EFFORT_LEVELS, EMPTY_USAGE, PERMISSION_MODES, type EffortLevel, type ModelOption, type SessionSettings, type VcPermissionMode, type SessionSummary, type SessionMatch, type AuthState, type ClientMsg, type ScreenDiffResult, type Handover, type ImageInput, type RateLimit, type ServerMsg, type SessionContext, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol.js";
 
 /** One reading from the agent: fields to overwrite, and/or one rate-limit window. */
 export type UsageUpdate = { fields?: Partial<Omit<UsageInfo, "rateLimits">>; rateLimit?: RateLimit };
@@ -124,6 +124,8 @@ export class Hub {
   private busy = false;
   private usage: UsageInfo = EMPTY_USAGE;
   private commands: SlashCommandInfo[] = [];
+  /** This session's subagents by task id, in start order. */
+  private subagents = new Map<string, SubagentInfo>();
   private handover: Handover | null = null;
   private stopped = false;
 
@@ -232,6 +234,7 @@ export class Hub {
       contract: this.contracts.status(),
       resumable: this.resumable,
       settings: this.sessionSettings(),
+      subagents: [...this.subagents.values()],
     };
   }
 
@@ -355,6 +358,7 @@ export class Hub {
     this.auth = "starting";
     this.usage = EMPTY_USAGE;
     this.commands = [];
+    this.subagents = new Map();
     this.stopped = false;
     if (this.busy) {
       this.busy = false;
@@ -561,6 +565,12 @@ export class Hub {
   notice(text: string): void {
     this.transcript.addNotice(text);
     this.broadcastSnapshot();
+  }
+
+  /** A subagent started or changed: every tab gets the new entry. */
+  updateSubagent(subagent: SubagentInfo): void {
+    this.subagents.set(subagent.id, subagent);
+    this.broadcast({ type: "subagent", subagent });
   }
 
   setCommands(commands: SlashCommandInfo[]): void {

@@ -11,6 +11,7 @@ import type { ContentPart } from "@tanstack/ai";
 import { ApprovalCardView } from "./chat/ApprovalCard";
 import { ChatItem, partText } from "./chat/ChatItem";
 import { Composer } from "./chat/Composer";
+import { SubagentBar, SubagentPanel } from "./chat/Subagents";
 import { TrustCardView } from "./chat/TrustCard";
 import { BackToCliDialog } from "./chrome/BackToCliDialog";
 import { HandoverPage } from "./chrome/HandoverPage";
@@ -55,6 +56,16 @@ function Rail(props: {
   }, [state.busy]);
   const working = state.busy && !state.cards.length && !state.screen;
   const stop = () => send({ type: "interrupt" });
+  /** The subagent viewer: closed, or open on a task id (null picks the newest). */
+  const [agentView, setAgentView] = useState<{ id: string | null } | null>(null);
+  const agentByCall = useMemo(() => new Map(state.subagents.flatMap((s) => (s.toolUseId ? [[s.toolUseId, s.id] as const] : []))), [state.subagents]);
+  const openAgent = useCallback(
+    (toolCallId: string) => {
+      const id = agentByCall.get(toolCallId);
+      return id ? () => setAgentView({ id }) : undefined;
+    },
+    [agentByCall],
+  );
 
   // Follow new output only while the reader is at the bottom; scrolling up to read history unpins it.
   const pinned = useRef(true);
@@ -115,6 +126,7 @@ function Rail(props: {
             results={results}
             live={state.busy && i === messages.length - 1}
             onRewind={canRewind && m.role === "user" ? () => rewind(m) : undefined}
+            onOpenAgent={openAgent}
           />
         ))}
         {state.cards.map((card: Card) =>
@@ -129,6 +141,10 @@ function Rail(props: {
         {working && <Working messages={messages} results={results} since={since} onStop={stop} />}
         <div ref={chatEnd} />
       </div>
+      <SubagentBar subagents={state.subagents} onOpen={(id) => setAgentView({ id })} />
+      {agentView && (
+        <SubagentPanel subagents={state.subagents} selected={agentView.id} onSelect={(id) => setAgentView({ id })} onClose={() => setAgentView(null)} />
+      )}
       <Composer
         disabled={!props.live}
         value={props.draft}

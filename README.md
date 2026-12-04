@@ -37,6 +37,8 @@ vc decisions [--all]                # print this repo's decision log
 
 The menu in the top bar switches the model, the effort level and the permission mode mid-session (`default`, `acceptEdits`, `plan` or `auto`; `bypassPermissions` is never offered). The choice carries over to a rewind, a fork, a new session and a resume.
 
+While Claude's subagents run, a bar above the message box shows them; **View ›** there or on an Agent line in the chat opens a viewer with each subagent's tool calls, notes and result (see the [guide](docs/guide.md#subagents)).
+
 **⇩ Export** in the top bar downloads the session as one self-contained HTML file to share: every screen with your picks marked, and what you sent on each (see the [guide](docs/guide.md#exporting-a-session)).
 
 **Compare** (`compare_screen`) needs Chrome or Chromium on the machine: vc looks at `VC_CHROME`, then `CHROME`, then the usual install paths (macOS `/Applications/Google Chrome.app`, Linux `/usr/bin/google-chrome`, `/usr/bin/chromium`, …). Without one, only that tool fails, with a message naming `VC_CHROME`. It screenshots only `http(s)` URLs on `localhost`, `127.0.0.1` or `[::1]`, never vc's own ports, and asks once per origin before the first shot.

@@ -229,6 +229,24 @@ describe("server/agent.ts turns (AG-UI runs)", () => {
     expect(ev.log.filter((l) => l.startsWith("busy:"))).toEqual(["busy:true", "busy:false", "busy:true", "busy:false"]);
   });
 
+  it("a background subagent's output after the turn ended opens no run, and goes to onSubagent", async () => {
+    const sub = (type: "assistant" | "user", content: unknown[]) =>
+      ({ type, parent_tool_use_id: "toolu_agent", message: { role: type, content } }) as unknown as SDKMessage;
+    const started = { type: "system", subtype: "task_started", task_id: "t1", tool_use_id: "toolu_agent", description: "Scan", subagent_type: "Explore", is_backgrounded: true } as unknown as SDKMessage;
+    const q = scriptedQuery([
+      [init("none"), result, started, sub("assistant", [{ type: "tool_use", id: "toolu_r", name: "Read", input: { file_path: "/a.ts" } }]), sub("user", [{ type: "tool_result", tool_use_id: "toolu_r" }])],
+    ]);
+    const ev = events();
+    const seen: string[] = [];
+    const agent = new Agent(config(), { ...ev, onSubagent: (s) => seen.push(`${s.id}:${s.steps.map((x) => (x.kind === "tool" ? x.status : "text")).join(",")}`) }, q.fn);
+    await agent.start();
+    agent.send("a");
+    await vi.waitFor(() => expect(seen.at(-1)).toBe("t1:done"));
+    expect(runIds(ev.chunks, "RUN_STARTED")).toHaveLength(1);
+    expect(ev.log.filter((l) => l.startsWith("busy:"))).toEqual(["busy:true", "busy:false"]);
+    expect(buildOptions(config()).forwardSubagentText).toBe(true);
+  });
+
   it("chunks carry the runId the browser made", async () => {
     const q = scriptedQuery([[init("none"), ...textTurn("m1", "one")]]);
     const ev = events();

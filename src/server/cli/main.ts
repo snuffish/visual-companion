@@ -400,6 +400,7 @@ async function main(): Promise<number> {
         },
         onBusy: (b) => live() && hub.setBusy(b),
         onUsage: (u) => live() && hub.updateUsage(u),
+        onSubagent: (s) => live() && hub.updateSubagent(s),
         onCommands: (c) => {
           if (!live()) return;
           hub.setCommands(c);

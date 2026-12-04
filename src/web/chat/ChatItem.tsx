@@ -4,6 +4,7 @@ import { BASH_FLAG, NOTICE_FLAG, type BashResult } from "../../shared/protocol";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { dataUrl } from "./images";
 import { Thinking, toolStatus } from "./Progress";
+import { AGENT_TOOLS } from "./Subagents";
 
 const SHOW_SCREEN = "mcp__vc__show_screen";
 
@@ -27,6 +28,9 @@ function toolInput(part: Extract<MessagePart, { type: "tool-call" }>): Record<st
 export function toolLine(part: Extract<MessagePart, { type: "tool-call" }>): string {
   const input = toolInput(part);
   if (part.name === SHOW_SCREEN) return `▸ show_screen · ${String(input.file ?? "")} · waiting for Send`;
+  if (AGENT_TOOLS.has(part.name) && typeof input.description === "string") {
+    return `▸ ${part.name} · ${[input.subagent_type, input.description].filter((x) => typeof x === "string" && x).join(" · ")}`;
+  }
   const detail = toolDetail(input);
   return `▸ ${part.name} · ${detail.length > 120 ? detail.slice(0, 120) + "…" : detail}`;
 }
@@ -53,10 +57,13 @@ export function ChatItem({
   results = new Map(),
   live = false,
   onRewind,
+  onOpenAgent,
 }: {
   message: UIMessage;
   results?: Map<string, "done" | "error">;
   live?: boolean;
+  /** The viewer opener for the subagent an Agent tool call started; undefined when it has none. */
+  onOpenAgent?: (toolCallId: string) => (() => void) | undefined;
   /** Set on the user's messages when the chat can be rewound to just before them. */
   onRewind?: () => void;
 }) {
@@ -100,7 +107,8 @@ export function ChatItem({
   message.parts.forEach((part, i) => {
     // The question card shows AskUserQuestion; a tool line would repeat it. Results show as the line's status.
     if (part.type === "tool-result" || (part.type === "tool-call" && part.name === "AskUserQuestion")) return;
-    if (part.type === "tool-call" && part.name !== SHOW_SCREEN) {
+    // A subagent call stands alone, so its line can open the viewer.
+    if (part.type === "tool-call" && part.name !== SHOW_SCREEN && !AGENT_TOOLS.has(part.name)) {
       run ??= { start: i, calls: [] };
       run.calls.push(part);
       return;
@@ -118,7 +126,7 @@ export function ChatItem({
         </div>,
       );
     } else if (part.type === "thinking") out.push(<Thinking key={i} text={part.content} live={isLive} />);
-    else out.push(<ToolLine key={i} part={part} results={results} live={live} />);
+    else out.push(<ToolLine key={i} part={part} results={results} live={live} onOpen={onOpenAgent?.(part.id)} />);
   });
   flush();
   return <>{out}</>;
@@ -129,7 +137,15 @@ type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>;
 /** Runs of this many tool calls or more fold into one collapsible group. */
 const GROUP_MIN = 3;
 
-function ToolLine({ part, results, live }: { part: ToolCallPart; results: Map<string, "done" | "error">; live: boolean }) {
+function ToolLine({ part, results, live, onOpen }: { part: ToolCallPart; results: Map<string, "done" | "error">; live: boolean; onOpen?: () => void }) {
+  if (onOpen) {
+    return (
+      <button className="msg-tool msg-agent" data-status={toolStatus(part, results, live)} onClick={onOpen} title="Show what this subagent did">
+        <span>{toolLine(part)}</span>
+        <span className="msg-agent-view">View ›</span>
+      </button>
+    );
+  }
   return (
     <div className="msg-tool" data-status={toolStatus(part, results, live)}>
       {toolLine(part)}
