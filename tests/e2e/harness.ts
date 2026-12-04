@@ -1,16 +1,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
-import { newSecret } from "../../server/auth.js";
-import { CompareBrowser, resolveChrome, type ShootFn } from "../../server/browser.js";
-import { AppServer } from "../../server/http.js";
-import { Hub, type HubOptions } from "../../server/hub.js";
-import { diffScreens } from "../../server/screen-diff.js";
-import { SessionFiles } from "../../server/session-files.js";
+import { newSecret } from "../../src/server/http/auth.js";
+import { CompareBrowser, resolveChrome, type ShootFn } from "../../src/server/screens/browser.js";
+import { AppServer } from "../../src/server/http/http.js";
+import { Hub, type HubOptions } from "../../src/server/session/hub.js";
+import { diffScreens } from "../../src/server/screens/screen-diff.js";
+import { SessionFiles } from "../../src/server/session/session-files.js";
 import { tempDir } from "../server/helpers.js";
 
 export const ROOT = join(import.meta.dirname, "..", "..");
-const BUILT = existsSync(join(ROOT, "web", "dist", "index.html")) && existsSync(join(ROOT, "web", "dist", "runtime", "runtime.js"));
+const BUILT = existsSync(join(ROOT, "dist", "web", "index.html")) && existsSync(join(ROOT, "dist", "runtime", "runtime.js"));
 
 /** The Chrome the end-to-end tests drive; null skips them locally. In CI a missing Chrome or build is an error. */
 export const CHROME = resolveChrome(process.env);
@@ -37,7 +37,7 @@ export async function openApp(opts: Partial<HubOptions> = {}): Promise<App> {
   const files = new SessionFiles(tempDir("vc-e2e-"), "e2e");
   let server: AppServer | null = null;
   const hub = new Hub({ files, context: { cwd: tempDir(), forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id), headSha: async () => null, ...opts });
-  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(ROOT, "web", "dist"), contentDir: files.content });
+  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(ROOT, "dist", "web"), runtimeDist: join(ROOT, "dist", "runtime"), contentDir: files.content });
   await server.listen(0);
   const shots = new CompareBrowser(
     () => CHROME,

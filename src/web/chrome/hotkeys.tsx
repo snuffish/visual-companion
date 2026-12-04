@@ -1,0 +1,227 @@
+import {
+  HotkeysProvider,
+  defineAppHotkeys,
+  useAppHotkeyList,
+  useCustomHotkeys,
+  useFormatForDisplay,
+  useHotkey,
+  useHotkeyHint,
+  useHotkeyRecorder,
+  type AppHotkey,
+  type AppHotkeyId,
+  type CustomHotkeys,
+  type Hotkey,
+  type RecorderRejection,
+} from "@tanstack/react-hotkeys";
+import { useState, type ReactNode } from "react";
+import { DOUBLE_ESC_MS } from "../../shared/frame-protocol";
+
+/**
+ * Every app shortcut, declared up front so the cheat sheet lists them all and the user can rebind them.
+ * `Mod` is Cmd on macOS and Ctrl elsewhere. The rail keys use physical codes: they sit next to each other
+ * on every layout, whatever character they type.
+ */
+export const appHotkeys = defineAppHotkeys({
+  "chat.focus": { hotkey: "Mod+K", meta: { name: "Focus the message box", group: "Chat" } },
+  "chat.stop": { hotkey: "Mod+.", meta: { name: "Stop Claude", group: "Chat" } },
+  "chat.top": { hotkey: ["G", "G"], meta: { name: "Scroll the chat to the top", group: "Chat" }, options: { timeout: 800 } },
+  "chat.end": { hotkey: ["G", "E"], meta: { name: "Scroll the chat to the end", group: "Chat" }, options: { timeout: 800 } },
+  "screen.send": { hotkey: "Mod+Shift+Enter", meta: { name: "Send the screen to Claude", group: "Screen" } },
+  "screen.back": { hotkey: "Alt+[BracketLeft]", meta: { name: "Step back to the previous screen", group: "Screen" } },
+  "screen.forward": { hotkey: "Alt+[BracketRight]", meta: { name: "Step forward to the next screen", group: "Screen" } },
+  "layout.narrower": { hotkey: "Mod+Alt+[BracketLeft]", meta: { name: "Narrow the chat", group: "Layout" } },
+  "layout.wider": { hotkey: "Mod+Alt+[BracketRight]", meta: { name: "Widen the chat", group: "Layout" } },
+  "layout.maximize": { hotkey: "F", meta: { name: "Maximize the screen (hide the chat), or restore", group: "Layout" } },
+  // Escape keys reach text fields, so this works while typing; the screen frame does the same for its own fields.
+  "field.leave": { hotkey: ["Escape", "Escape"], meta: { name: "Leave the text field (unfocus it)", group: "App" }, options: { timeout: DOUBLE_ESC_MS } },
+  "app.back": { hotkey: "Mod+Shift+E", meta: { name: "Back to CLI", group: "App" } },
+  "app.shortcuts": { hotkey: "?", meta: { name: "Show keyboard shortcuts", group: "App" } },
+});
+
+declare module "@tanstack/react-hotkeys" {
+  interface Register {
+    appHotkeys: typeof appHotkeys;
+  }
+}
+
+const STORE_KEY = "vc.hotkeys";
+
+function loadCustom(): CustomHotkeys<typeof appHotkeys> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? "{}");
+    return parsed && typeof parsed === "object" ? (parsed as CustomHotkeys<typeof appHotkeys>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCustom(custom: CustomHotkeys<typeof appHotkeys>) {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(custom));
+  } catch {
+    // Storage blocked: the rebinding lasts for this page only.
+  }
+}
+
+/** Root provider: the app hotkeys plus the user's rebindings, kept in localStorage. */
+export function AppHotkeysRoot({ children }: { children: ReactNode }) {
+  // Read once: a new value would replace the custom hotkeys the user set since.
+  const [saved] = useState(loadCustom);
+  return (
+    <HotkeysProvider appHotkeys={appHotkeys} customHotkeys={saved} onCustomHotkeysChange={saveCustom}>
+      {children}
+    </HotkeysProvider>
+  );
+}
+
+/** A dialog's hotkey scope: while it is open, the page's hotkeys are suspended. */
+export function OverlayScope({ scope, children }: { scope: string; children: ReactNode }) {
+  return (
+    <HotkeysProvider scope={scope} exclusive>
+      {children}
+    </HotkeysProvider>
+  );
+}
+
+/** The hotkey's platform label, e.g. ⌘K on macOS and Ctrl+K elsewhere. */
+export function Kbd({ hotkey }: { hotkey: Hotkey | null | undefined }) {
+  const format = useFormatForDisplay();
+  if (!hotkey) return null;
+  return <kbd className="kbd">{format(hotkey)}</kbd>;
+}
+
+/** A label that shows only while the hotkey's modifiers are held and it can fire. */
+export function HotkeyHint({ hotkey }: { hotkey: AppHotkey | Hotkey | null | undefined }) {
+  const visible = useHotkeyHint(hotkey);
+  if (!visible || !hotkey) return null;
+  const binding = typeof hotkey === "object" && "~appHotkey" in hotkey ? hotkey.hotkey : (hotkey as Hotkey);
+  return <Kbd hotkey={binding} />;
+}
+
+const REJECTIONS: Record<RecorderRejection["reason"], string> = {
+  "alt-graph": "AltGr combinations can't be used.",
+  "missing-code": "That key can't be recorded.",
+  whitespace: "Space and other blank keys can't be used alone.",
+  validation: "That shortcut is already in use.",
+  conflict: "That shortcut is already in use.",
+};
+
+/** The cheat sheet: every app shortcut with its status, and a recorder to rebind it. */
+export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <OverlayScope scope="shortcuts">
+      <ShortcutsBody onClose={onClose} />
+    </OverlayScope>
+  );
+}
+
+function ShortcutsBody({ onClose }: { onClose: () => void }) {
+  const items = useAppHotkeyList();
+  const { setCustomHotkey, resetCustomHotkey, resetCustomHotkeys, findConflicts } = useCustomHotkeys();
+  const format = useFormatForDisplay();
+  const [editing, setEditing] = useState<AppHotkeyId | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const recorder = useHotkeyRecorder({
+    // Two steps allows sequences such as G G; Enter or a pause commits a single chord.
+    maxSteps: 2,
+    idleTimeoutMs: 1000,
+    detectConflicts: { exclude: (r) => r.options.appHotkeyId === editing },
+    validate: (hotkey, context) => {
+      if (!editing) return false;
+      const recordedWith = context.kind === "chord" ? { event: context.event } : { events: context.events };
+      const clash = findConflicts(editing, hotkey, recordedWith);
+      return clash.length === 0 || `Already used by “${clash[0]!.meta?.name ?? clash[0]!.id}”.`;
+    },
+    onReject: (rejection) => setProblem(rejection.message ?? REJECTIONS[rejection.reason]),
+    onRecord: (hotkey, context) => {
+      if (editing) {
+        const recordedWith = context.kind === "chord" ? { event: context.event } : { events: context.events };
+        setCustomHotkey(editing, hotkey, recordedWith);
+      }
+      setEditing(null);
+      setProblem(null);
+    },
+    onCancel: () => {
+      setEditing(null);
+      setProblem(null);
+    },
+    onClear: () => {
+      if (editing) setCustomHotkey(editing, null);
+      setEditing(null);
+      setProblem(null);
+    },
+  });
+
+  const record = (id: AppHotkeyId) => {
+    setProblem(null);
+    setEditing(id);
+    recorder.startRecording();
+  };
+
+  // Escape cancels a recording, so it closes the dialog only while nothing is being recorded.
+  useHotkey("Escape", onClose, { enabled: !recorder.isRecording });
+
+  const groups = new Map<string, typeof items>();
+  for (const item of items) {
+    const group = item.appHotkey.meta?.group ?? "Other";
+    groups.set(group, [...(groups.get(group) ?? []), item]);
+  }
+
+  return (
+    <div className="shade" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+      <div className="dialog shortcuts">
+        <h4>Keyboard shortcuts</h4>
+        {[...groups].map(([group, rows]) => (
+          <section key={group}>
+            <h5>{group}</h5>
+            <table>
+              <tbody>
+                {rows.map(({ appHotkey, status, isCustom }) => {
+                  const recording = recorder.isRecording && editing === appHotkey.id;
+                  const name = appHotkey.meta?.name ?? appHotkey.id;
+                  return (
+                    <tr key={appHotkey.id} data-status={status}>
+                      <td className="shortcut-name">{name}</td>
+                      <td className="shortcut-keys">
+                        <button
+                          className={recording ? "btn-key recording" : "btn-key"}
+                          aria-label={`Change shortcut for ${name}`}
+                          onClick={() => record(appHotkey.id)}
+                        >
+                          {recording
+                            ? recorder.steps.length
+                              ? `${recorder.steps.map((s) => format(s)).join(" ")} …`
+                              : "Press keys…"
+                            : appHotkey.hotkey
+                              ? format(appHotkey.hotkey)
+                              : "Unassigned"}
+                        </button>
+                        {isCustom && !recording && (
+                          <button className="btn-link" onClick={() => resetCustomHotkey(appHotkey.id)}>
+                            Reset
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        ))}
+        <p className="shortcuts-help" role="status">
+          {problem ?? (recorder.isRecording ? "Press the new shortcut. Enter saves, Esc cancels, Backspace unassigns." : "Click a shortcut to change it.")}
+        </p>
+        <div className="row">
+          <button className="btn-ghost" onClick={resetCustomHotkeys} disabled={recorder.isRecording}>
+            Reset all
+          </button>
+          <button className="btn-blue" onClick={onClose} disabled={recorder.isRecording}>
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -12,5 +12,5 @@
     "isolatedModules": true,
     "allowImportingTsExtensions": false
   },
-  "include": ["web/src/**/*.ts", "web/src/**/*.tsx", "tests/web/**/*.ts", "tests/web/**/*.tsx", "server/protocol.ts"]
+  "include": ["src/web/**/*.ts", "src/web/**/*.tsx", "src/runtime/**/*.ts", "src/shared/**/*.ts", "tests/web/**/*.ts", "tests/web/**/*.tsx", "tests/runtime/**/*.ts"]
 }

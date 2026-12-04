@@ -1,12 +1,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { UsageError, missingBuild, parseArgs, readBrief } from "../../server/args.js";
-import { findTranscript, sessionCwd } from "../../server/cwd.js";
-import { RELOAD_DEBOUNCE_MS, debounce, watchBuilds } from "../../server/dev.js";
-import { IdleWatch, installStopHandlers } from "../../server/lifecycle.js";
-import { lockFork } from "../../server/lock.js";
-import { browserCommand } from "../../server/open.js";
+import { UsageError, missingBuild, parseArgs, readBrief } from "../../src/server/cli/args.js";
+import { findTranscript, sessionCwd } from "../../src/server/session/cwd.js";
+import { RELOAD_DEBOUNCE_MS, debounce, watchBuilds } from "../../src/server/cli/dev.js";
+import { IdleWatch, installStopHandlers } from "../../src/server/cli/lifecycle.js";
+import { lockFork } from "../../src/server/cli/lock.js";
+import { browserCommand } from "../../src/server/cli/open.js";
 import { FakeClock, tempDir } from "./helpers.js";
 
 const ID = "3f21c524-468e-4cbf-aa17-2f754f1e0709";
@@ -108,9 +108,10 @@ describe("server/args.ts vc", () => {
   it("missing web/dist prints the build command", () => {
     const root = tempDir();
     expect(missingBuild(root)).toContain(`npm --prefix ${root} run build`);
-    mkdirSync(join(root, "web", "dist", "runtime"), { recursive: true });
-    writeFileSync(join(root, "web", "dist", "index.html"), "");
-    writeFileSync(join(root, "web", "dist", "runtime", "runtime.js"), "");
+    mkdirSync(join(root, "dist", "web"), { recursive: true });
+    mkdirSync(join(root, "dist", "runtime"), { recursive: true });
+    writeFileSync(join(root, "dist", "web", "index.html"), "");
+    writeFileSync(join(root, "dist", "runtime", "runtime.js"), "");
     expect(missingBuild(root)).toBeNull();
   });
 });

@@ -3,10 +3,10 @@ import { defineConfig } from "vite";
 // Screen runtime: one IIFE the server inlines with a nonce into every screen, plus frame.css.
 export default defineConfig({
   build: {
-    outDir: "web/dist/runtime",
+    outDir: "dist/runtime",
     emptyOutDir: true,
     lib: {
-      entry: "web/src/screen-runtime/runtime.ts",
+      entry: "src/runtime/index.ts",
       formats: ["iife"],
       name: "vcRuntime",
       fileName: () => "runtime.js",

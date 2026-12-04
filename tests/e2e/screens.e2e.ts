@@ -3,10 +3,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { PNG } from "pngjs";
-import type { Contract } from "../../server/contract.js";
-import { cropDrawings } from "../../server/drawings.js";
-import { screenToolContent } from "../../server/show-screen.js";
-import type { ScreenOutcome } from "../../server/show-screen.js";
+import type { Contract } from "../../src/server/decisions/contract.js";
+import { cropDrawings } from "../../src/server/screens/drawings.js";
+import { screenToolContent } from "../../src/server/screens/show-screen.js";
+import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
 import { tempDir } from "../server/helpers.js";
 import { canRun, closeBrowser, frame, openApp, type App } from "./harness.js";
 

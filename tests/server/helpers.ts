@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Clock } from "../../server/lifecycle.js";
+import type { Clock } from "../../src/server/cli/lifecycle.js";
 
 export function tempDir(prefix = "vc-test-"): string {
   return mkdtempSync(join(tmpdir(), prefix));

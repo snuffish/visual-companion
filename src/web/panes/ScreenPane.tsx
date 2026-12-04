@@ -1,0 +1,314 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
+import { DRAW_TOOLS, QUOTE_MAX, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
+import type { QuoteSelection } from "../chat/quote";
+import { loadScreenDraft, saveScreenDraft } from "../state/screen-draft";
+
+export type ScreenPaneHandle = {
+  /** Decide, defer or delegate: what the user chose next to Send. */
+  verdict: () => Verdict;
+  /** Current picks from the frame (asks it, falls back to the last state it reported). */
+  collect: () => Promise<ScreenState>;
+  /** The footer's optional message for the whole screen, trimmed. */
+  note: () => string;
+};
+
+const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
+
+type Props = {
+  screen: ScreenCard;
+  /** Set once the user sent this screen: it stays in view, dimmed, until Claude shows the next one. */
+  sent?: { busy: boolean } | null;
+  disabled: boolean;
+  onSend: () => void;
+  onEvent: (event: unknown) => void;
+  /** Text selected in the frame, placed in viewport coordinates; null when the selection ends. */
+  onSelection?: (q: QuoteSelection | null) => void;
+  /** Where this screen sits among every screen shown, with the step buttons (absent at either end). */
+  nav?: ScreenNav;
+  /** An earlier screen, looked at again: read-only, nothing reaches Claude. `onExit` returns to the current one. */
+  preview?: { onExit: () => void; exitLabel: string } | null;
+  /** Kept mounted but out of view while an earlier screen is previewed, so its picks survive. */
+  hidden?: boolean;
+  /** Opens the compare view for this screen; absent when there is nothing to compare it with. */
+  onCompare?: () => void;
+  /** Set while the screen waits for the user: picks and the note are saved under it and put back after a reload. */
+  draftKey?: string;
+  /** Hides the chat so the screen fills the window, or brings it back; absent hides the button. */
+  onMaximize?: () => void;
+  maximized?: boolean;
+  /** A key the frame passed up because it has focus; the app decides which hotkeys may act on it. */
+  onFrameKey?: (e: KeyboardEvent) => void;
+};
+
+export type ScreenNav = { index: number; total: number; onBack?: () => void; onForward?: () => void };
+
+/** ‹ screen 2 of 5 › */
+export function ScreenSteps({ nav }: { nav: ScreenNav }) {
+  return (
+    <span className="steps">
+      <button aria-label="Previous screen" title="Step back to the previous screen" disabled={!nav.onBack} onClick={nav.onBack}>
+        ‹
+      </button>
+      <span>
+        screen {nav.index} of {nav.total}
+      </span>
+      <button aria-label="Next screen" title="Step forward to the next screen" disabled={!nav.onForward} onClick={nav.onForward}>
+        ›
+      </button>
+    </span>
+  );
+}
+
+const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+
+/** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
+export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onMaximize, maximized, onFrameKey }, ref) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  // Read through a ref: the handler changes every render, the message listener should not.
+  const frameKey = useRef(onFrameKey);
+  frameKey.current = onFrameKey;
+  const last = useRef<ScreenState>(EMPTY);
+  const waiters = useRef<((s: ScreenState) => void)[]>([]);
+  const [summary, setSummary] = useState("Nothing picked yet");
+  const [commentMode, setCommentMode] = useState(false);
+  const [drawMode, setDrawMode] = useState(false);
+  /** The Draw mode tool; kept when Draw mode ends, as the frame keeps it. */
+  const [drawTool, setDrawTool] = useState<DrawTool>("box");
+  /** Decide now (the default), defer the decision, or ask someone else to make it. */
+  const [verdict, setVerdict] = useState<Verdict>("decide");
+  const [note, setNote] = useState("");
+  /** No state from this frame yet: its first report is where saved picks go back in. */
+  const fresh = useRef(true);
+  const draft = useRef(draftKey);
+  draft.current = preview || sent ? undefined : draftKey;
+  const noteRef = useRef(note);
+  noteRef.current = note;
+  const carry = useRef(screen.carry);
+  carry.current = screen.carry;
+  /** The earlier version whose picks were put back on this screen, for the header. */
+  const [carriedFrom, setCarriedFrom] = useState<string | null>(null);
+
+  useEffect(() => {
+    fresh.current = true;
+    setCarriedFrom(null);
+    last.current = EMPTY;
+    setSummary("Nothing picked yet");
+    setCommentMode(false);
+    setDrawMode(false);
+    setDrawTool("box");
+    setVerdict("decide");
+    setNote("");
+  }, [screen.id]);
+
+  const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, screenOrigin(screen.url));
+
+  useEffect(() => {
+    if (draft.current && !fresh.current) saveScreenDraft(draft.current, { state: last.current, note });
+  }, [note]);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const m = screenMessage(e, frame.current?.contentWindow);
+      if (!m) return;
+      if (m.type === "state" || m.type === "collected") {
+        last.current = m.state;
+        setSummary(m.summary);
+        const key = draft.current;
+        if (key && m.type === "state") {
+          const fresh0 = fresh.current;
+          const saved = fresh0 ? loadScreenDraft(key) : null;
+          fresh.current = false;
+          const from = carry.current?.from;
+          if (saved) {
+            // The frame answers with a state report of its own, which is saved then.
+            post({ vc: "parent", type: "restore", state: saved.state, ...(from ? { from } : {}) });
+            last.current = saved.state;
+            if (saved.note) setNote(saved.note);
+            if (from && saved.state.comments.some((c) => c.carried)) setCarriedFrom(from);
+          } else if (fresh0 && carry.current) {
+            // A new version of a screen: it starts from what the user sent on the earlier one.
+            const state: ScreenState = { ...carry.current.state };
+            post({ vc: "parent", type: "restore", state, from: carry.current.from, carried: true });
+            last.current = state;
+            setCarriedFrom(carry.current.from);
+          } else saveScreenDraft(key, { state: m.state, note: noteRef.current });
+        }
+        if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
+      } else if (m.type === "comment-mode") setCommentMode(m.on);
+      else if (m.type === "draw-mode") {
+        setDrawMode(m.on === true);
+        if ((DRAW_TOOLS as readonly unknown[]).includes(m.tool)) setDrawTool(m.tool!);
+      }
+      else if (m.type === "key") {
+        const ev = frameKeyEvent(m);
+        if (ev) frameKey.current?.(ev);
+      } else if (m.type === "event") {
+        if (!preview) onEvent(m.event);
+      }
+      else if (m.type === "selection") {
+        const r = m.rect;
+        const box = frame.current?.getBoundingClientRect();
+        if (typeof m.text !== "string" || !m.text || !r || !box || ![r.x, r.y, r.w, r.h].every(num)) return onSelection?.(null);
+        onSelection?.({ text: m.text.slice(0, QUOTE_MAX), x: box.left + r.x + r.w / 2, y: box.top + r.y, source: "screen", file: screen.file });
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [onEvent, onSelection, screen.file, preview]);
+
+
+  useImperativeHandle(ref, () => ({
+    collect: () =>
+      new Promise<ScreenState>((resolve) => {
+        const timer = setTimeout(() => {
+          waiters.current = waiters.current.filter((w) => w !== done);
+          resolve(last.current);
+        }, 1500);
+        const done = (s: ScreenState) => {
+          clearTimeout(timer);
+          resolve(s);
+        };
+        waiters.current.push(done);
+        post({ vc: "parent", type: "collect" });
+      }),
+    note: () => note.trim(),
+    verdict: () => verdict,
+  }));
+
+  const toggleComments = () => {
+    const on = !commentMode;
+    setCommentMode(on);
+    if (on) setDrawMode(false);
+    post({ vc: "parent", type: "comment-mode", on });
+  };
+  const toggleDraw = () => {
+    const on = !drawMode;
+    setDrawMode(on);
+    if (on) setCommentMode(false);
+    post({ vc: "parent", type: "draw-mode", on, tool: drawTool });
+  };
+  const pickTool = (tool: DrawTool) => {
+    setDrawTool(tool);
+    post({ vc: "parent", type: "draw-mode", on: true, tool });
+  };
+  const TOOL_BUTTONS: { tool: DrawTool; label: string; title: string }[] = [
+    { tool: "box", label: "▭ Box (B)", title: "Drag a box over an area" },
+    { tool: "pen", label: "〰 Pen (W)", title: "Draw freehand: circle or underline something; strokes share one note until you type it" },
+    { tool: "arrow", label: "↗ Arrow (A)", title: "Drag from one thing to another; Claude reads it as from → to" },
+  ];
+
+  return (
+    <div className={preview ? "pane preview" : sent ? "pane sent" : "pane"} hidden={hidden}>
+      <div className="pane-h">
+        <span>{screen.file}</span>
+        <span className="row" style={{ alignItems: "center", gap: 10 }}>
+          {!sent && !preview && (
+            <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
+              {commentMode ? "✎ Comment mode on (C)" : "✎ Comment (C)"}
+            </button>
+          )}
+          {!sent && !preview && (
+            <button
+              className={drawMode ? "mode-on" : "mode-off"}
+              title="Drag a box over any area and say what is wrong with it; Claude gets the note and a cropped image of the area"
+              onClick={toggleDraw}
+            >
+              {drawMode ? "▭ Drawing (D, Esc to stop)" : "▭ Draw (D)"}
+            </button>
+          )}
+          {!sent && !preview && drawMode && (
+            <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool" style={{ gap: 4 }}>
+              {TOOL_BUTTONS.map((b) => (
+                <button key={b.tool} role="radio" aria-checked={drawTool === b.tool} className={drawTool === b.tool ? "mode-on" : "mode-off"} title={b.title} onClick={() => pickTool(b.tool)}>
+                  {b.label}
+                </button>
+              ))}
+              <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
+            </span>
+          )}
+          {carriedFrom && !preview && !sent && (
+            <span className="carried" title="Your picks and comments on the earlier version were put back here; change or remove what no longer applies">
+              ↳ from {carriedFrom}
+            </span>
+          )}
+          {onCompare && (
+            <button className="mode-off" title="Compare this screen with an earlier one" onClick={onCompare}>
+              ⇆ Compare
+            </button>
+          )}
+          {onMaximize && (
+            <button
+              className={maximized ? "mode-on" : "mode-off"}
+              aria-pressed={Boolean(maximized)}
+              title={maximized ? "Bring the chat back (F or Esc)" : "Hide the chat so the screen fills the window (F)"}
+              onClick={onMaximize}
+            >
+              {maximized ? "⤡ Restore (F)" : "⤢ Maximize (F)"}
+            </button>
+          )}
+          {nav ? (
+            <ScreenSteps nav={nav} />
+          ) : (
+            <span>
+              screen {screen.index} of {screen.total}
+            </span>
+          )}
+        </span>
+      </div>
+      <iframe ref={frame} key={screen.id} className="screen-frame" title={screen.file} src={screen.url} />
+      <div className="sfoot">
+        <span>{preview ? "Earlier screen · read-only, nothing here reaches Claude" : summary}</span>
+        {preview ? (
+          <button className="send" onClick={preview.onExit}>
+            {preview.exitLabel}
+          </button>
+        ) : sent ? (
+          <span className="sent-note" role="status">
+            {sent.busy && (
+              <span className="dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
+            {sent.busy ? "Sent · Claude is working…" : "Sent to Claude"}
+          </span>
+        ) : (
+          <>
+            <input
+              className="screen-note"
+              aria-label="Message for the whole screen"
+              placeholder={verdict === "delegate" ? "Who should decide, and what they need to know…" : verdict === "defer" ? "Why wait, and until when…" : "Optional message about the whole screen…"}
+              value={note}
+              maxLength={CAPS.message}
+              disabled={disabled}
+              onChange={(e) => setNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && !disabled) {
+                  e.preventDefault();
+                  onSend();
+                }
+              }}
+            />
+            <select
+              className="verdict"
+              aria-label="Your answer"
+              title="Decide now, or tell Claude to leave this open"
+              value={verdict}
+              disabled={disabled}
+              onChange={(e) => setVerdict(e.target.value as Verdict)}
+            >
+              <option value="decide">Decide</option>
+              <option value="defer">Defer</option>
+              <option value="delegate">Ask someone else</option>
+            </select>
+            <button className="send" onClick={onSend} disabled={disabled}>
+              Send to Claude
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+});

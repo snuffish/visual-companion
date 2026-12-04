@@ -1,0 +1,267 @@
+// Wire types shared by the server and the web client. No imports: the web build reads this file too.
+
+export type ScreenResult = {
+  choices: string[];
+  fields: Record<string, string>;
+  ranks: Record<string, string[]>;
+  sliders: Record<string, number>;
+  /** `carried`: the comment came over from the earlier version and the user kept it. */
+  comments: { selector: string; note: string; carried?: boolean; choice?: string; part?: string }[];
+  message: string;
+  /** Mix and match: `data-part` name → the choice whose version of that part the user took. */
+  mix?: Record<string, string>;
+  /** Scoring matrix: choice value → criterion → score, for the options the user rated. */
+  scores?: Record<string, Record<string, number>>;
+  /** The user did not decide: "defer" (decide later) or "delegate" (someone else decides; the message says who). */
+  verdict?: Verdict;
+  /**
+   * Boxes the user drew: page coordinates in CSS px at viewport `width`, their note, and the elements
+   * each covers. `image` is the cropped screenshot's path, set by the server once it has made one.
+   * `kind: "mark"` is pen strokes and arrows with one note; its x/y/w/h is their outline box.
+   */
+  drawings?: {
+    kind?: "mark";
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    width: number;
+    note: string;
+    elements: string[];
+    strokes?: [number, number][][];
+    arrows?: { from: [number, number]; to: [number, number]; fromElement?: string; toElement?: string }[];
+    image?: string;
+  }[];
+  /** Picked and recommended choice values → the option's title, as the screen showed it. */
+  labels?: Record<string, string>;
+  /** Choice values the screen marked `.recommended`. */
+  recommended?: string[];
+};
+
+export type Verdict = "decide" | "defer" | "delegate";
+
+export type QuestionOption = { label: string; description: string; preview?: string };
+export type Question = { question: string; header: string; multiSelect: boolean; options: QuestionOption[] };
+
+export type ApprovalCard = {
+  id: string;
+  kind: "approval";
+  tool: string;
+  /** Command, path or short input summary shown in the black box. */
+  detail: string;
+  /** Rule "Always" would add for this session, e.g. `Bash(npm test)`; null when the CLI offered none. */
+  rule: string | null;
+};
+export type QuestionCard = { id: string; kind: "question"; questions: Question[] };
+export type TrustCard = { id: string; kind: "trust"; cwd: string };
+export type Card = ApprovalCard | QuestionCard | TrustCard;
+
+export type ScreenCard = {
+  id: string;
+  file: string;
+  index: number;
+  total: number;
+  url: string;
+  /** The earlier screen this one is a new version of: named by Claude, or by the `-vN` file name. */
+  replaces?: string;
+  /** What the user sent on that earlier version, put back on this one as a starting point. */
+  carry?: { from: string; state: CarriedState };
+};
+
+/** The parts of a sent result that carry over to a new version of the screen. */
+export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | "mix" | "scores">;
+
+export type AuthState = "starting" | "subscription" | "failed";
+
+/** Permission modes vc offers (flag and switcher); bypassPermissions and dontAsk are left out on purpose. */
+export const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto"] as const;
+export type VcPermissionMode = (typeof PERMISSION_MODES)[number];
+
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+/** A model the session can switch to, from the SDK's supportedModels(). */
+export type ModelOption = { value: string; displayName: string; description: string; resolvedModel: string | null; efforts: EffortLevel[] };
+
+/**
+ * The switcher's values in effect. null means "Default": the model, effort or mode from the user's
+ * settings. Always what the SDK reported in effect, never only what was asked for.
+ */
+export type SessionSettings = { model: string | null; effort: EffortLevel | null; mode: string | null; models: ModelOption[] };
+
+/** A build contract's progress: rows proposed, all agreed, code written, compared, approved by the user. */
+export type ContractState = "proposed" | "agreed" | "built" | "compared" | "approved";
+/** What the header chip shows of the current contract. */
+/** `recorded`: the decision record "Save to repo" wrote, relative to the repository root. */
+export type ContractStatus = { screen: string; state: ContractState; rows: number; open: number; recorded?: string };
+
+export type SessionContext = {
+  cwd: string;
+  forkOf: string | null;
+  sessionId: string | null;
+  /** The session goes on in place (vc --continue or Resume), not as a fork. */
+  resumed?: boolean;
+};
+
+export type Handover = {
+  command: string;
+  cwd: string;
+  sessionId: string;
+  resultPath: string;
+  originalId: string | null;
+};
+
+/** A plan rate-limit window (claude.ai subscription), from the SDK's rate_limit_event. */
+export type RateLimit = { window: string; utilization: number | null; resetsAt: number | null; status: "allowed" | "allowed_warning" | "rejected" };
+
+/** Session usage for the top-bar meter. Costs are the SDK's API-price estimates, not a bill. */
+export type UsageInfo = {
+  model: string | null;
+  /** How full the context window is, from getContextUsage. */
+  context: { tokens: number; max: number; percent: number } | null;
+  costUsd: number;
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  turns: number;
+  lastTurnMs: number | null;
+  /** Latest reading per window (five_hour, seven_day, ...). */
+  rateLimits: RateLimit[];
+};
+
+export const EMPTY_USAGE: UsageInfo = {
+  model: null,
+  context: null,
+  costUsd: 0,
+  tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  turns: 0,
+  lastTurnMs: null,
+  rateLimits: [],
+};
+
+/** A slash command or skill the session offers, for the composer's `/` menu. */
+export type SlashCommandInfo = { name: string; description: string; argumentHint: string };
+
+/** A past Claude Code session, as the History panel lists it. */
+export type SessionSummary = { sessionId: string; title: string; cwd: string; lastModified: number; gitBranch: string | null };
+
+export type ServerMsg =
+  /** Answer to list-sessions, newest first. `current` is the session this app is in, if it has one yet. */
+  | { type: "sessions"; sessions: SessionSummary[]; current: string | null }
+  /** Answer to preview-session: the past conversation as UIMessage[], read-only. */
+  | { type: "session-preview"; sessionId: string; cwd: string; messages: unknown[] }
+  | {
+      type: "hello";
+      context: SessionContext;
+      auth: AuthState;
+      /** AG-UI thread id of this app session; useChat's threadId. */
+      threadId: string;
+      /** Transcript as TanStack UIMessage[] (typed in the web client; this file has no imports). */
+      messages: unknown[];
+      cards: Card[];
+      screen: ScreenCard | null;
+      busy: boolean;
+      handover: Handover | null;
+      stopped: boolean;
+      usage: UsageInfo;
+      /** Commands known so far; later changes arrive as "commands". */
+      commands?: SlashCommandInfo[];
+      /** Every screen shown in this app so far, oldest first, for stepping back through them. */
+      screens?: ScreenCard[];
+      /** The current build contract, if any. */
+      contract?: ContractStatus | null;
+      /** Stopped, but the session can be resumed in place (Claude Code stopped; vc still runs). */
+      resumable?: boolean;
+      /** Model, effort and permission mode in effect, and the models to pick from. */
+      settings?: SessionSettings;
+    }
+  | { type: "usage"; usage: UsageInfo }
+  | { type: "commands"; commands: SlashCommandInfo[] }
+  /** One AG-UI StreamChunk (typed in the web client). */
+  | { type: "agui"; chunk: unknown }
+  | { type: "card"; card: Card }
+  | { type: "card-closed"; id: string }
+  | { type: "screen"; screen: ScreenCard }
+  | { type: "screen-closed"; id: string; status: ScreenStatus }
+  | { type: "auth"; auth: AuthState }
+  | { type: "context"; context: SessionContext }
+  | { type: "busy"; busy: boolean }
+  | { type: "handover"; handover: Handover }
+  | { type: "error"; message: string }
+  | { type: "server-stopped"; resumable?: boolean }
+  | { type: "contract"; contract: ContractStatus | null }
+  | { type: "session-settings"; settings: SessionSettings }
+  /** Pixel diff of two screens, to the tab that asked; `error` when it could not be made. */
+  | { type: "screen-diff"; before: string; after: string; diff?: ScreenDiffResult; error?: string }
+  /** `vc --dev` only: dist/web or dist/runtime was rebuilt, so the page reloads itself. */
+  | { type: "dev-reload" }
+  | { type: "session-export"; name?: string; html?: string; path?: string; error?: string };
+
+export type ScreenStatus = "sent" | "superseded" | "cancelled";
+
+export type ApprovalAnswer = { decision: "allow" | "always" | "deny"; note?: string };
+export type QuestionAnswer = { answers: Record<string, string>; annotations?: Record<string, { notes?: string }> };
+export type TrustAnswer = { trusted: boolean };
+
+/** A pasted image: base64 bytes, no data: prefix. */
+export type ImageInput = { mimeType: string; data: string };
+
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+
+export type ClientMsg =
+  /** `runId` is the id useChat made for this turn; the server puts it on the turn's chunks. */
+  | { type: "send"; text: string; runId?: string; images?: ImageInput[] }
+  | { type: "answer"; id: string; answer: ApprovalAnswer | QuestionAnswer | TrustAnswer }
+  | { type: "screen-submit"; id: string; result: unknown }
+  | { type: "screen-event"; id: string; event: unknown }
+  /** Stop the current turn: deny open cards, cancel a waiting screen, interrupt Claude. */
+  | { type: "interrupt" }
+  | { type: "list-sessions" }
+  | { type: "preview-session"; sessionId: string }
+  /** Continue a past session here, as a fork: the original transcript is left as it was. */
+  | { type: "switch-session"; sessionId: string }
+  /** Start a fresh session in the current folder. */
+  | { type: "new-session" }
+  /** After Claude Code stopped: start it again on the same session, in place. */
+  | { type: "resume-session" }
+  /** Switch the model for the next responses; null goes back to the default. */
+  | { type: "set-model"; model: string | null }
+  /** Switch the permission mode: one of PERMISSION_MODES. */
+  | { type: "set-mode"; mode: string }
+  /** Switch the effort level; null goes back to the default. */
+  | { type: "set-effort"; effort: string | null }
+  /**
+   * Rewind the conversation to just before one of the user's messages: the session continues as a
+   * fork cut there, and the original transcript is left as it was. `messageId` is the chat message's id.
+   */
+  | { type: "rewind"; messageId: string }
+  /** `! <cmd>`: run a shell command in the session folder and add it and its output to the conversation. */
+  | { type: "bash"; command: string }
+  | { type: "back-to-cli" }
+  /** Screenshot two shown screens at `width` px and diff them (compare view). */
+  | { type: "diff-screens"; before: string; after: string; width?: number }
+  /** Write a decision record for an approved contract into the repository (asks once per repository). */
+  | { type: "save-decision"; screen: string }
+  | { type: "export-session" };
+
+/** Metadata flag on the system messages that carry a notice ("Stopped.", token rejected, ...). */
+export const NOTICE_FLAG = "vcNotice";
+/** Metadata flag on the system message that carries a `! <cmd>` result (a BashResult under the flag). */
+export const BASH_FLAG = "vcBash";
+export type BashResult = { command: string; output: string; exitCode: number | null; timedOut: boolean };
+
+/** Caps ported from the old server (server.cjs:475-481) and applied to every input kind. */
+export const CAPS = {
+  entries: 50,
+  label: 200,
+  value: 2000,
+  message: 20_000,
+  wsPayload: 10 * 1024 * 1024,
+  /** Pasted images per message. */
+  images: 4,
+  /** Base64 characters per image: about 3.75 MB of bytes, under the API's 5 MB image limit. */
+  imageChars: 5_000_000,
+  /** Base64 characters of all images in one message, so the frame stays under wsPayload. */
+  imagesTotalChars: 9_000_000,
+} as const;
+
+/** A pixel diff of two screens: match %, a 3×3 grid of the same, and the diff image as a data: URL. */
+export type ScreenDiffResult = { percent: number; grid: number[][]; sizeMismatch: boolean; width: number; height: number; image: string };

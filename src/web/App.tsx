@@ -1,0 +1,575 @@
+import { useChat } from "@tanstack/ai-react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
+import type { Card, ClientMsg } from "../shared/protocol";
+import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
+import { matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
+import { AppHotkeysRoot, ShortcutsDialog } from "./chrome/hotkeys";
+import { toolResults, Working } from "./chat/progress";
+import { attachmentProblem, readImage, type Attachment } from "./chat/images";
+import { appendQuote, QuoteButton, quoteBlock, useChatSelection, type QuoteSelection } from "./chat/quote";
+import type { ContentPart } from "@tanstack/ai";
+import {
+  ApprovalCardView,
+  BackToCliDialog,
+  ChatItem,
+  Composer,
+  HandoverPage,
+  partText,
+  TopBar,
+  TrustCardView,
+} from "./chat/components";
+import { ChatConnection } from "./state/chat-connection";
+import { HistoryPanel } from "./panes/HistoryPanel";
+import { clearScreenDraft, screenDraftKey } from "./state/screen-draft";
+import { ComparePane, previousVersion } from "./panes/ComparePane";
+import { Connection, type Dropped } from "./state/connection";
+import { QuestionPrompt } from "./panes/QuestionPane";
+import { ScreenPane, type ScreenPaneHandle } from "./panes/ScreenPane";
+import { contextLine, diffKey, initialState, reduce, type State } from "./state/state";
+import { useAttention } from "./state/attention";
+import { AlertsToggle } from "./chrome/AlertsToggle";
+import { ContractChip } from "./chrome/ContractChip";
+import { SessionMenu } from "./chrome/SessionMenu";
+
+/**
+ * The chat column: useChat over the app's WebSocket, the cards and the composer.
+ * Mounted once the first hello gave the thread id (useChat needs it at start).
+ */
+function Rail(props: {
+  threadId: string;
+  chatConn: ChatConnection;
+  state: State;
+  draft: string;
+  setDraft: (v: string) => void;
+  live: boolean;
+  send: (m: ClientMsg) => void;
+  sendScreen: () => Promise<void>;
+  onError: (message: string) => void;
+  focusSignal: number;
+}) {
+  const { state, send } = props;
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const attach = async (files: File[]) => {
+    try {
+      const next = [...attachments, ...(await Promise.all(files.map(readImage)))];
+      const problem = attachmentProblem(next);
+      if (problem) props.onError(problem);
+      else setAttachments(next);
+    } catch (e) {
+      props.onError((e as Error).message);
+    }
+  };
+  const { messages, sendMessage } = useChat({ connection: props.chatConn, threadId: props.threadId, live: true });
+  const chatEnd = useRef<HTMLDivElement>(null);
+  const results = useMemo(() => toolResults(messages), [messages]);
+  const [since, setSince] = useState(() => Date.now());
+  useEffect(() => {
+    if (state.busy) setSince(Date.now());
+  }, [state.busy]);
+  const working = state.busy && !state.cards.length && !state.screen;
+  const stop = () => send({ type: "interrupt" });
+
+  // Follow new output only while the reader is at the bottom; scrolling up to read history unpins it.
+  const pinned = useRef(true);
+  const onChatScroll = (e: UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  };
+  // Braces matter: Chromium's scrollIntoView returns a Promise, and an effect's return value is its cleanup.
+  useEffect(() => {
+    if (pinned.current) chatEnd.current?.scrollIntoView?.({ block: "end" });
+  }, [messages, state.cards.length, working]);
+
+  /** The user's sent messages, oldest first, for Arrow Up in the composer. */
+  const sent = useMemo(() => {
+    const list: string[] = [];
+    for (const m of messages) {
+      if (m.role !== "user") continue;
+      const text = partText(m);
+      if (text.trim() && list[list.length - 1] !== text) list.push(text);
+    }
+    return list;
+  }, [messages]);
+
+  const canRewind = props.live && !state.busy;
+  const rewind = (m: (typeof messages)[number]) => {
+    send({ type: "rewind", messageId: m.id });
+    props.setDraft(partText(m));
+  };
+
+  const onComposerSend = (text: string) => {
+    pinned.current = true;
+    if (state.screen) return void props.sendScreen();
+    const bash = /^\s*!([\s\S]*)$/.exec(text);
+    if (bash && !attachments.length) {
+      const command = bash[1]!.trim();
+      if (command) {
+        send({ type: "bash", command });
+        props.setDraft("");
+      }
+      return;
+    }
+    if (attachments.length) {
+      const content: ContentPart[] = attachments.map((a) => ({ type: "image", source: { type: "data", value: a.data, mimeType: a.mimeType } }));
+      if (text.trim()) content.push({ type: "text", content: text });
+      void sendMessage({ content });
+      setAttachments([]);
+    } else void sendMessage(text);
+    props.setDraft("");
+  };
+
+  return (
+    <div className="rail">
+      <div className="chat" aria-live="polite" onScroll={onChatScroll}>
+        {messages.map((m, i) => (
+          <ChatItem
+            key={m.id}
+            message={m}
+            results={results}
+            live={state.busy && i === messages.length - 1}
+            onRewind={canRewind && m.role === "user" ? () => rewind(m) : undefined}
+          />
+        ))}
+        {state.cards.map((card: Card) =>
+          card.kind === "approval" ? (
+            <ApprovalCardView key={card.id} card={card} onAnswer={(answer) => send({ type: "answer", id: card.id, answer })} />
+          ) : card.kind === "trust" ? (
+            <TrustCardView key={card.id} card={card} onAnswer={(trusted) => send({ type: "answer", id: card.id, answer: { trusted } })} />
+          ) : (
+            <QuestionPrompt key={card.id} card={card} onAnswer={(answer) => send({ type: "answer", id: card.id, answer })} />
+          ),
+        )}
+        {working && <Working messages={messages} results={results} since={since} onStop={stop} />}
+        <div ref={chatEnd} />
+      </div>
+      <Composer
+        disabled={!props.live}
+        value={props.draft}
+        onChange={props.setDraft}
+        onSend={onComposerSend}
+        onEscape={state.busy ? stop : undefined}
+        attachments={attachments}
+        onAttach={(files) => void attach(files)}
+        onRemoveAttachment={(id) => setAttachments((list) => list.filter((a) => a.id !== id))}
+        focusSignal={props.focusSignal}
+        commands={state.commands}
+        history={sent}
+      />
+    </div>
+  );
+}
+
+export function App({ connect = true }: { connect?: boolean }) {
+  return (
+    <AppHotkeysRoot>
+      <AppBody connect={connect} />
+    </AppHotkeysRoot>
+  );
+}
+
+const RAIL_HOTKEY_STEP = 48;
+
+const DRAFT_KEY = "vc.draft.";
+
+function loadDraft(threadId: string): string {
+  try {
+    return sessionStorage.getItem(DRAFT_KEY + threadId) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function saveDraft(threadId: string, text: string): void {
+  try {
+    if (text) sessionStorage.setItem(DRAFT_KEY + threadId, text);
+    else sessionStorage.removeItem(DRAFT_KEY + threadId);
+  } catch {
+    // storage full or blocked: the draft just doesn't survive a reload
+  }
+}
+
+function droppedNotice(d: Dropped): string {
+  const n = d.count === 1 ? "A message" : `${d.count} messages`;
+  return d.reason === "session-changed"
+    ? `${n} typed while offline ${d.count === 1 ? "was" : "were"} not sent: the session changed in another tab.`
+    : `${n} could not be queued while offline. Wait for the connection, then send again.`;
+}
+
+function AppBody({ connect }: { connect: boolean }) {
+  const [state, dispatch] = useReducer(reduce, initialState);
+  const [draft, setDraft] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [railWidth, setRailWidth] = useRailWidth();
+  const conn = useRef<Connection | null>(null);
+  const pane = useRef<ScreenPaneHandle>(null);
+  // One ChatConnection per thread: after a session switch the old Rail must not swallow the new snapshot.
+  const newChat = useCallback((threadId: string) => ({ threadId, conn: new ChatConnection((m) => conn.current?.send(m)) }), []);
+  const chatRef = useRef(newChat(""));
+  const [chatConn, setChatConn] = useState(chatRef.current.conn);
+  // Alerts start after the first hello; each hello (reconnects too) reseeds what was already seen.
+  useAttention(state, state.hellos > 0);
+
+  useEffect(() => {
+    if (!connect) return;
+    const c = new Connection(
+      (m) => {
+        if (m.type === "hello" && m.threadId !== chatRef.current.threadId) {
+          chatRef.current = newChat(m.threadId);
+          setChatConn(chatRef.current.conn);
+        }
+        if (m.type === "session-export" && m.html && m.name) downloadFile(m.name, m.html, "text/html");
+        if (m.type === "session-export" && m.error) dispatch({ type: "error", message: `Export failed: ${m.error}` });
+        dispatch(m.type === "session-export" ? { ...m, html: undefined } : m);
+        // useChat applies the transcript and the live chunks; a hello is a fresh snapshot of the transcript.
+        if (m.type === "hello") chatRef.current.conn.push({ type: "MESSAGES_SNAPSHOT", messages: m.messages, timestamp: Date.now() });
+        else if (m.type === "agui") chatRef.current.conn.push(m.chunk);
+      },
+      (connected, failures) => dispatch({ type: "connected", connected, failures }),
+      (d) => dispatch({ type: "error", message: droppedNotice(d) }),
+    );
+    conn.current = c;
+    c.open();
+    return () => c.close();
+  }, [connect, newChat]);
+
+  // The composer's text survives a reload: kept per session in this tab's sessionStorage.
+  const draftThread = useRef("");
+  useEffect(() => {
+    if (!state.threadId || state.threadId === draftThread.current) return;
+    const first = draftThread.current === "";
+    draftThread.current = state.threadId;
+    const saved = loadDraft(state.threadId);
+    setDraft((d) => (first && d ? d : saved));
+  }, [state.threadId]);
+  useEffect(() => {
+    if (draftThread.current) saveDraft(draftThread.current, draft);
+  }, [draft]);
+
+  // A screen that stops waiting (sent, superseded, cancelled) has no picks left to save.
+  const waitingDraft = useRef<{ id: string; key: string } | null>(null);
+  useEffect(() => {
+    const cur = state.screen && state.threadId ? { id: state.screen.id, key: screenDraftKey(state.threadId, state.screen.file) } : null;
+    const prev = waitingDraft.current;
+    if (prev && prev.id !== cur?.id) clearScreenDraft(prev.key);
+    waitingDraft.current = cur;
+  }, [state.screen, state.threadId]);
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const openHistory = () => {
+    setHistoryOpen(true);
+    send({ type: "list-sessions" });
+  };
+  // A switch (or a new session) arrives as a hello with a new thread id: that ends the panel's job.
+  useEffect(() => setHistoryOpen(false), [state.threadId]);
+
+  useEffect(() => {
+    if (!state.error) return;
+    const t = setTimeout(() => dispatch({ type: "dismiss-error" }), 6000);
+    return () => clearTimeout(t);
+  }, [state.error]);
+
+  const [quote, setQuote] = useState<QuoteSelection | null>(null);
+  /** The screen fills the window: the chat rail is hidden until restored. */
+  const [maximized, setMaximized] = useState(false);
+  const [focusSignal, setFocusSignal] = useState(0);
+  // Focusing the composer needs the chat in view.
+  const focusChat = () => {
+    setMaximized(false);
+    setFocusSignal((n) => n + 1);
+  };
+  const chatRoot = useCallback(() => document.querySelector(".rail .chat"), []);
+  const onChatSelection = useCallback((q: QuoteSelection | null) => setQuote((prev) => q ?? (prev?.source === "chat" ? null : prev)), []);
+  const onScreenSelection = useCallback((q: QuoteSelection | null) => setQuote((prev) => q ?? (prev?.source === "screen" ? null : prev)), []);
+  const dismissQuote = useCallback(() => setQuote(null), []);
+  useChatSelection(chatRoot, onChatSelection);
+  const insertQuote = () => {
+    if (!quote) return;
+    setDraft((d) => appendQuote(d, quoteBlock(quote.text, quote.file)));
+    setQuote(null);
+    document.getSelection()?.removeAllRanges();
+    focusChat();
+  };
+
+  const send = useCallback((m: ClientMsg) => conn.current?.send(m), []);
+  const onError = useCallback((message: string) => dispatch({ type: "error", message }), []);
+  const onScreenEvent = useCallback((event: unknown) => {
+    if (state.screen) send({ type: "screen-event", id: state.screen.id, event });
+  }, [send, state.screen]);
+
+  /** Send to Claude: the frame's picks; the message is the footer's note, then any composer text. */
+  const sendScreen = async () => {
+    const screen = state.screen;
+    if (!screen || !pane.current) return;
+    const note = pane.current.note();
+    const verdict = pane.current.verdict();
+    const picks = await pane.current.collect();
+    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+    send({ type: "screen-submit", id: screen.id, result: { ...picks, message, ...(verdict !== "decide" ? { verdict } : {}) } });
+    setDraft("");
+  };
+
+  const goBack = async () => {
+    setConfirming(false);
+    if (state.screen && pane.current) {
+      const picks = await pane.current.collect();
+      send({ type: "screen-event", id: state.screen.id, event: { type: "left-for-cli", ...picks } });
+    }
+    send({ type: "back-to-cli" });
+  };
+
+  const live = !state.stopped && state.auth !== "failed";
+
+  // Stepping back through earlier screens: `viewing` is the earlier screen in view, null for the current one.
+  const active = state.screen ?? state.sentScreen;
+  const [viewing, setViewing] = useState<string | null>(null);
+  /** Two screens in the compare view, older first; null when not comparing. */
+  const [comparing, setComparing] = useState<{ before: string; after: string } | null>(null);
+  // A new screen from Claude takes the pane back.
+  useEffect(() => {
+    setViewing(null);
+    setComparing(null);
+  }, [state.screen?.id]);
+  const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
+  const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
+  const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
+  const shownIndex = previewed ? viewIndex : activeIndex;
+  const stepScreen = (d: -1 | 1) => {
+    // From the empty pane, back goes to the last screen.
+    const to = (shownIndex >= 0 ? shownIndex : state.screens.length) + d;
+    if (to < 0 || to >= state.screens.length) return;
+    setViewing(to === activeIndex ? null : state.screens[to]!.id);
+  };
+  const shown = previewed ?? active;
+  const compareFrom = shown ? previousVersion(state.screens, shown) : null;
+  const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
+  const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
+  const compareAfter = comparing ? state.screens.find((s) => s.id === comparing.after) : undefined;
+  const inCompare = Boolean(compareBefore && compareAfter);
+  const nav =
+    shownIndex >= 0
+      ? {
+          index: shownIndex + 1,
+          total: state.screens.length,
+          onBack: shownIndex > 0 ? () => stepScreen(-1) : undefined,
+          onForward: shownIndex < state.screens.length - 1 ? () => stepScreen(1) : undefined,
+        }
+      : undefined;
+
+  // App shortcuts. Each overlay mounts an exclusive hotkey scope, which suspends these while it is open.
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const hotkeys = useAppHotkeys();
+  const inApp = !state.handover;
+  const scrollChat = (top: boolean) => {
+    const chat = chatRoot();
+    chat?.scrollTo?.({ top: top ? 0 : chat.scrollHeight });
+  };
+  const resizeRail = (delta: number) => {
+    const total = document.querySelector(".body")?.clientWidth || window.innerWidth;
+    setRailWidth(clampRail(railWidth + delta, total));
+  };
+  useHotkey(hotkeys["chat.focus"], focusChat, { enabled: inApp && live && Boolean(state.threadId) });
+  useHotkey(hotkeys["chat.stop"], () => send({ type: "interrupt" }), { enabled: inApp && state.busy });
+  useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
+  useHotkey(hotkeys["chat.end"], () => scrollChat(false), { enabled: inApp });
+  useHotkey(hotkeys["screen.send"], () => void sendScreen(), { enabled: inApp && live && Boolean(state.screen) });
+  useHotkey(hotkeys["screen.back"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
+  useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
+  useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp });
+  useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp });
+  useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp });
+  useHotkey("Escape", () => setMaximized(false), { enabled: inApp && maximized });
+  useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: inApp && !state.stopped });
+  useHotkey(hotkeys["app.shortcuts"], () => setShowShortcuts(true));
+  useHotkey(hotkeys["field.leave"], () => {
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) el.blur();
+  });
+
+  /**
+   * A key pressed while the screen frame has focus. Screens are untrusted pages, so only view hotkeys
+   * act on it: never Send, Stop, the composer or Back to CLI. The frame never passes Ctrl or Cmd keys.
+   */
+  const onFrameKey = (e: KeyboardEvent) => {
+    if (!inApp || showShortcuts || confirming) return;
+    if (e.key === "Escape") return void (maximized && setMaximized(false));
+    const views: [AppHotkey, () => void, boolean][] = [
+      [hotkeys["layout.maximize"], () => setMaximized((m) => !m), true],
+      [hotkeys["screen.back"], () => stepScreen(-1), state.screens.length > 0],
+      [hotkeys["screen.forward"], () => stepScreen(1), state.screens.length > 0],
+      [hotkeys["app.shortcuts"], () => setShowShortcuts(true), true],
+    ];
+    for (const [h, run, on] of views) {
+      // Sequences (G G) are left out: a chord at a time is all the frame passes.
+      if (on && typeof h.hotkey === "string" && matchesKeyboardEvent(e, h.hotkey)) return run();
+    }
+  };
+
+  return (
+    <div className="app">
+      <TopBar
+        context={contextLine(state.context, state.handover)}
+        auth={state.auth}
+        stopped={state.stopped}
+        handedOver={Boolean(state.handover)}
+        connected={state.connected}
+        unreachable={state.unreachable}
+        backPressed={confirming}
+        onBack={() => setConfirming(true)}
+        onShortcuts={() => setShowShortcuts(true)}
+        onHistory={state.threadId ? openHistory : undefined}
+        onExport={
+          state.threadId && state.connected
+            ? () => {
+                dispatch({ type: "export-requested" });
+                send({ type: "export-session" });
+              }
+            : undefined
+        }
+        exporting={state.exported?.pending}
+        exportNote={state.exported?.error ? `Export failed: ${state.exported.error}` : state.exported?.path ? `Downloaded; also saved at ${state.exported.path}` : undefined}
+        usage={state.threadId ? state.usage : undefined}
+        alerts={<AlertsToggle />}
+        contract={state.contract ? <ContractChip contract={state.contract} onSave={(screen) => send({ type: "save-decision", screen })} /> : undefined}
+        sessionMenu={
+          state.settings && state.threadId ? (
+            <SessionMenu settings={state.settings} currentModel={state.usage.model} disabled={!live || !state.connected} send={send} />
+          ) : undefined
+        }
+      />
+      {state.handover ? (
+        <HandoverPage handover={state.handover} />
+      ) : (
+        <div className={maximized ? "body max" : "body"} style={{ "--rail-w": `${railWidth}px` } as CSSProperties}>
+          {state.threadId ? (
+            <Rail
+              key={state.threadId}
+              threadId={state.threadId}
+              chatConn={chatConn}
+              state={state}
+              draft={draft}
+              setDraft={setDraft}
+              live={live}
+              send={send}
+              sendScreen={sendScreen}
+              onError={onError}
+              focusSignal={focusSignal}
+            />
+          ) : (
+            <div className="rail">
+              <div className="chat" />
+              <Composer disabled value="" onChange={() => {}} onSend={() => {}} />
+            </div>
+          )}
+          <Splitter width={railWidth} onChange={setRailWidth} />
+          {active && (
+            // The same element for a waiting and a sent screen, so the frame stays loaded after Send.
+            // Hidden, not unmounted, while an earlier screen is previewed: the picks so far survive.
+            <ScreenPane
+              ref={pane}
+              screen={active}
+              sent={state.screen ? null : { busy: state.busy }}
+              disabled={!live}
+              onSend={() => void sendScreen()}
+              onEvent={onScreenEvent}
+              onSelection={onScreenSelection}
+              nav={previewed ? undefined : nav}
+              hidden={previewed !== null || inCompare}
+              onCompare={openCompare}
+              onMaximize={() => setMaximized((m) => !m)}
+              onFrameKey={onFrameKey}
+              maximized={maximized}
+              draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
+            />
+          )}
+          {inCompare && (
+            <ComparePane
+              screens={state.screens}
+              before={compareBefore!}
+              after={compareAfter!}
+              onChange={(before, after) => setComparing({ before, after })}
+              onExit={() => setComparing(null)}
+              diff={state.diffs[diffKey(compareBefore!.id, compareAfter!.id)]}
+              onDiff={(width) => {
+                dispatch({ type: "diff-requested", before: compareBefore!.id, after: compareAfter!.id });
+                send({ type: "diff-screens", before: compareBefore!.id, after: compareAfter!.id, width });
+              }}
+              exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Close"}
+            />
+          )}
+          {previewed && !inCompare && (
+            <ScreenPane
+              key={previewed.id}
+              onCompare={openCompare}
+              onMaximize={() => setMaximized((m) => !m)}
+              onFrameKey={onFrameKey}
+              maximized={maximized}
+              screen={previewed}
+              disabled
+              onSend={() => {}}
+              onEvent={() => {}}
+              onSelection={onScreenSelection}
+              nav={nav}
+              preview={{ onExit: () => setViewing(null), exitLabel: active ? "Back to the current screen" : "Close" }}
+            />
+          )}
+          {!active && !previewed && (
+            <div className="pane">
+              <div className="pane-empty">
+                {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
+                {state.stopped && state.resumable && (
+                  <div className="resume-actions">
+                    <button className="btn-blue" onClick={() => send({ type: "resume-session" })}>
+                      Resume session
+                    </button>
+                    <button className="btn-ghost step-back" onClick={() => send({ type: "new-session" })}>
+                      New session
+                    </button>
+                  </div>
+                )}
+                {state.screens.length > 0 && (
+                  <button className="btn-ghost step-back" onClick={() => stepScreen(-1)}>
+                    ‹ Step back to the last screen
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {quote && !state.handover && <QuoteButton at={quote} onQuote={insertQuote} onDismiss={dismissQuote} />}
+      {confirming && !state.handover && (
+        <BackToCliDialog cards={state.cards} screenFile={state.screen?.file ?? null} onStay={() => setConfirming(false)} onGo={() => void goBack()} />
+      )}
+      {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {historyOpen && !state.handover && (
+        <HistoryPanel
+          sessions={state.sessions?.list ?? null}
+          current={state.sessions?.current ?? state.context?.sessionId ?? null}
+          currentCwd={state.context?.cwd ?? null}
+          preview={state.preview}
+          onPreview={(sessionId) => send({ type: "preview-session", sessionId })}
+          onContinue={(sessionId) => send({ type: "switch-session", sessionId })}
+          onNew={() => send({ type: "new-session" })}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
+      {state.error && (
+        <div className="error-toast" role="alert" onClick={() => dispatch({ type: "dismiss-error" })}>
+          {state.error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Hands `text` to the browser as a file download. */
+function downloadFile(name: string, text: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
