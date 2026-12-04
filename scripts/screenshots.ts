@@ -21,6 +21,7 @@ import { SessionFiles } from "../src/server/session/session-files.js";
 import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
+import { batches, CARD_INFO, packages, packagesPage, planScreen, type Outdated } from "../tests/e2e/upgrade-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "docs", "images");
@@ -337,6 +338,13 @@ async function startApp(): Promise<string> {
   await new Promise<void>((r) => appServer!.listen(0, "127.0.0.1", () => r()));
   return `http://localhost:${(appServer.address() as AddressInfo).port}/account`;
 }
+
+/** The /vc:upgrade fixture's outdated packages, as its e2e reads them. */
+const upgradePkgs = () => {
+  const fixture = join(root, "tests", "fixtures", "upgrade-repo");
+  const outdated = JSON.parse(readFileSync(join(fixture, "canned", "npm-outdated.json"), "utf8")) as Outdated;
+  return packages(outdated, (JSON.parse(readFileSync(join(fixture, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies);
+};
 
 const intro = (hub: Hub, brief: string, reply: string, tools: string[] = []) => {
   hub.setAuth("subscription");
@@ -820,6 +828,28 @@ const STAGES: Stage[] = [
       await frame.locator('textarea[name="s2-note"]').fill("Where does the total come from?");
       await frame.locator("#s2 .wf-note").scrollIntoViewIfNeeded();
       await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-upgrade",
+    setup: (hub) => {
+      intro(hub, "/vc:upgrade", "Four packages are outdated: one patch, two minor, one major. Their cards are on screen; express 5 breaks two lines here.", ["Bash npm outdated --json", "Bash gh api repos/expressjs/express/releases"]);
+      void hub.screens.show("upgrade-plan-p1.html", packagesPage(1, 1, upgradePkgs().map((p) => [p, CARD_INFO[p.name]!])));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="u1-batch"]').click();
+      await frame.locator('[data-choice="u2-upgrade"]').click();
+      await frame.locator("#u2").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-upgrade-plan",
+    setup: (hub) => {
+      intro(hub, "/vc:upgrade", "The plan is on screen: two batches with their exact commands. Send runs them as shown.");
+      const pkgs = upgradePkgs();
+      void hub.screens.show("upgrade-plan-run.html", planScreen(batches(pkgs, ["u1-batch", "u2-upgrade", "u3-pin", "u4-batch"]), ["npm test"]));
     },
   },
   {

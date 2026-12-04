@@ -10,12 +10,13 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:suggest <question>`](#vcsuggest) | An open "how should I do X?" | Your pick, then the task goes on | Not before you pick |
 | [`/vc:debug <symptom>`](#vcdebug) | Finding a bug's cause before fixing it | The cause, a fix you picked and its regression test | Only the probes you send, removed again; then the fix |
 | [`/vc:onboard [<role or goal>]`](#vconboard) | Learning a repo you are new to | A route you marked stop by stop, and your first task | No, unless you ask for `ONBOARDING.md` |
+| [`/vc:upgrade [<package>]`](#vcupgrade) | Bringing outdated dependencies up to date | Upgraded batches with green checks, and a record of what you pinned | Only the install commands on the plan you send |
 
 The images on this page come from `npm run docs:screenshots`, which runs the real app on canned data.
 
 ## How the skills work
 
-All six follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
+All of them follow the same pattern as any other screen in vc (see [Screens](guide.md#screens)):
 
 - **One screen per step.** Each step is a screen in the pane, and Claude waits for your **Send** before the next one. It never puts two steps on one screen.
 - **A recommendation on top.** Every screen that asks you to choose opens with Claude's pick and its cost, and tags that option **Recommended**. Picking another one is fine; `decisions.md` records whether you followed it.
@@ -169,6 +170,24 @@ Claude never runs a probe that was not on the probe screen you sent, never leave
 
 Claude edits nothing in the project, except `ONBOARDING.md` when you turn the switch on; it does not commit it.
 
+## /vc:upgrade
+
+`/vc:upgrade [<package>]` goes through the repo's outdated dependencies with you, then runs the upgrades you approve, batch by batch. With a package name it covers only that package.
+
+![Package cards: u2 express 4.19.2 → 5.1.0, a major bump, with the two breaking changes that touch this repo and the lines that use them (src/app.js:6 and :9), marked Upgrade; u3 typescript, a minor dev bump, below it](images/skill-upgrade.png)
+
+1. **Data.** Claude reads `npm outdated --json` (or `pnpm outdated`, `pip list --outdated`, `cargo outdated`), and for each major bump the package's release notes through `gh api`, and the files and lines in the repo that use what they break. No screen; nothing is installed.
+2. **Overview.** How many bumps are patch, minor and major, and the batches Claude recommends: every patch and minor bump together, each major alone.
+3. **Packages.** One card per package: from → to, the breaking changes that touch this repo with the file and line, the files that import it, and the risk. Mark each **Upgrade** (alone), **Batch** (with the small bumps), **Pin** (keep this version; say why in the note) or **Skip**.
+4. **Plan.** The exact install command for each batch, with exact versions, the checks that run after it (the repo's `typecheck` and `test` scripts) and the command that reverts it. Sending this screen approves exactly these commands; a change to one comes back as a new version of the plan first.
+
+   ![The plan: b1 installs dotenv@16.4.5 and zod@3.23.8, b2 installs express@5.1.0, each followed by npm test and with its revert command](images/skill-upgrade-plan.png)
+
+5. **Run.** A board that does not block: each batch's command and checks turn ✓ or ✗ as they run. At the first red check Claude stops, shows its output, and asks **Fix** (the fix comes on its own screen before any edit), **Revert batch** or **Stop**.
+6. **Record.** `upgrade-plan.md`: each package's verdict, batch and result. Run `/vc:upgrade` again and pinned or skipped packages stay out until a new major is out.
+
+Claude runs no install, update or script that was not on the plan you sent, reads release notes only through `gh`, and commits nothing.
+
 ## Files the skills write
 
 All of these sit in the session's artifact folder (see [Screens](guide.md#screens)), except the decision record, which goes into the project.
@@ -185,5 +204,6 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `debug-<slug>.md` | `/vc:debug` | The cause and its evidence, ruled-out hypotheses, the fix and its test |
 | `onboard-<slug>.md` | `/vc:onboard` | The role and task, the route with each stop's mark, the stops still open |
 | `ONBOARDING.md` | `/vc:onboard`, only when you turn it on | The same, in the project; never committed by vc |
+| `upgrade-plan.md` | `/vc:upgrade` | Per package: the verdict, the batch and its result; why a package is pinned |
 
 The `.md` records are written by vc's `save_skill_record` tool, one per skill and slug (a later run replaces it), and each save adds a `skill-record` line to `results.jsonl`. To write a skill of your own on the same parts, see [Writing a vc skill](writing-skills.md).

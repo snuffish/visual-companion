@@ -65,6 +65,7 @@ describe("bundled plugin", () => {
     triage: ["screens.md", "resume.md", "cards.md", "record.md"],
     debug: ["screens.md", "resume.md", "cards.md", "mix.md", "record.md"],
     onboard: ["screens.md", "resume.md", "cards.md", "record.md"],
+    upgrade: ["screens.md", "resume.md", "cards.md", "record.md"],
   };
 
   it("every skill folder is in USES, so a new skill states the parts it is built on", () => {
