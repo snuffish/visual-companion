@@ -78,7 +78,11 @@ export class Hub {
       onScreen: (screen) => this.broadcast({ type: "screen", screen }),
       onClosed: (id, status) => this.broadcast({ type: "screen-closed", id, status }),
     }, opts.screenUrl, undefined, () => (this.opts.headSha ?? headSha)(this.opts.context.cwd));
-    this.contracts = new ContractStore(opts.files, (contract) => this.broadcast({ type: "contract", contract }));
+    this.contracts = new ContractStore(opts.files, (contract) => {
+      this.broadcast({ type: "contract", contract });
+      // An approved build not saved yet: find the repository once, so the chip can say what a save supersedes.
+      if (contract?.state === "approved" && !contract.recorded && !this.records.hasRoot()) this.refreshRecordsRoot();
+    });
     const core: HubCore = {
       opts: this.opts,
       clock: this.clock,
@@ -102,13 +106,15 @@ export class Hub {
     this.chat = new ChatController(core);
     this.records = new RecordsView(core);
     this.contracts.supersedeHint = (c) => this.records.supersedes(c);
-    this.refreshRecordsRoot();
   }
 
   /** Finds the session folder's repository for the records view, then refreshes the chip. */
   private refreshRecordsRoot(): void {
     this.records.refreshRoot().then(
-      () => this.contracts.current() && this.broadcast({ type: "contract", contract: this.contracts.status() }),
+      () => {
+        const status = this.contracts.status();
+        if (status?.supersedes) this.broadcast({ type: "contract", contract: status });
+      },
       () => undefined,
     );
   }
@@ -196,8 +202,8 @@ export class Hub {
       this.busy = false;
       this.opts.onBusyChanged?.(false);
     }
+    this.records.forgetRoot();
     this.broadcast(this.hello());
-    this.refreshRecordsRoot();
   }
 
   /** History and switching are wired after construction: they need the agent launcher in main. */

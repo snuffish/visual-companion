@@ -43,6 +43,15 @@ export class RecordsView {
 
   constructor(private core: HubCore) {}
 
+  hasRoot(): boolean {
+    return this.root !== null;
+  }
+
+  /** The session moved (a switch): the repository is looked up again when next needed. */
+  forgetRoot(): void {
+    this.root = null;
+  }
+
   async refreshRoot(): Promise<string> {
     const { repoRoot: find, context } = this.core.opts;
     this.root = await (find ?? repoRoot)(context.cwd);

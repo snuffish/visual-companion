@@ -104,8 +104,9 @@ describe("server/records-view.ts: the Decisions tab", () => {
 
   it("the chip names the record an approved contract would supersede, until it is saved", async () => {
     const { hub, got } = await setup();
-    await tick();
     hub.contracts.save({ screen: "settings-v4.html", version: 1, state: "approved", reminded: false, file: "c.html", rows: [], updatedAt: 1 });
+    // The repository is looked up when the build is approved; the chip then says what a save supersedes.
+    await tick();
     expect(got.filter((m) => m.type === "contract").at(-1)).toMatchObject({ contract: { supersedes: "0003" } });
     hub.contracts.save({ ...hub.contracts.get("settings-v4.html")!, recorded: "docs/decisions/0004-x.md" });
     expect((got.filter((m) => m.type === "contract").at(-1) as { contract: { supersedes?: string } }).contract.supersedes).toBeUndefined();
