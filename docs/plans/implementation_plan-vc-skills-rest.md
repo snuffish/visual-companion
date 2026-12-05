@@ -2,17 +2,7 @@
 
 ## Status
 
-`/vc:testgap` built (2026-12-04), with these changes. `/vc:upgrade`, `/vc:postmortem` and `/vc:schema` built (2026-12-04): their changes are under their sections. The other two are planned, not built.
-
-- **Shared graph part (Open Question 4).** `_shared/graph.md` holds the graph commands (codegraph or `rg` import edges) and the lane and box rules (ids `l-…` and `n-…`, at most 25 boxes, lines only up to 12). `/vc:explain` and `/vc:onboard` point to it instead of explain's step 0, and their `USES` rows name it. `docs/writing-skills.md` lists it.
-- **Coverage per function.** `json-summary` alone has only per-file totals, so it cannot name untested functions or branches. The skill adds the `json` reporter (`coverage-final.json`, istanbul's `fnMap`/`f` and `branchMap`/`b`) for vitest and jest; coverage.py's `coverage.json` has `missing_lines` and `functions`. A coverage JSON newer than the last commit is read instead of running again.
-- **Churn and risk.** `git log --format=%h --name-only` counts commits per file (the box shows commits, as planned) instead of `--numstat` line counts. Risk is `(commits + fix commits) × (1 − lines covered %)`, so a fix counts twice. A source file missing from the coverage JSON was never loaded by a test and counts as 0 %. Risk classes are thirds of the highest risk, with a legend in words.
-- **Default area.** `src/`, `lib/`, or the repo when neither exists; the skill says which.
-- **Recommended verdicts.** **Write** for the top third by risk, **Later** for the rest, **Skip** for files a comment called generated or dead.
-- **No `why`.** testgap changes no file, so it does not call `mcp__vc__why`.
-- **Open Questions 1 and 5** applied as their Rec. The smoke test also expects `vc:testgap`.
-- **Branch.** Built on `claude/vc-testgap`, stacked on `claude/vc-onboard` (#29): `graph.md` changes onboard's `SKILL.md`, which is not on main yet.
-- **Real-session checks** are in `real-session-checks-testgap.md`, not run.
+`/vc:testgap`, `/vc:upgrade`, `/vc:postmortem` and `/vc:schema` built (2026-12-04): their changes are under their sections. The other two are planned, not built.
 
 ## Inputs
 
@@ -44,6 +34,17 @@ Argument: an area (folder), default the repo. Record `testgap-<area>.md`. Parts:
 4. **Record.** The gaps with verdicts and sketches. Writing the tests is a separate request; say so.
 
 Fixture: `tests/fixtures/testgap-repo/` with a coverage summary JSON checked in and a short git history built in the e2e.
+
+/vc:testgap: Built (2026-12-04), with these changes:
+
+- **Shared graph part (Q4).** `/vc:explain`'s step 0 commands (codegraph, else `rg` import edges, else files alone), its dependents search and its lanes-and-boxes rules moved into `skills/_shared/graph.md`. Explain, onboard and testgap point at it; the `USES` table lists `graph.md` for all three, and `docs/writing-skills.md` has its row.
+- **Coverage (Q5).** The repo's own command, with JSON reporters added; output newer than the last commit under the area is read and nothing runs. With no command, Claude asks in chat and names the exact command; without coverage the map shows churn only and says so, and cards list exported functions instead.
+- **Fixes, not bug-fix churn.** Boxes show the number of commits whose message matches `-i --grep=fix` (counted per path), which reads more plainly than a second line count. Ties in risk go to more fixes, then more dependents.
+- **Coverage JSON for the cards.** A summary has counts only, so the skill also asks for vitest/jest's `json` reporter (`coverage-final.json`) and names untested functions (`f` 0) and branches (a 0 in `b`) with their lines. The fixture's coverage is a real vitest 5 + `@vitest/coverage-v8` run on its own tests, with the paths made relative; the e2e builds a twelve-commit history (one outside the six months) that grows each file to its checked-in version, and checks that churn, commits, fixes, coverage and the untested functions on the screens are what the skill's commands give.
+- **Map details.** Risk-0 files fold into one `+N with no risk` box per lane; a legend gives the scale and the window's start date; files whose header says they are generated stay on the map but out of the recommendation. A comment that says skip drops a file from the gaps; one that says it matters moves it first.
+- **Tests and docs.** `tests/e2e/testgap.e2e.ts` and `testgap-screens.ts` on `tests/fixtures/testgap-repo/`; `docs/skills.md` row and section, README, `docs/guide.md`, and the plugin smoke test expect `vc:testgap`. `npm run docs:screenshots` adds `skill-testgap.png` (map) and `skill-testgap-gaps.png`; the other images it rewrote differed by at most 89 pixels (timestamps), so they were left as they were. CI needs nothing new: the e2e calls `git` and `rg`, which CI already installs.
+- **Smoke test** ran with a placeholder token in a throwaway `HOME`: it runs no model turn, and listed `vc:debug, vc:explain, vc:onboard, vc:redesign, vc:suggest, vc:testgap, vc:triage` for both setting sources.
+- **Real-session checks** are written in `real-session-checks-testgap.md`, not run: no real Claude session was available where this was built.
 
 ## /vc:upgrade: outdated dependencies
 
@@ -194,7 +195,7 @@ Fixture: a small Node script with a slow function; the e2e runs the helper on a 
 7. `/vc:api`: SKILL.md using the existing contract rows, the ✓/✗ check board, e2e on a fixture Express app, docs, checklist.
 8. Each step: `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`, the plugin smoke test; screenshot the new screens before reporting.
 
-## Open Questions (1, 4 and 5 answered by the testgap build, each as its Rec; the rest unresolved)
+## Open Questions (unresolved)
 
 1. **Order.** The roadmap lists upgrade first.
    Rec: testgap first. It is read-only and its heat map reuses explain's lanes, so it is the safest next skill; upgrade runs installs and needs the approved-run board proven first.

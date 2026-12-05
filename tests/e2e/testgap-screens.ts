@@ -1,7 +1,8 @@
 /**
  * /vc:testgap's screens on the fixture repo (`tests/fixtures/testgap-repo`), in the markup its SKILL.md
- * asks for: a heat map (lanes `l-…`, boxes `n-…` with a risk class, `_shared/graph.md`), then gap
- * cards `g<k>` with Write / Later / Skip (`_shared/cards.md`). The e2e and the docs screenshots use them.
+ * asks for: the heat map (lanes `l-…`, one box `n-…` per file coloured by risk = churn × (1 − coverage))
+ * and gap cards `g<k>` with Write / Later / Skip (`_shared/cards.md`). The e2e and the docs screenshots
+ * both use them; the e2e checks that FILES is what the skill's own commands give on the fixture.
  */
 
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
@@ -11,116 +12,185 @@ export const TESTGAP_STYLE = `<style>
   .wf-lane{background:var(--bg-secondary);color:var(--text-primary);padding:10px;border-right:1px solid var(--border);min-height:140px}
   .wf-lane:last-child{border-right:0}
   .wf-lane h3{margin:0 0 8px;font-size:13px;color:var(--text-secondary);font-family:ui-monospace,monospace}
-  .wf-box{border:1px solid var(--border);border-left-width:6px;border-radius:6px;padding:8px 10px;margin:0 0 8px;font-size:13px;background:#fff;color:#1d1d1f}
+  .wf-box{color:#1d1d1f;border:1px solid rgba(0,0,0,.18);border-radius:6px;padding:6px 8px;margin:0 0 8px;font-size:12px;line-height:1.45}
   .wf-box code{font-size:12px;font-weight:600}
-  .wf-box .wf-nums{display:block;margin-top:4px;color:#555;font-size:12px}
-  .wf-risk-high{border-left-color:#d93025;background:#fdecea}
-  .wf-risk-mid{border-left-color:#f29900;background:#fef7e0}
-  .wf-risk-low{border-left-color:#1e8e3e;background:#e6f4ea}
-  .wf-legend{display:flex;gap:14px;font-size:12px;margin:8px 0 14px;color:var(--text-secondary)}
-  .wf-legend span{display:inline-flex;align-items:center;gap:6px}
-  .wf-legend i{display:inline-block;width:12px;height:12px;border-radius:3px}
+  .wf-box .wf-gen{font-size:11px;background:#1d1d1f;color:#fff;border-radius:4px;padding:0 4px;margin-left:4px}
+  .wf-more{background:#fff;color:#6e6e73;border:1px dashed rgba(0,0,0,.25);border-radius:6px;padding:6px 8px;font-size:12px}
+  .wf-legend{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);margin:10px 0 0}
+  .wf-scale{display:inline-block;width:160px;height:10px;border-radius:5px;border:1px solid rgba(0,0,0,.18);background:linear-gradient(90deg,hsl(24 90% 96%),hsl(24 90% 60%))}
   .wf-card{background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin:0 0 14px}
   .wf-card h3.wf-title{margin:0 0 6px;font-size:15px}
   .wf-card p,.wf-card li{font-size:13px;margin:4px 0}
-  .wf-card ul{margin:4px 0;padding-left:20px}
+  .wf-card ul{margin:4px 0;padding-left:18px}
   .wf-card pre{font-family:ui-monospace,monospace;font-size:12px;white-space:pre;overflow-x:auto;margin:6px 0;background:#fff;color:#1d1d1f;border:1px solid var(--border);border-radius:6px;padding:6px 10px}
   .wf-card .options{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .wf-note{display:block;margin-top:8px;font-size:13px}
   .wf-note textarea{width:100%;box-sizing:border-box}
 </style>`;
 
-export type Risk = "high" | "mid" | "low";
-export type Box = { id: string; lane: string; path: string; covered: string; commits: number; fixes: number; risk: Risk; score: number };
+/** One source file on the map: its coverage, its six months of churn, and its risk. */
+export type HeatFile = { id: string; lane: string; path: string; covered: number; total: number; commits: number; churn: number; fixes: number; generated?: boolean };
 
-/** Step 2, `testgap-<slug>-map.html`: one lane per folder, one box per file, coloured by risk. */
-export function mapScreen(area: string, lanes: string[], boxes: Box[], top: string): string {
-  const box = (b: Box) =>
-    `<div class="wf-box wf-risk-${b.risk}" id="${b.id}"><code>${esc(b.path)}</code><span class="wf-nums">${b.covered} · ${b.commits} commits, ${b.fixes} ${b.fixes === 1 ? "fix" : "fixes"} · risk ${b.score.toFixed(1)}</span></div>`;
-  return `${TESTGAP_STYLE}
-<h2>Test gaps in ${esc(area)}</h2>
-<p class="subtitle">Comment on a box to skip it ("generated", "dead code") or to say it matters.</p>
-<div class="recommend"><b>My recommendation: start with these.</b> ${top}</div>
-<div class="wf-legend"><span><i style="background:#d93025"></i>High risk</span><span><i style="background:#f29900"></i>Medium</span><span><i style="background:#1e8e3e"></i>Low</span><span>risk = (commits + fixes) × (1 − coverage), last 6 months</span></div>
-<div class="wf-lanes">
-${lanes.map((l) => `<section class="wf-lane" id="l-${l}"><h3>${esc(area)}/${l}/</h3>\n${boxes.filter((b) => b.lane === l).map(box).join("\n")}\n</section>`).join("\n")}
+/** Line coverage as 0..1, from `covered / total` of the summary's `lines`. */
+export const coverage = (f: HeatFile) => (f.total ? f.covered / f.total : 0);
+/** churn × (1 − coverage), rounded to two decimals. */
+export const risk = (f: HeatFile) => Math.round(f.churn * (1 - coverage(f)) * 100) / 100;
+
+/** Background for a box: neutral at 0, a strong warm colour for the riskiest file. */
+const heat = (r: number, max: number) => `hsl(24 90% ${Math.round(96 - 36 * (max ? r / max : 0))}%)`;
+
+const box = (f: HeatFile, max: number) => {
+  const r = risk(f);
+  const pct = Math.round(coverage(f) * 100);
+  return `<div class="wf-box" id="${f.id}" data-risk="${r}" style="background:${heat(r, max)}">
+  <code>${esc(f.path.split("/").pop()!)}</code>${f.generated ? '<span class="wf-gen">generated</span>' : ""}<br>
+  ${f.covered} / ${f.total} lines covered (${pct}%)<br>
+  ${f.commits} commit${f.commits === 1 ? "" : "s"}, ${f.churn} lines changed${f.fixes ? `, ${f.fixes} fix${f.fixes === 1 ? "" : "es"}` : ""}<br>
+  risk ${r}
 </div>`;
+};
+
+/** Step 2, `testgap-<area>-map.html`: a lane per folder, a box per risky file, risk-0 files folded. */
+export function mapScreen(area: string, lanes: string[], files: HeatFile[], since: string, why: string[], note = ""): string {
+  const max = Math.max(...files.map(risk));
+  const lane = (l: string) => {
+    const mine = files.filter((f) => f.lane === l);
+    const hot = mine.filter((f) => risk(f) > 0).sort((a, b) => risk(b) - risk(a));
+    const cold = mine.filter((f) => risk(f) === 0);
+    return `<section class="wf-lane" id="l-${l}"><h3>${esc(area)}/${l}/</h3>
+${hot.map((f) => box(f, max)).join("\n")}
+${cold.length ? `<div class="wf-more" id="n-${l}-more">+${cold.length} with no risk: ${cold.map((f) => `<code>${esc(f.path.split("/").pop()!)}</code>`).join(", ")}</div>` : ""}
+</section>`;
+  };
+  return `${TESTGAP_STYLE}
+<h2>Where tests are missing in ${esc(area)}/</h2>
+<p class="subtitle">Comment on a box to skip it ("generated", "dead code") or to say it matters; the gaps follow from the map.</p>
+<div class="recommend"><b>My recommendation: test these first.</b><ol>${why.map((w) => `<li>${w}</li>`).join("")}</ol>${note ? `<p>${note}</p>` : ""}</div>
+<div class="wf-lanes">
+${lanes.map(lane).join("\n")}
+</div>
+<div class="wf-legend"><span>risk 0</span><span class="wf-scale"></span><span>risk ${max}</span><span>· risk = lines changed × (1 − line coverage) · changes since ${esc(since)}</span></div>`;
 }
 
-export type Gap = { k: number; file: string; numbers: string; untested: string[]; sketch: string; target: string; rec: "write" | "later" | "skip" };
+export type GapCard = { k: number; file: HeatFile; untested: string[]; sketch: string; testFile: string; rec: "write" | "later" };
 
 const option = (value: string, letter: string, title: string, body: string, rec: boolean) =>
   `<div class="option" data-choice="${value}"><div class="letter">${letter}</div><div class="content"><h3>${title}${rec ? ' <span class="recommended" data-confidence="medium">Recommended</span>' : ""}</h3><p>${body}</p></div></div>`;
 
-const gapCard = (g: Gap) => `
-<section class="wf-card" id="g${g.k}">
-  <h3 class="wf-title">g${g.k}. <code>${esc(g.file)}</code></h3>
-  <p>${g.numbers}</p>
+/** One gap card: the file, what is untested, a test sketch in the repo's style, and where it goes. */
+export const gapCard = (c: GapCard) => `
+<section class="wf-card" id="g${c.k}">
+  <h3 class="wf-title">g${c.k}. <code>${esc(c.file.path)}</code></h3>
+  <p>Risk ${risk(c.file)} · ${c.file.covered} / ${c.file.total} lines covered · ${c.file.churn} lines changed in ${c.file.commits} commit${c.file.commits === 1 ? "" : "s"}${c.file.fixes ? `, ${c.file.fixes} fix${c.file.fixes === 1 ? "" : "es"}` : ""}</p>
   <p><b>Untested:</b></p>
-  <ul>${g.untested.map((u) => `<li>${u}</li>`).join("")}</ul>
-  <p><b>Test sketch</b>, in <code>${esc(g.target)}</code>:</p>
-  <pre>${esc(g.sketch)}</pre>
+  <ul>${c.untested.map((u) => `<li>${u}</li>`).join("")}</ul>
+  <p><b>Test sketch</b>, in <code>${esc(c.testFile)}</code>:</p>
+  <pre>${esc(c.sketch)}</pre>
   <div class="options">
-    ${option(`g${g.k}-write`, "W", "Write", "Write this test next.", g.rec === "write")}
-    ${option(`g${g.k}-later`, "L", "Later", "Keep it in the record.", g.rec === "later")}
-    ${option(`g${g.k}-skip`, "S", "Skip", "Not worth a test; say why.", g.rec === "skip")}
+    ${option(`g${c.k}-write`, "W", "Write", "Write this test next.", c.rec === "write")}
+    ${option(`g${c.k}-later`, "L", "Later", "Keep it on the list.", c.rec === "later")}
+    ${option(`g${c.k}-skip`, "S", "Skip", "Not worth a test.", false)}
   </div>
-  <label class="wf-note">Note<textarea name="g${g.k}-note" rows="1"></textarea></label>
+  <label class="wf-note">Note<textarea name="g${c.k}-note" rows="1"></textarea></label>
 </section>`;
 
-/** Step 3, `testgap-<slug>-p<n>.html`: up to 15 gap cards in risk order. */
-export const gapsPage = (n: number, of: number, why: string, gaps: Gap[]) => `${TESTGAP_STYLE}
+/** Step 3, `testgap-<area>-p<n>.html`: up to 15 gap cards in risk order. */
+export const gapsPage = (n: number, of: number, why: string, cards: GapCard[]) => `${TESTGAP_STYLE}
 <h2>Gaps, page ${n} of ${of}</h2>
-<p class="subtitle">Pick per card. A card with no pick takes the recommended one.</p>
-<div class="recommend"><b>My recommendation: write g1 and g2.</b> ${why}</div>
-${gaps.map(gapCard).join("\n")}`;
+<p class="subtitle">Mark each gap Write, Later or Skip. Writing the tests is a separate request.</p>
+<div class="recommend"><b>My recommendation: write all three.</b> ${why}</div>
+${cards.map(gapCard).join("\n")}`;
 
-// The fixture's gaps, with sketches in the style of tests/cart.test.js (vitest, describe/it, relative imports).
-export const DISCOUNT_SKETCH = `import { describe, expect, it } from "vitest";
-import { bulkDiscount, percentOff } from "../src/orders/discount.js";
-
-describe("discount", () => {
-  it("gives 15 from 100 items, 5 from 10, else 0", () => {
-    expect(bulkDiscount(100)).toBe(15);
-    expect(bulkDiscount(10)).toBe(5);
-    expect(bulkDiscount(9)).toBe(0);
-  });
-  it("rounds a percent off to whole cents", () => {
-    expect(percentOff(999, 10)).toBe(899);
-  });
-});`;
-
-export const CART_SKETCH = `import { applyCoupon, removeItem } from "../src/orders/cart.js";
-
-it("takes a percent coupon off, rounded", () => {
-  expect(applyCoupon(2450, { kind: "percent", value: 10 })).toBe(2205);
-});
-it("never goes below zero with a fixed coupon", () => {
-  expect(applyCoupon(500, { kind: "fixed", value: 800 })).toBe(0);
-});
-it("removes every row of a sku", () => {
-  expect(removeItem([{ sku: "mug" }, { sku: "pen" }], "mug")).toEqual([{ sku: "pen" }]);
-});`;
-
-// The fixture's map and gaps, as the e2e computes them from its coverage JSON and git history.
-export const MAP_LANES = ["orders", "shared", "generated"];
-export const MAP_TOP = "<code>cart.js</code> (two fixes, 1 of 5 lines covered), <code>discount.js</code> (a fix, never loaded by a test), then <code>schema.js</code>, which looks generated.";
-export const BOXES: Box[] = [
-  { id: "n-cart", lane: "orders", path: "src/orders/cart.js", covered: "1 / 5 lines covered", commits: 4, fixes: 2, risk: "high", score: 4.8 },
-  { id: "n-discount", lane: "orders", path: "src/orders/discount.js", covered: "no coverage", commits: 3, fixes: 1, risk: "high", score: 4 },
-  { id: "n-schema", lane: "generated", path: "src/generated/schema.js", covered: "no coverage", commits: 2, fixes: 0, risk: "mid", score: 2 },
-  { id: "n-format", lane: "shared", path: "src/shared/format.js", covered: "1 / 1 lines covered", commits: 2, fixes: 0, risk: "low", score: 0 },
+// The fixture: tiny-billing's src/, its coverage as vitest wrote it, and the history the e2e builds.
+export const AREA = "src";
+export const LANES = ["billing", "auth", "generated"];
+export const FILES: HeatFile[] = [
+  { id: "n-invoice", lane: "billing", path: "src/billing/invoice.js", covered: 3, total: 11, commits: 5, churn: 17, fixes: 2 },
+  { id: "n-tax", lane: "billing", path: "src/billing/tax.js", covered: 4, total: 6, commits: 2, churn: 5, fixes: 1 },
+  { id: "n-format", lane: "billing", path: "src/billing/format.js", covered: 3, total: 3, commits: 0, churn: 0, fixes: 0 },
+  { id: "n-session", lane: "auth", path: "src/auth/session.js", covered: 0, total: 5, commits: 2, churn: 10, fixes: 1 },
+  { id: "n-token", lane: "auth", path: "src/auth/token.js", covered: 7, total: 7, commits: 1, churn: 7, fixes: 0 },
+  { id: "n-schema", lane: "generated", path: "src/generated/schema.js", covered: 0, total: 6, commits: 1, churn: 18, fixes: 0, generated: true },
 ];
-export const GAPS_WHY = "Both have bug fixes in the last six months and almost no coverage. <code>schema.js</code> is left out: you marked it generated.";
-export const GAPS: Gap[] = [
+const file = (id: string) => FILES.find((f) => f.id === id)!;
+
+export const MAP_WHY = [
+  "<code>invoice.js</code>: 17 lines changed in 5 commits, 2 of them fixes, and 27% covered. Discounts and credit notes have no test.",
+  "<code>session.js</code>: no test at all, and its last change was a fix to refresh after expiry.",
+  "<code>tax.js</code>: covered for Swedish VAT only; reverse charge and an unknown region are not.",
+];
+export const MAP_NOTE = "I left out <code>schema.js</code>, the riskiest box: its header says it is generated.";
+
+/** The gap cards after the map's send: tax.js was commented "this matters" and schema.js skipped. */
+export const GAPS: GapCard[] = [
   {
     k: 1,
-    file: "src/orders/cart.js",
-    numbers: "Risk 4.8: 4 commits, 2 fixes, 1 of 5 lines covered.",
-    untested: ["<code>applyCoupon</code> (line 6)", "<code>removeItem</code> (line 12)", "the if on line 7", "the cond-expr on line 9"],
-    sketch: CART_SKETCH,
-    target: "tests/cart.test.js",
+    file: file("n-tax"),
+    untested: ["<code>reverseCharge</code> (line 9), and both sides of <code>if (buyer.vatId &amp;&amp; buyer.region !== \"se\")</code> (line 10)", "<code>if (rate === undefined) throw</code> (line 5): an unknown region"],
+    sketch: `import { describe, expect, it } from "vitest";
+import { reverseCharge, taxFor } from "../src/billing/tax.js";
+
+describe("taxFor", () => {
+  it("throws for a region with no rate", () => {
+    expect(() => taxFor(1000, "xx")).toThrow("no tax rate for xx");
+  });
+});
+
+describe("reverseCharge", () => {
+  it("charges no VAT to an EU business outside Sweden", () => {
+    expect(reverseCharge(1000, { vatId: "DE1", region: "de" })).toBe(0);
+  });
+  it("charges Swedish VAT inside Sweden", () => {
+    expect(reverseCharge(1000, { vatId: "SE1", region: "se" })).toBe(250);
+  });
+});`,
+    testFile: "tests/tax.test.js (new)",
     rec: "write",
   },
-  { k: 2, file: "src/orders/discount.js", numbers: "Risk 4.0: 3 commits, 1 fix, never loaded by a test.", untested: ["<code>percentOff</code>", "<code>bulkDiscount</code> (exported; no coverage data)"], sketch: DISCOUNT_SKETCH, target: "tests/discount.test.js", rec: "write" },
+  {
+    k: 2,
+    file: file("n-invoice"),
+    untested: ["<code>applyDiscount</code> (line 10): no code, <code>PCT</code>, <code>OFF</code> and an unknown code (lines 11–14)", "<code>creditNote</code> (line 17): paid and unpaid (line 18)", "<code>renderInvoice</code> (line 22)"],
+    sketch: `import { applyDiscount, creditNote } from "../src/billing/invoice.js";
+
+describe("applyDiscount", () => {
+  it("takes a percentage or a fixed amount off, never below 0", () => {
+    expect(applyDiscount(1000, "PCT10")).toBe(900);
+    expect(applyDiscount(1000, "OFF2000")).toBe(0);
+  });
+  it("throws for an unknown code", () => {
+    expect(() => applyDiscount(1000, "FREE")).toThrow("unknown discount FREE");
+  });
+});
+
+describe("creditNote", () => {
+  it("negates a paid invoice and voids an unpaid one", () => {
+    expect(creditNote({ paid: true, totalCents: 500 }, "r").totalCents).toBe(-500);
+    expect(creditNote({ paid: false, totalCents: 500 }, "r")).toMatchObject({ totalCents: 0, voided: true });
+  });
+});`,
+    testFile: "tests/invoice.test.js",
+    rec: "write",
+  },
+  {
+    k: 3,
+    file: file("n-session"),
+    untested: ["<code>startSession</code> (line 3), <code>isExpired</code> (line 7)", "<code>refresh</code> (line 11): an expired session and a live one (line 12)"],
+    sketch: `import { describe, expect, it } from "vitest";
+import { isExpired, refresh, startSession } from "../src/auth/session.js";
+
+describe("session", () => {
+  it("expires after 30 minutes and cannot be refreshed then", () => {
+    const s = startSession(1, 0);
+    expect(isExpired(s, 30 * 60 * 1000)).toBe(true);
+    expect(refresh(s, 30 * 60 * 1000)).toBeNull();
+  });
+  it("moves the expiry of a live session", () => {
+    expect(refresh(startSession(1, 0), 1000).expiresAt).toBe(1000 + 30 * 60 * 1000);
+  });
+});`,
+    testFile: "tests/session.test.js (new)",
+    rec: "write",
+  },
 ];
+export const GAPS_WHY = "Each is small and covers a function with no test; <code>g1</code> first, since you said tax matters.";

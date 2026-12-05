@@ -21,7 +21,7 @@ import { SessionFiles } from "../src/server/session/session-files.js";
 import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
-import { BOXES, GAPS, GAPS_WHY, gapsPage, MAP_LANES, MAP_TOP, mapScreen } from "../tests/e2e/testgap-screens.js";
+import * as testgap from "../tests/e2e/testgap-screens.js";
 import { CAUSES_REC, causesScreen, FACTORS, INCIDENT, TITLE, timelineEvents, timelineScreen } from "../tests/e2e/postmortem-screens.js";
 import { batches, CARD_INFO, packages, packagesPage, planScreen, type Outdated } from "../tests/e2e/upgrade-screens.js";
 import { CHANGES, CHANGES_WHY, changesScreen, LANES as SCHEMA_LANES, MAP_WHY as SCHEMA_WHY, mapScreen as schemaMap, TABLES } from "../tests/e2e/schema-screens.js";
@@ -839,32 +839,34 @@ const STAGES: Stage[] = [
   {
     name: "skill-testgap",
     setup: (hub) => {
-      intro(hub, "/vc:testgap src", "The heat map is on screen: each file coloured by risk, from six months of commits and bug fixes against coverage. Comment on a box to skip it.", [
-        "Bash npm run coverage -- --coverage.reporter=json-summary --coverage.reporter=json",
-        "Bash git log --since=6.months --format=%h --name-only -- src",
+      intro(hub, "/vc:testgap src", "The heat map is on screen: each file coloured by lines changed in six months times the lines without coverage. Comment on a box to skip it or to say it matters.", [
+        "Read coverage/coverage-summary.json",
+        "Read coverage/coverage-final.json",
       ]);
-      void hub.screens.show("testgap-src-map.html", mapScreen("src", MAP_LANES, BOXES, MAP_TOP));
+      void hub.screens.show("testgap-src-map.html", testgap.mapScreen(testgap.AREA, testgap.LANES, testgap.FILES, "2026-06-05", testgap.MAP_WHY, testgap.MAP_NOTE));
     },
     after: async (page) => {
-      await page.getByRole("button", { name: /Comment/ }).click();
       const frame = page.frameLocator("iframe").first();
-      await frame.locator("#n-schema .wf-nums").click();
-      await frame.locator(".vc-comment textarea").fill("Skip, generated");
       await page.getByRole("button", { name: /Comment/ }).click();
+      await frame.locator("#n-tax").click();
+      await frame.locator(".vc-comment textarea").fill("This matters: wrong VAT is a legal problem");
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await page.mouse.move(100, 500);
     },
   },
   {
     name: "skill-testgap-gaps",
     setup: (hub) => {
-      intro(hub, "/vc:testgap src", "Two gaps are on screen, riskiest first, each with a test sketch in the style of tests/cart.test.js.");
-      void hub.screens.show("testgap-src-p1.html", gapsPage(1, 1, GAPS_WHY, GAPS));
+      intro(hub, "/vc:testgap src", "Three gaps are on screen, tax.js first as you asked. Each has its untested code, a test sketch and the file it goes in.");
+      void hub.screens.show("testgap-src-p1.html", testgap.gapsPage(1, 1, testgap.GAPS_WHY, testgap.GAPS));
     },
     after: async (page) => {
       const frame = page.frameLocator("iframe").first();
       await frame.locator('[data-choice="g1-write"]').click();
-      await frame.locator('[data-choice="g2-later"]').click();
-      await frame.locator('textarea[name="g2-note"]').fill("Discounts are being rewritten next sprint");
-      await frame.locator("#g1 pre").scrollIntoViewIfNeeded();
+      await frame.locator('[data-choice="g2-write"]').click();
+      await frame.locator('textarea[name="g2-note"]').fill("Discounts first; render can wait");
+      await frame.locator('[data-choice="g3-later"]').click();
+      await frame.locator("#g2").evaluate((el) => el.scrollIntoView({ block: "start" }));
       await page.mouse.move(100, 500);
     },
   },
