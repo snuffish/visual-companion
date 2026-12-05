@@ -1,0 +1,13 @@
+{
+  "name": "vc-e2-spike",
+  "private": true,
+  "type": "module",
+  "description": "E2 spike: a vc screen as an MCP App. Not part of vc; see docs/plans/implementation_plan-vc-phase-e2-spike.md.",
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/client": "2.4.0",
+    "zod": "^4.2.0"
+  }
+}

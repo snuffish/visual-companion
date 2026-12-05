@@ -13,5 +13,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "include": ["src/server/**/*.ts", "src/shared/**/*.ts", "tests/server/**/*.ts", "tests/plugin/**/*.ts", "tests/spikes/**/*.ts", "tests/e2e/**/*.ts", "scripts/**/*.ts"],
-  "exclude": ["dist", "src/shared/frame-protocol.ts"]
+  "exclude": ["dist", "src/shared/frame-protocol.ts", "scripts/spike"]
 }
