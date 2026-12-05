@@ -123,7 +123,7 @@ Ask: *"Save a skill record with skill debug, slug cart-total and the markdown '#
 
 ### Check 8: a skill as a prompt
 
-Pick vc's `debug` prompt from the host's prompt menu (Claude desktop: the **+** menu, then the vc server's prompts; VS Code: type `/mcp.vc.debug`) with the request `the cart total is too low for one item` and send it in a chat on `<project>`. (Any small repo with a real bug does; the `tests/fixtures/debug-bug` folder of vc, copied into `<project>`, has one.)
+Pick vc's `debug` prompt from the host's prompt menu (Claude desktop's Chat tab: the **+** menu, then the vc server's prompts; its Code tab lists prompts as slash commands, not in the **+** menu: type `/mcp__vc__debug`, or **+** → **Slash commands**; VS Code: type `/mcp.vc.debug`) with the request `the cart total is too low for one item` and send it in a chat on `<project>`. (Any small repo with a real bug does; the `tests/fixtures/debug-bug` folder of vc, copied into `<project>`, has one.)
 
 - ✅ Claude follows `/vc:debug`: it reads files and runs read-only commands with the host's tools (or asks you to), then shows the evidence card with `show_card`, and stops for your answer.
 - ⚠️ It shows the cards but skips a step, or tries `update_screen`: note which.
@@ -159,7 +159,7 @@ Run on 2026-12-05 on Linux. The Code tab of Claude desktop loads the servers in 
 | 6. dark and light live; frame height; comment list in view | ⚠️ | ⚠️ | | Both tabs: the answer said `theme: "dark"`; the live switch is not checked. Code tab: the comment list shows above the bar |
 | 6. Accept recommended (Shift+R) | | ✅ | | |
 | 7. records save and read | | ✅ | | Checked over stdio and in the Claude Code CLI. Code tab: saved `debug-cart-total.md`, read back with `found: true` |
-| 8. debug prompt runs as cards; redesign says vc only | | | | |
+| 8. debug prompt runs as cards; redesign says vc only | | ⚠️ | | Code tab, `/mcp__vc-dev__debug the cart total is too low for one item`: Claude followed every step as a card (evidence, hypotheses, probes, `results-v2` for the board's question, fix), ran only the sent probe, never tried `update_screen`, and saved `debug-cart-total.md`. ⚠️ The prompt's `request` got only the first word ("the"); Claude read the rest from the command line. Claude Code splits a prompt's text on whitespace, one word per argument (its MCP docs, "Execute MCP prompts"); the prompt now says the request is the whole command line. `/mcp__vc-dev__redesign` said it runs only in vc |
 | 9. card in vc's inbox; answer there reaches the host | | ⚠️ | | Code tab: the card waits in vc's inbox and learns "Answered in vc." in seconds. The host accepts the card's own post of the answer but drops it, so the card keeps **Post to chat**; a click there posts it (`pick-inbox-v5.html`, answer `a`; the same with `pick-inbox-v7.html`). Answered in the host instead (`pick-inbox-v6.html`, Accept recommended), the card left vc's inbox |
 | 9. host asks to approve the card's own calls? (yes / no) | | no | | Code tab: no prompts while the card polls `card_status` |
 

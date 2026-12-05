@@ -44,7 +44,8 @@ describe("vc mcp skills as prompts", () => {
     for (const part of [...text.matchAll(/the shared part `([\w-]+\.md)`/g)].map((m) => m[1]!)) {
       expect(text.split(`# Shared part: ${part}`).length - 1, part).toBe(1);
     }
-    expect(text.trimEnd().endsWith("**Arguments:** the request")).toBe(true);
+    // Claude Code passes only the first word: the note says the request is the whole command line.
+    expect(text.trimEnd().endsWith("**Arguments:** the request\n\nA host may pass only the first word of the request: if the user typed more after the command, the request is all of it.")).toBe(true);
   });
 
   it("the server's instructions name exactly the skills it serves", async () => {
@@ -55,8 +56,8 @@ describe("vc mcp skills as prompts", () => {
     for (const name of VC_ONLY_SKILLS) expect(line).toContain(`\`${name}\``);
   });
 
-  it("with no arguments, the prompt says to ask for them", () => {
-    expect(skillPrompt(PLUGIN, "debug")).toContain("**Arguments:** none. Ask in chat");
+  it("with no arguments, the prompt takes a request typed after the command, else says to ask for it", () => {
+    expect(skillPrompt(PLUGIN, "debug")).toContain("**Arguments:** none. A host may pass only the first word of the request: if the user typed more after the command, the request is all of it. Otherwise ask in chat");
   });
 
   it("a skill's own files and another skill's are named by their path on this machine", () => {

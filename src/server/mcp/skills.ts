@@ -92,6 +92,13 @@ function hostNotes(name: string, skillDir: string): string {
   ].join("\n");
 }
 
+/**
+ * Claude Code splits the text after a prompt's command on whitespace, one word per declared argument
+ * (code.claude.com/docs/en/mcp, "Execute MCP prompts"), so `request` gets only the first word. The whole
+ * command line still reaches the model in the user's message (real-session-checks-e2-spike.md, Check 8).
+ */
+const ARGS_NOTE = "A host may pass only the first word of the request: if the user typed more after the command, the request is all of it.";
+
 /** The prompt text for a skill a host can run: host notes, the skill, its shared parts, the arguments. */
 export function skillPrompt(pluginDir: string, name: string, args?: string): string {
   const skills = listSkills(pluginDir);
@@ -107,7 +114,9 @@ export function skillPrompt(pluginDir: string, name: string, args?: string): str
     adapt(body(md), skillsDir),
     ...parts.map((p) => `---\n\n# Shared part: ${p}\n\n${adapt(body(read(pluginDir, SHARED, p)), skillsDir)}`),
     "---",
-    args?.trim() ? `**Arguments:** ${args.trim()}` : "**Arguments:** none. Ask in chat for what the skill's arguments name, as its opening says, and wait for the answer.",
+    args?.trim()
+      ? `**Arguments:** ${args.trim()}\n\n${ARGS_NOTE}`
+      : `**Arguments:** none. ${ARGS_NOTE} Otherwise ask in chat for what the skill's arguments name, as its opening says, and wait for the answer.`,
   ];
   return sections.join("\n\n") + "\n";
 }
