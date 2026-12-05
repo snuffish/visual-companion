@@ -94,7 +94,8 @@ describe.skipIf(!canRun)("end to end: notes on the live app", () => {
 
     await page.getByLabel("Message about the app").fill("Tidy the settings page");
     await page.getByRole("button", { name: "Send to Claude" }).click();
-    await expect.poll(() => sends.length).toBe(1);
+    // Send waits for the drawn box's crop, a headless Chrome shot: more than expect.poll's 1 s default allows on a slower runner.
+    await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1);
     const { text, images } = sends[0]!;
     expect(text).toContain(`on their running app at ${fx.origin}`);
     expect(text).toContain("Tidy the settings page");

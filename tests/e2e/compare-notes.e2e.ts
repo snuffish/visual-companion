@@ -37,7 +37,9 @@ describe.skipIf(!canRun)("end to end: notes in the compare view", () => {
     await expect.poll(() => pane.locator(".compare-sum").textContent()).toBe("1 comment · 1 drawing on layout-v2.html");
     await pane.getByLabel("Message about layout-v2.html").fill("Closer to the first one");
     await pane.getByRole("button", { name: "Send to Claude" }).click();
-    await expect.poll(() => sends.length).toBe(1);
+    // Send waits for the drawn box's crop, a headless Chrome shot (about 0.8 s here): more than
+    // expect.poll's 1 s default allows on a slower runner.
+    await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1);
     const { text, images } = sends[0]!;
     expect(text).toContain("The user compared screen `layout-v2.html` (newer) with `layout.html`");
     expect(text).toContain("Closer to the first one");
