@@ -420,6 +420,7 @@ async function main(): Promise<number> {
           confirm: (tool, detail) => hub.cards.confirm(tool, detail),
           drawings,
           openLive: (url) => hub.live.open(url, "claude"),
+          surfaces: hub.surfaces,
           head: () => headSha(hub.context.cwd),
           why: async ({ path, line }) => {
             const here = hub.context.cwd;

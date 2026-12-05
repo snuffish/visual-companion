@@ -66,6 +66,14 @@ export type ScreenCard = {
  */
 export type LiveCard = { url: string; target: string; origin: string; rev: number; by: "claude" | "user" };
 
+/**
+ * An A2UI surface Claude showed (show_surface, experimental): its id, the title the pane shows, and
+ * `rev`, bumped on each update. Its A2UI messages travel beside it, not in the card.
+ */
+export type SurfaceCard = { id: string; title: string; rev: number };
+/** A surface with every A2UI message it got so far, oldest first: replaying them rebuilds it. */
+export type SurfaceLog = { surface: SurfaceCard; messages: unknown[] };
+
 /** The parts of a sent result that carry over to a new version of the screen. */
 export type CarriedState = Pick<ScreenResult, "choices" | "fields" | "ranks" | "sliders" | "comments" | CarriedFieldName>;
 
@@ -277,7 +285,17 @@ export type ServerMsg =
       subagents?: SubagentInfo[];
       /** The app open in the Live pane, if any; changes arrive as "live". */
       live?: LiveCard | null;
+      /** A2UI surfaces open in this session, oldest first, with their messages; changes arrive as "surface". */
+      surfaces?: SurfaceLog[];
     }
+  /**
+   * A2UI messages for one surface. `reset`: `messages` is the whole log (a new surface, or one shown
+   * again under its id), so the tab drops what it had for that id first; otherwise they follow on.
+   */
+  | { type: "surface"; surface: SurfaceCard; messages: unknown[]; reset: boolean }
+  | { type: "surface-closed"; id: string }
+  /** The user's action on a surface reached Claude (as a chat message). */
+  | { type: "surface-sent"; id: string }
   /** The Live pane opened an app (open_live or the user), or closed it. */
   | { type: "live"; live: LiveCard | null }
   /** The Live pane's notes reached Claude: the tab that sent them clears its queue. */
@@ -385,6 +403,13 @@ export type ClientMsg =
    * page load it was picked in): by its source hint, or the rows to test its selector against.
    */
   | { type: "live-why"; pick: string; load: string; source?: { file: string; line?: number } }
+  /**
+   * An A2UI action from a surface (a Button's event, with its context resolved by the renderer):
+   * checked on the server and sent to Claude as a chat message, mid-turn too.
+   */
+  | { type: "surface-action"; action: unknown }
+  /** The user closed a surface's pane tab: it is dropped, and Claude is not told. */
+  | { type: "close-surface"; id: string }
   /** Stop one running subagent (its task id), not the turn. */
   | { type: "stop-subagent"; id: string }
   /**

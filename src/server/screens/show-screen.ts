@@ -15,6 +15,7 @@ import { earlierVersion } from "../../shared/screen-versions.js";
 import { MIX_WAIVED } from "../decisions/mix-gate.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
 import { callToolUseId } from "../agent/askers.js";
+import type { SurfaceController } from "../surfaces/surface-controller.js";
 
 /** `images`: what the user pasted in the composer with Send; kept out of results.jsonl. */
 /** `combined`: where the combined markup of a mixed pick the user looked at combined was saved. */
@@ -438,7 +439,21 @@ export type ToolDeps = {
   head?: () => Promise<string | null>;
   /** The `why` tool's handler (decision records behind a file); the tool is left out without it. */
   why?: (input: { path: string; line?: number }) => Promise<unknown>;
+  /** show_surface and update_surface (A2UI, experimental); left out without it. */
+  surfaces?: Pick<SurfaceController, "show" | "update">;
 };
+
+const SHOW_SURFACE_DESCRIPTION = [
+  "Experimental. Show an A2UI v1.0 surface in the user's pane: native components from vc's catalog, not HTML.",
+  "messages: one createSurface (catalogId \"vc.local:catalog/v1\") and the updateComponents and updateDataModel that fill it.",
+  "Returns at once with {status: \"shown\"}; a Button's action reaches you later as a chat message. The same surfaceId again replaces it.",
+  `The renderer's checks run first: a rejected surface comes back as an error and is not shown. ${SEE_PROMPT}, section show_surface.`,
+].join(" ");
+
+const UPDATE_SURFACE_DESCRIPTION = [
+  "Experimental. Change surfaces shown with show_surface: updateComponents, updateDataModel (one path, the user's other input stays)",
+  "or deleteSurface. Checked like show_surface; nothing changes when a message is rejected. Returns {status: \"updated\", surfaces}.",
+].join(" ");
 
 /**
  * show_screen's tool result: the outcome as JSON, then one image per drawn box that could be cropped,
@@ -461,7 +476,7 @@ export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolD
 }
 
 export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
-  const { contracts, files, compare, drawings, confirm, head, why, openLive } = deps;
+  const { contracts, files, compare, drawings, confirm, head, why, openLive, surfaces } = deps;
   const askerOf = async (extra: unknown): Promise<Asker> => (deps.askerFor ? deps.askerFor(callToolUseId(extra)).catch(() => MAIN_ASKER) : MAIN_ASKER);
   return createSdkMcpServer({
     name: "vc",
@@ -558,6 +573,37 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
               async ({ url }) => {
                 try {
                   return { content: [{ type: "text" as const, text: JSON.stringify(await openLive(url)) }] };
+                } catch (e) {
+                  return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
+                }
+              },
+            ),
+          ]
+        : []),
+      ...(surfaces
+        ? [
+            tool(
+              "show_surface",
+              SHOW_SURFACE_DESCRIPTION,
+              {
+                title: z.string().describe("What the pane's tab shows for this surface"),
+                messages: z.array(z.record(z.string(), z.unknown())).describe("A2UI v1.0 messages, createSurface first"),
+              },
+              async (input) => {
+                try {
+                  return { content: [{ type: "text" as const, text: JSON.stringify(surfaces.show(input)) }] };
+                } catch (e) {
+                  return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
+                }
+              },
+            ),
+            tool(
+              "update_surface",
+              UPDATE_SURFACE_DESCRIPTION,
+              { messages: z.array(z.record(z.string(), z.unknown())).describe("A2UI v1.0 messages for open surfaces") },
+              async (input) => {
+                try {
+                  return { content: [{ type: "text" as const, text: JSON.stringify(surfaces.update(input)) }] };
                 } catch (e) {
                   return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
                 }
