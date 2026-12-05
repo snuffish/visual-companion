@@ -131,6 +131,16 @@ Ask: *"Save a skill record with skill debug, slug cart-total and the markdown '#
 
 - ✅ It saves `debug-cart-total.md` and reads it back with `found: true`.
 
+### Check 8: a skill as a prompt
+
+Pick vc's `debug` prompt from the host's prompt menu (Claude desktop: the **+** menu, then the vc server's prompts; VS Code: type `/mcp.vc.debug`) with the request `the cart total is too low for one item` and send it in a chat on `<project>`. (Any small repo with a real bug does; the `tests/fixtures/debug-bug` folder of vc, copied into `<project>`, has one.)
+
+- ✅ Claude follows `/vc:debug`: it reads files and runs read-only commands with the host's tools (or asks you to), then shows the evidence card with `show_card`, and stops for your answer.
+- ⚠️ It shows the cards but skips a step, or tries `update_screen`: note which.
+- ❌ The host lists no vc prompts: note it.
+
+Then pick the `redesign` prompt. ✅ Claude says it runs only in vc.
+
 ## Results
 
 | Check | Claude desktop (✅ / ⚠️ / ❌) | VS Code (✅ / ⚠️ / ❌) | Notes |
@@ -148,5 +158,6 @@ Ask: *"Save a skill record with skill debug, slug cart-total and the markdown '#
 | 6. dark and light live; frame height; comment list in view | | | |
 | 6. Accept recommended (Shift+R) | | | |
 | 7. records save and read | | | |
+| 8. debug prompt runs as cards; redesign says vc only | | | |
 
 Paste the table back with any copied error text and the screenshots. Check 2 decides whether E2 can ship in that host at all; Check 4 decides whether `wait: true` stays.
