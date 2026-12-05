@@ -9,6 +9,8 @@ export function TopBar(props: {
   auth: AuthState;
   stopped: boolean;
   handedOver: boolean;
+  /** The connecting overlay is up: only the status pill and Back to CLI show. */
+  starting?: boolean;
   connected: boolean;
   unreachable?: boolean;
   backPressed: boolean;
@@ -31,6 +33,8 @@ export function TopBar(props: {
   const hotkeys = useAppHotkeys();
   const format = useFormatForDisplay();
   const shortcutsKey = hotkeys["app.shortcuts"].hotkey;
+  // While Claude Code starts, the session's own controls are hidden, not dimmed; they come back when it is ready.
+  const full = !props.handedOver && !props.starting;
   const badge = props.stopped ? (
     <span className="badge badge-off">Stopped</span>
   ) : props.auth === "subscription" ? (
@@ -45,17 +49,17 @@ export function TopBar(props: {
       <span className="bar-title">Visual Companion</span>
       <span className="bar-context" title={props.context}>{props.context}</span>
       {badge}
-      {!props.handedOver && props.contract}
+      {full && props.contract}
       {!props.connected && !props.stopped && (
         <span className="conn">
           {props.unreachable ? "Can't reach vc. If it stopped, run vc again and open the link it prints." : "Reconnecting…"}
         </span>
       )}
       <span className="spacer" />
-      {!props.handedOver && props.sessionMenu}
-      {props.usage && !props.handedOver && <UsageMeter usage={props.usage} />}
-      {!props.handedOver && props.alerts}
-      {props.onExport && (
+      {full && props.sessionMenu}
+      {props.usage && full && <UsageMeter usage={props.usage} />}
+      {full && props.alerts}
+      {props.onExport && !props.starting && (
         <button
           className="btn-ghost"
           onClick={props.onExport}
@@ -65,12 +69,12 @@ export function TopBar(props: {
           {props.exporting ? "⇩ Exporting…" : "⇩ Export"}
         </button>
       )}
-      {props.onHistory && !props.handedOver && (
+      {props.onHistory && full && (
         <button className="btn-ghost" onClick={props.onHistory} title="Past sessions in every project">
           ☰ History
         </button>
       )}
-      {props.onShortcuts && (
+      {props.onShortcuts && !props.starting && (
         <button
           className="btn-ghost btn-shortcuts"
           onClick={props.onShortcuts}

@@ -13,6 +13,10 @@ export type State = {
   unreachable: boolean;
   context: SessionContext | null;
   auth: AuthState;
+  /** Why Claude Code did not start, with auth "failed"; null otherwise or when the server gave no reason. */
+  authError: string | null;
+  /** This session reached "subscription" once: a later "failed" is not a failed start, so no overlay. */
+  started: boolean;
   /** AG-UI thread id from hello; empty until the first hello. The chat lives in useChat, not here. */
   threadId: string;
   cards: Card[];
@@ -78,6 +82,8 @@ export const initialState: State = {
   unreachable: false,
   context: null,
   auth: "starting",
+  authError: null,
+  started: false,
   threadId: "",
   cards: [],
   inbox: [],
@@ -148,6 +154,8 @@ export function reduce(s: State, a: Action): State {
         ...s,
         context: a.context,
         auth: a.auth,
+        authError: a.authError ?? null,
+        started: a.auth === "subscription" || (a.threadId === s.threadId && s.started),
         threadId: a.threadId,
         cards: a.cards,
         inbox,
@@ -221,7 +229,7 @@ export function reduce(s: State, a: Action): State {
       return { ...s, inbox, arrived, screen: next, sentScreen: a.status === "sent" && !next ? s.screen : null };
     }
     case "auth":
-      return { ...s, auth: a.auth };
+      return { ...s, auth: a.auth, authError: a.error ?? null, started: s.started || a.auth === "subscription" };
     case "context":
       return { ...s, context: a.context };
     case "busy":
@@ -277,6 +285,18 @@ export function reduce(s: State, a: Action): State {
     case "record":
       return { ...s, record: { id: a.id, md: a.md, mockupUrl: a.mockupUrl } };
   }
+}
+
+/**
+ * The connecting overlay's state: "starting" until Claude Code is ready, "failed" when it did not start,
+ * null when the page is usable. A trust card waiting in the chat lifts it, or the start could never finish;
+ * a stopped or handed-over session and a failure after a good start get none.
+ */
+export function connectingState(s: State): "starting" | "failed" | null {
+  if (s.handover || s.stopped) return null;
+  if (s.auth === "failed") return s.started ? null : "failed";
+  if (s.auth === "subscription") return null;
+  return s.cards.some((c) => c.kind === "trust") ? null : "starting";
 }
 
 /** Header text "<cwd> · fork of <8-char id>". */

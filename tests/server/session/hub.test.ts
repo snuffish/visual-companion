@@ -277,8 +277,22 @@ describe("server/hub.ts failed runs", () => {
     hub.connect(a);
     hub.setAuth("subscription");
     hub.onAgentChunk(runError({ message: "Not logged in · Please run /login", code: "error_result" }));
-    expect(a.got).toContainEqual({ type: "auth", auth: "failed" });
-    expect(notices(a.got).at(-1)).toContain("claude setup-token");
+    const failed = a.got.find((m) => m.type === "auth" && m.auth === "failed") as Extract<ServerMsg, { type: "auth" }>;
+    expect(failed.error).toContain("claude setup-token");
+    expect(notices(a.got).at(-1)).toBe(failed.error);
+  });
+
+  it("the failure text rides with auth and in a later hello; a good start clears it", () => {
+    const { hub } = setup();
+    hub.setAuth("failed", "Claude Code would bill an API key.");
+    const late = tab();
+    hub.connect(late);
+    expect(late.got[0]).toMatchObject({ type: "hello", auth: "failed", authError: "Claude Code would bill an API key." });
+    hub.setAuth("subscription", "ignored");
+    expect(late.got.at(-1)).toEqual({ type: "auth", auth: "subscription" });
+    const next = tab();
+    hub.connect(next);
+    expect(next.got[0]).not.toHaveProperty("authError");
   });
 
   it("other errors show their text; an interrupt says Stopped", () => {
@@ -288,7 +302,7 @@ describe("server/hub.ts failed runs", () => {
     hub.onAgentChunk(runError({ message: "Prompt is too long", code: "error_result" }));
     hub.onAgentChunk(runError({ message: "aborted", code: "error_during_execution" }));
     expect(notices(a.got)).toEqual(["The turn ended with an error: Prompt is too long", "Stopped."]);
-    expect(a.got).not.toContainEqual({ type: "auth", auth: "failed" });
+    expect(a.got.some((m) => m.type === "auth" && m.auth === "failed")).toBe(false);
   });
 
   it("the agent stopping adds no second notice", () => {

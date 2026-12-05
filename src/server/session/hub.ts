@@ -106,7 +106,7 @@ export class Hub {
       transcript: () => this.transcript,
       broadcastSnapshot: () => this.broadcastSnapshot(),
       setBusy: (b) => this.setBusy(b),
-      setAuth: (a) => this.setAuth(a),
+      setAuth: (a, error) => this.setAuth(a, error),
       threadId: () => this.threadId,
     };
     this.screenCtl = new ScreenController(core, this.screens, this.contracts, this.cards);
@@ -231,8 +231,9 @@ export class Hub {
     void this.settings.loadModels(agent).catch(() => undefined);
   }
 
-  setAuth(auth: AuthState): void {
-    this.status.setAuth(auth);
+  /** `error`: why Claude Code did not start, with "failed"; every tab's connecting overlay shows it. */
+  setAuth(auth: AuthState, error?: string): void {
+    this.status.setAuth(auth, error);
   }
 
   setContext(patch: Partial<SessionContext>): void {

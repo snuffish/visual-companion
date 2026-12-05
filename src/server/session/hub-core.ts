@@ -22,7 +22,7 @@ export type HubCore = {
   /** Every tab replaces its messages with the current transcript. */
   broadcastSnapshot: () => void;
   setBusy: (busy: boolean) => void;
-  setAuth: (auth: AuthState) => void;
+  setAuth: (auth: AuthState, error?: string) => void;
   /** Changes on a session switch. */
   threadId: () => string;
 };

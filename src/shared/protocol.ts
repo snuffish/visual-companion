@@ -260,6 +260,8 @@ export type ServerMsg =
       type: "hello";
       context: SessionContext;
       auth: AuthState;
+      /** Why Claude Code did not start, when auth is "failed". */
+      authError?: string;
       /** AG-UI thread id of this app session; useChat's threadId. */
       threadId: string;
       /** Transcript as TanStack UIMessage[] (typed in the web client; this file has no imports). */
@@ -319,7 +321,8 @@ export type ServerMsg =
   | { type: "card-closed"; id: string }
   | { type: "screen"; screen: ScreenCard }
   | { type: "screen-closed"; id: string; status: ScreenStatus }
-  | { type: "auth"; auth: AuthState }
+  /** `error`: why Claude Code did not start, with auth "failed" (the same text as the chat notice). */
+  | { type: "auth"; auth: AuthState; error?: string }
   | { type: "context"; context: SessionContext }
   | { type: "busy"; busy: boolean }
   | { type: "handover"; handover: Handover }

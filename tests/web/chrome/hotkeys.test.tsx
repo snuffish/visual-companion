@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { detectPlatform } from "@tanstack/react-hotkeys";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/web/App";
 import "../setup-ui-sdk";
 
@@ -17,7 +17,10 @@ const pressQuestion = () => press("?", "Slash", { shiftKey: true });
 
 describe("keyboard shortcuts", () => {
   beforeEach(() => localStorage.clear());
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it("? opens the cheat sheet with every app shortcut, Escape closes it", () => {
     render(<App connect={false} />);
@@ -54,9 +57,23 @@ describe("keyboard shortcuts", () => {
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
   });
 
-  it("F maximizes the screen by hiding the chat, F or Escape restores", () => {
-    const { container } = render(<App connect={false} />);
+  it("F maximizes the screen by hiding the chat, F or Escape restores", async () => {
+    // A started session: while Claude Code starts, the connecting overlay holds the view keys.
+    let push: (m: unknown) => void = () => {};
+    const ws = vi.fn(function (this: Record<string, unknown>) {
+      this.readyState = 1;
+      this.send = () => {};
+      this.close = () => {};
+      push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
+    });
+    vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
+    const { container } = render(<App />);
     const body = container.querySelector(".body")!;
+    press("f", "KeyF");
+    expect(body.classList.contains("max")).toBe(false);
+    await act(async () =>
+      push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], openScreens: [], busy: false, handover: null, stopped: false }),
+    );
     expect(body.classList.contains("max")).toBe(false);
     press("f", "KeyF");
     expect(body.classList.contains("max")).toBe(true);

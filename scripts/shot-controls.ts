@@ -54,6 +54,8 @@ async function main(): Promise<void> {
     server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "dist", "web"), runtimeDist: join(root, "dist", "runtime") });
     hub.configure({ frameCss: () => server!.frameCss() });
     await server.listen(0);
+    // A started session: until auth is "subscription" the connecting overlay covers the page.
+    hub.setAuth("subscription");
     for (const shot of SHOTS) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
       await page.goto(server.url);
