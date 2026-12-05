@@ -108,10 +108,14 @@ export function startMcpApp(doc: Document): void {
   acceptBtn.title = "Pick what Claude recommended and send it as is";
   acceptBtn.hidden = true;
   const sendBtn = button("Send to Claude", undefined, "vcx-send");
+  // Shown only when an answer is logged but the host did not take it into the chat.
+  const postBtn = button("Post to chat", undefined, "vcx-send");
+  postBtn.title = "Put the answer into the chat as your message";
+  postBtn.hidden = true;
   commentBtn.setAttribute("aria-pressed", "false");
   drawBtn.setAttribute("aria-pressed", "false");
   sendBtn.disabled = true;
-  bar.append(note, summary, status, commentBtn, drawBtn, acceptBtn, sendBtn);
+  bar.append(note, summary, status, commentBtn, drawBtn, acceptBtn, sendBtn, postBtn);
   screen.after(bar);
 
   let runtime: Runtime | null = null;
@@ -198,9 +202,21 @@ export function startMcpApp(doc: Document): void {
         return;
       }
       if (s.answered === "vc") {
-        // The chat gets it, as from Send here.
-        if (s.deliver && s.result) await request("ui/message", { role: "user", content: [{ type: "text", text: answerText(args.file ?? "card", s.result) }] }).catch(() => {});
         if (!done()) finish("Answered in vc.", true);
+        if (!s.result) return;
+        // The server hands vc's answer out once: the first card to ask posts it, as from Send here.
+        if (s.deliver) {
+          // Claude desktop's Code tab accepts a post no click started and drops it (real-session Check 9),
+          // so the card cannot tell it failed: Post to chat stays, and a click there does reach the chat.
+          if (await postToChat(s.result, POSTED, "Answered in vc, but not posted to the chat")) {
+            say("Answered in vc. If the answer isn't in the chat, post it from here.");
+            offerPost(s.result, POSTED);
+          }
+        } else {
+          // Another copy of this card took it. If its post did not reach the chat, this one can.
+          say("Answered in vc. Another copy of this card had the answer to post; if it isn't in the chat, post it from here.");
+          offerPost(s.result, POSTED);
+        }
         return;
       }
       if (s.answered || !s.inVc) return;
@@ -227,16 +243,46 @@ export function startMcpApp(doc: Document): void {
       const r = await request("tools/call", { name: "submit_card", arguments: { file: args.file ?? "", card: cardHash(args.html), result } });
       const text = ((r.content as { text?: string }[] | undefined) ?? []).map((c) => c.text ?? "").join("\n");
       if (r.isError) throw new Error(text || "submit_card failed");
-      // Logged; the chat gets it.
-      await request("ui/message", { role: "user", content: [{ type: "text", text: answerText(args.file ?? "card", result) }] });
-      finish("Sent to Claude.");
     } catch (e) {
       // Answered in vc a moment before: take that answer instead.
       if (/answered in vc/.test((e as Error).message)) return void watchVc();
       say(`Not sent: ${(e as Error).message}`, true);
       sendBtn.disabled = false;
       acceptBtn.disabled = false;
+      return;
     }
+    // Logged, so the card cannot be sent again; only the post to the chat may still fail.
+    finish("Sending…");
+    await postToChat(result, "Sent to Claude.", "Saved, but not posted to the chat");
+  };
+
+  /** How long the host may take to accept a `ui/message` before the card offers Post to chat. */
+  const POST_TIMEOUT_MS = 10_000;
+  /** What an answer from vc says once Post to chat took it. */
+  const POSTED = "Answered in vc; posted to the chat.";
+  let toPost: { result: Json; done: string } | null = null;
+  /** The answer as the user's chat message. On a refusal or no reply, says why and offers Post to chat. */
+  const postToChat = async (result: Json, done: string, failed: string): Promise<boolean> => {
+    postBtn.disabled = true;
+    try {
+      await Promise.race([
+        request("ui/message", { role: "user", content: [{ type: "text", text: answerText(args.file ?? "card", result) }] }),
+        new Promise((_, reject) => win.setTimeout(() => reject(new Error("the host did not answer")), POST_TIMEOUT_MS)),
+      ]);
+    } catch (e) {
+      say(`${failed}: ${(e as Error).message}.`, true);
+      offerPost(result, done);
+      return false;
+    }
+    toPost = null;
+    postBtn.hidden = true;
+    say(done);
+    return true;
+  };
+  const offerPost = (result: Json, done: string) => {
+    toPost = { result, done };
+    postBtn.hidden = false;
+    postBtn.disabled = false;
   };
 
   // vc's runtime listens for clicks in the capture phase on the document and, in Draw or Edit mode,
@@ -249,6 +295,10 @@ export function startMcpApp(doc: Document): void {
       if (!b || !bar.contains(b)) return;
       e.stopPropagation();
       if (!runtime) return;
+      if (b === postBtn) {
+        if (toPost) void postToChat(toPost.result, toPost.done, "Not posted to the chat");
+        return;
+      }
       if (b === sendBtn) void send();
       else if (b === acceptBtn) void send(true);
       else if (b === commentBtn) runtime.setCommentMode(!runtime.commentMode());

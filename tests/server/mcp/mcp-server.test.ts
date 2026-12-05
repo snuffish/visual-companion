@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cardDocument, CARD_URI, MCP_APP_MIME, runtimeWithoutAutostart } from "../../../src/server/mcp/card-document.js";
 import { createMcpServer, readRepoRecord, UI_EXTENSION, VIA_MCP, type InboxFn } from "../../../src/server/mcp/mcp-server.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
@@ -135,9 +135,18 @@ describe("vc mcp with vc's inbox (E2.4)", () => {
 
     vc.held[0]!.answer({ status: "sent", file: "pick.html", result: RESULT });
     await settle();
-    // Nothing waits for it, so the first card to ask delivers it to the chat; then only the state.
-    expect(await status(client, "pick.html")).toEqual({ answered: "vc", inVc: false, deliver: true, result: RESULT });
-    expect(await status(client, "pick.html")).toEqual({ answered: "vc", inVc: false });
+    // The first card to ask posts it to the chat; a later one gets it too, to offer Post to chat.
+    const log = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect(await status(client, "pick.html")).toEqual({ answered: "vc", inVc: false, deliver: true, result: RESULT });
+      expect(await status(client, "pick.html")).toEqual({ answered: "vc", inVc: false, result: RESULT });
+      expect(log.mock.calls.map((c) => String(c[0]))).toEqual([
+        "vc mcp: pick.html was answered in vc; handed to the card that asked, to post to the chat\n",
+        "vc mcp: pick.html was answered in vc; a card asked again after it was handed out\n",
+      ]);
+    } finally {
+      log.mockRestore();
+    }
     const late = (await client.callTool({ name: "submit_card", arguments: { file: "pick.html", card: cardHash(CARD), result: RESULT } })) as Text;
     expect(late.isError).toBe(true);
     expect(late.content[0]!.text).toContain("answered in vc");

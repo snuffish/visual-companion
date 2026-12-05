@@ -165,10 +165,14 @@ export function createMcpServer(deps: McpDeps): McpServer {
     async ({ file, card: hash }) => {
       const c = cards.get(cardKey(file, hash));
       if (!c) return text("That card was not shown by this server.", true);
-      // An answer from vc goes to the chat once, through the View that asks first.
-      const deliver = c.answered === "vc" && !c.delivered;
-      if (deliver) c.delivered = true;
-      return text({ answered: c.answered, inVc: c.inVc, ...(deliver ? { deliver: true, result: c.vcResult } : {}) });
+      if (c.answered !== "vc") return text({ answered: c.answered, inVc: c.inVc });
+      // An answer from vc goes to the chat once, through the View that asks first. Every View gets the
+      // result, so one whose host refused the first post can offer Post to chat.
+      const deliver = !c.delivered;
+      c.delivered = true;
+      // In the host's log for this server: which card copy was handed the answer to post.
+      process.stderr.write(`vc mcp: ${c.file} was answered in vc; ${deliver ? "handed to the card that asked, to post to the chat" : "a card asked again after it was handed out"}\n`);
+      return text({ answered: c.answered, inVc: c.inVc, ...(deliver ? { deliver: true } : {}), result: c.vcResult });
     },
   );
 

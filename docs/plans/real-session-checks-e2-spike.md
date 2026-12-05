@@ -146,20 +146,20 @@ Run on 2026-12-05 on Linux. The Code tab of Claude desktop loads the servers in 
 | Check | Claude desktop, Chat tab (✅ / ⚠️ / ❌) | Claude desktop, Code tab | VS Code (✅ / ⚠️ / ❌) | Notes |
 | --- | --- | --- | --- | --- |
 | 0. stdio tools listed | ✅ | ✅ | ✅ | Same stdio command for every host |
-| 1. submit_card hidden from the model | | ✅ | | Code tab: model sees show_card, the two record tools and why |
-| 2. host lists io.modelcontextprotocol/ui; card renders | | ✅ | | |
-| 2. Send reaches Claude as a message | | ✅ | | |
-| 2. consent prompt for the message? (yes / no) | | no | | Code tab: posted on its own; the agent sees it as pasted text |
-| 2. `vc decisions --all` shows the card | | ✅ | | Logged in the run's `decisions.md` |
+| 1. submit_card hidden from the model | ✅ | ✅ | | Both tabs: the model sees show_card, the two record tools and why |
+| 2. host lists io.modelcontextprotocol/ui; card renders | ✅ | ✅ | | Chat tab: Claude wrote `three-options-demo-1.html` itself; Code tab rechecked after E2.6 |
+| 2. Send reaches Claude as a message | ✅ | ✅ | | Chat tab: Claude replied to the answer |
+| 2. consent prompt for the message? (yes / no) | no | no | | Both tabs: the answer posted on its own; in the Code tab the agent sees it as pasted text |
+| 2. `vc decisions --all` shows the card | ✅ | ✅ | | Logged in the run's `decisions.md` |
 | 3. waiting call answered in 30 s | removed | ❌ | removed | Code tab: the card showed "Waiting for the card…" until the call ended, as the host sends `tool-input` only then. Once the user's next message ended the call, a Send went to the ended call and never reached the chat. A retest had Claude Code move the open call to the background, the card still empty, until the agent stopped it. `wait: true` is removed (E2.6) |
 | 4. how long a waiting call is held | removed | n/a | removed | Code tab: see Check 3 |
 | 4. late answer still reaches Claude | removed | ✅ | removed | Code tab, with a stopgap since replaced by E2.6: the stopped call's card appeared, and its Send arrived as a chat message and was logged |
 | 5. drawing and comments come back | | | | |
-| 6. dark and light live; frame height; comment list in view | | ⚠️ | | Code tab: the answer said `theme: "dark"`; the live switch is not checked |
+| 6. dark and light live; frame height; comment list in view | ⚠️ | ⚠️ | | Both tabs: the answer said `theme: "dark"`; the live switch is not checked |
 | 6. Accept recommended (Shift+R) | | ✅ | | |
 | 7. records save and read | | | | Checked over stdio and in the Claude Code CLI |
 | 8. debug prompt runs as cards; redesign says vc only | | | | |
-| 9. card in vc's inbox; answer there reaches the host | | | | |
-| 9. host asks to approve the card's own calls? (yes / no) | | | | |
+| 9. card in vc's inbox; answer there reaches the host | | ⚠️ | | Code tab: the card waits in vc's inbox and learns "Answered in vc." in seconds. The host accepts the card's own post of the answer but drops it, so the card keeps **Post to chat**; a click there posts it (`pick-inbox-v5.html`, answer `a`) |
+| 9. host asks to approve the card's own calls? (yes / no) | | no | | Code tab: no prompts while the card polls `card_status` |
 
 Paste the table back with any copied error text and the screenshots. Check 2 decides whether E2 can ship in that host at all.

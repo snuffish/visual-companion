@@ -37,8 +37,13 @@ const HOST_PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#eee;fo
     else if (m.method === "ui/notifications/initialized") frame.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: args } }, "*");
     else if (m.method === "ui/notifications/size-changed") frame.style.height = m.params.height + "px";
     else if (m.method === "tools/call") reply(m.id, await window.vcCallTool(m.params));
-    else if (m.method === "ui/message") { await window.vcChat(m.params); reply(m.id, {}); }
+    else if (m.method === "ui/message") {
+      if (window.refuseMessages) return frame.contentWindow.postMessage({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "Messages from cards are off" } }, "*");
+      await window.vcChat(m.params);
+      reply(m.id, {});
+    }
   });
+  window.refuseMessages = false;
   window.hostContext = {};
   window.showCard = (html, toolArgs, ctx) => { args = toolArgs; window.hostContext = ctx || {}; frame.srcdoc = html; };
   window.setHostContext = (ctx) => frame.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: ctx }, "*");
@@ -86,7 +91,9 @@ async function host(inbox?: InboxFn) {
     await c.callTool({ name: "show_card", arguments: args });
     return { f: await show(args, ctx) };
   };
-  return { files, client: c, chat, errors, show, setContext, card, page };
+  /** Whether the host turns down the card's `ui/message`, as a host may (spec: it MAY ask the user first). */
+  const refuseMessages = (on: boolean) => page!.evaluate((x) => void ((globalThis as unknown as { refuseMessages: boolean }).refuseMessages = x), on);
+  return { files, client: c, chat, errors, show, setContext, card, page, refuseMessages };
 }
 
 /** debug.e2e.ts's clicks on the hypotheses card, and a comment on h3. */
@@ -160,6 +167,31 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     expect(h.errors).toEqual([]);
   });
 
+  it("a host that refuses the post: the card says why and Post to chat sends it once the host takes it", async () => {
+    const h = await host();
+    const pick = `<div class="options"><div class="option" data-choice="a"><h3>A</h3></div><div class="option" data-choice="b"><h3>B</h3></div></div>`;
+    const { f } = await h.card({ file: "pick.html", html: pick });
+    await h.refuseMessages(true);
+    await f.locator('[data-choice="a"]').click();
+    await f.getByRole("button", { name: "Send to Claude" }).click();
+    const post = f.getByRole("button", { name: "Post to chat" });
+    await expect.poll(() => post.isVisible()).toBe(true);
+    expect(await f.locator(".vcx-status").innerText()).toBe("Saved, but not posted to the chat: Messages from cards are off.");
+    // Logged already: Send is gone, so the card cannot be answered twice.
+    expect(await f.getByRole("button", { name: "Send to Claude" }).isHidden()).toBe(true);
+    expect(readFileSync(join(h.files.dir, "results.jsonl"), "utf8")).toContain('"screen":"pick.html"');
+    expect(h.chat).toEqual([]);
+    if (process.env.VC_SHOTS_DIR) await h.page.locator("#card").screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-post-to-chat.png") });
+
+    await h.refuseMessages(false);
+    await post.click();
+    await expect.poll(() => h.chat.length).toBe(1);
+    expect(h.chat[0]).toMatch(/^My answer to the card pick\.html:/);
+    await expect.poll(() => f.locator(".vcx-status").innerText()).toBe("Sent to Claude.");
+    expect(await post.isHidden()).toBe(true);
+    expect(h.errors).toEqual([]);
+  });
+
   it("Accept recommended sends the recommendation as is, by button or Shift+R", async () => {
     const h = await host();
     const pick = `<div class="recommend"><b>My recommendation: B.</b> Smaller.</div><div class="options"><div class="option" data-choice="a"><h3>A</h3></div><div class="option" data-choice="b"><h3>B <span class="recommended" data-confidence="low">Recommended</span></h3></div></div>`;
@@ -226,22 +258,30 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     await one.f.locator('[data-choice="b"]').waitFor();
     await frame(app.page).getByText("Plain").click();
     await app.page.getByRole("button", { name: /^Send to Claude/ }).click();
-    await expect.poll(() => one.f.locator(".vcx-status").innerText(), { timeout: 15_000 }).toBe("Answered in vc.");
+    await expect.poll(() => one.f.locator(".vcx-status").innerText(), { timeout: 15_000 }).toBe("Answered in vc. If the answer isn't in the chat, post it from here.");
     await expect.poll(() => h.chat.length).toBe(1);
     expect(h.chat[0]).toMatch(/^My answer to the card pick\.html:/);
     expect(JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1))).toMatchObject({ choices: ["a"] });
     expect(await one.f.getByRole("button", { name: "Send to Claude" }).isHidden()).toBe(true);
+    // A host may accept the post and drop it (Claude desktop's Code tab), so Post to chat stays.
+    const post = one.f.getByRole("button", { name: "Post to chat" });
+    expect(await post.isVisible()).toBe(true);
     if (process.env.VC_SHOTS_DIR) await h.page.locator("#card").screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-answered-in-vc.png") });
     // vc logged it, as a `vc show` pick in its own session.
     expect(readFileSync(join(app.files.dir, "results.jsonl"), "utf8")).toContain('"screen":"pick.html"');
+    await post.click();
+    await expect.poll(() => h.chat.length).toBe(2);
+    expect(h.chat[1]).toBe(h.chat[0]);
+    await expect.poll(() => one.f.locator(".vcx-status").innerText()).toBe("Answered in vc; posted to the chat.");
+    expect(await post.isHidden()).toBe(true);
 
     // Answered here first: vc's copy is withdrawn from its inbox.
     const two = await h.card({ file: "pick-v2.html", html: pick("a") });
     await expect.poll(() => app.hub.screens.openScreens().map((c) => c.file)).toEqual(["pick-v2.html"]);
     await two.f.locator('[data-choice="b"]').click();
     await two.f.getByRole("button", { name: "Send to Claude" }).click();
-    await expect.poll(() => h.chat.length).toBe(2);
-    expect(h.chat[1]).toMatch(/^My answer to the card pick-v2\.html:/);
+    await expect.poll(() => h.chat.length).toBe(3);
+    expect(h.chat[2]).toMatch(/^My answer to the card pick-v2\.html:/);
     await expect.poll(() => app.hub.screens.openScreens().length).toBe(0);
     expect(h.errors).toEqual([]);
   });
