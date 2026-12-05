@@ -30,6 +30,8 @@ export type VcArgs = {
   why: { target: string; json: boolean } | null;
   /** `vc check`: decision records against the code, for CI. */
   check: CheckArgs | null;
+  /** `vc mcp [--dir <path>]`: vc's cards as an MCP Apps server over stdio, for other hosts. */
+  mcp: { dir: string | null } | null;
 };
 
 export type CheckArgs = {
@@ -48,6 +50,7 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
        vc decisions revoke <NNNN> --reason <text>
        vc why <path[:line] | NNNN> [--json]
        vc check [--base <ref>] [--url <http://localhost:PORT>] [--tolerance <points>] [--only <NNNN,…>] [--fail-on warn] [--json]
+       vc mcp [--dir <path>]
        vc doctor
 
   show            Send one screen to the vc running for this repository, wait until the user presses Send,
@@ -66,6 +69,9 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
                   the recorded widths and themes; drift when a contract row fails or the match drops more
                   than --tolerance points (default 2) below the approved one. --fail-on warn makes warnings
                   fail too. Exit 0 ok, 1 drift, 2 setup error. On GitHub Actions it prints annotations.
+  mcp             Serve vc's cards to an MCP Apps host (Claude desktop, VS Code) over stdio: the host starts it
+                  and shows show_card's cards inline in its chat. --dir names the project folder whose vc folder
+                  logs the answers (default: the folder it starts in).
   doctor          Check this machine's setup (Node, build, token, Claude Code, Chrome, folders) and exit.
 
   --fork <id>     Continue a Claude Code CLI session in the browser (it forks; stop using the original).
@@ -83,7 +89,11 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
 vc always binds 127.0.0.1; there is no --host.`;
 
 export function parseArgs(argv: string[]): VcArgs {
-  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, dev: false, show: null, decisions: null, why: null, check: null };
+  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, dev: false, show: null, decisions: null, why: null, check: null, mcp: null };
+  if (argv[0] === "mcp") {
+    out.mcp = parseMcp(argv.slice(1));
+    return out;
+  }
   if (argv[0] === "show") {
     out.show = parseShow(argv.slice(1));
     return out;
@@ -172,6 +182,15 @@ export function parseArgs(argv: string[]): VcArgs {
   if (out.continue && out.fork) throw new UsageError("--continue and --fork cannot be used together");
   if (out.force && !out.continue) throw new UsageError("--force only goes with --continue");
   return out;
+}
+
+function parseMcp(argv: string[]): NonNullable<VcArgs["mcp"]> {
+  if (argv.length === 0) return { dir: null };
+  if (argv[0] === "--dir" && argv.length === 2 && argv[1] && !argv[1].startsWith("-")) {
+    if (!existsSync(argv[1]) || !statSync(argv[1]).isDirectory()) throw new UsageError(`vc mcp --dir: ${argv[1]} is not a folder`);
+    return { dir: argv[1] };
+  }
+  throw new UsageError("vc mcp takes only --dir <path>");
 }
 
 function parseShow(argv: string[]): NonNullable<VcArgs["show"]> {

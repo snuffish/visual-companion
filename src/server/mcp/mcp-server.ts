@@ -1,0 +1,189 @@
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { checkScreenResult } from "../session/caps.js";
+import type { SessionFiles } from "../session/session-files.js";
+import { followedRecommendation, readResultsLog, writeDecisions } from "../decisions/decisions.js";
+import { latestRecords, readRecordFile, saveSkillRecord, SKILL_RECORD_NAME } from "../decisions/skill-records.js";
+import { appSessionDirs } from "../screens/screen-log.js";
+import { cardHash } from "../../shared/card-hash.js";
+import type { ScreenResult } from "../../shared/protocol.js";
+import { CARD_URI, MCP_APP_MIME } from "./card-document.js";
+
+/** The MCP Apps extension a host lists in its `capabilities.extensions` when it renders `ui://` resources. */
+export const UI_EXTENSION = "io.modelcontextprotocol/ui";
+/** `via` on the result lines `vc mcp` writes, so the decision log tells host cards from vc's screens. */
+export const VIA_MCP = "vc mcp";
+/** The longest a waiting show_card holds; hosts usually end the call sooner (the reference host: 60 s). */
+export const CARD_WAIT_MS = 30 * 60_000;
+
+export type McpDeps = {
+  files: SessionFiles;
+  /** The card resource's html (cardDocument); read when a host asks for it. */
+  cardHtml: () => string;
+  /** The commit HEAD is at, for result and record lines; null outside git. */
+  head?: () => Promise<string | null>;
+  now?: () => number;
+};
+
+type Card = { file: string; html: string; answered: boolean };
+type Waiter = (result: ScreenResult | null) => void;
+
+const text = (v: unknown, isError = false): CallToolResult => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) }], ...(isError ? { isError: true } : {}) });
+
+const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}\.html$/;
+const INSTRUCTIONS = readFileSync(join(import.meta.dirname, "..", "..", "..", "src", "server", "mcp", "instructions.md"), "utf8");
+
+const SHOW_CARD_DESCRIPTION = [
+  "Show the user a card (an HTML fragment in vc's screen markup: choices, fields, sliders, ranks, a recommendation) inline in this chat.",
+  "By default it returns {status: \"shown\"} at once and the user's answer arrives later as their next chat message, as JSON.",
+  "wait: true holds the call until the user presses Send and returns {status: \"sent\", file, result}, but a host may end a long call; the answer then still comes as a message.",
+  "Never reuse a file name. The markup is in this server's instructions.",
+].join(" ");
+
+/**
+ * `vc mcp`'s tools for an MCP Apps host. A card's picks are logged in the same `.visual-companion`
+ * folder as vc's own screens (results.jsonl, decisions.md, the card under content/), so `vc decisions`
+ * and a later vc session see them. One server per host connection: the cards it showed live in memory.
+ */
+export function createMcpServer(deps: McpDeps): McpServer {
+  const { files } = deps;
+  const now = deps.now ?? Date.now;
+  const head = async () => (deps.head ? deps.head().catch(() => null) : null);
+  const server = new McpServer({ name: "vc", version: "0.1.0" }, { instructions: INSTRUCTIONS });
+  /** Cards this server showed, by file name and the hash of their html: only these may be answered. */
+  const cards = new Map<string, Card>();
+  const waiting = new Map<string, Waiter>();
+  const rendersApps = () => {
+    const ext = (server.server.getClientCapabilities() as { extensions?: Record<string, { mimeTypes?: string[] }> } | undefined)?.extensions?.[UI_EXTENSION];
+    return Boolean(ext?.mimeTypes?.includes(MCP_APP_MIME));
+  };
+
+  server.registerTool(
+    "show_card",
+    {
+      title: "Show a vc card",
+      description: SHOW_CARD_DESCRIPTION,
+      inputSchema: z.object({
+        file: z.string().describe('New file name for this card, e.g. "debug-cart-total-hypotheses.html"'),
+        html: z.string().max(200_000).describe("HTML fragment for the card, in vc's screen markup"),
+        wait: z.boolean().optional().describe("true: hold the call until the user presses Send. Default false: return at once; the answer arrives as a chat message"),
+      }),
+      _meta: { ui: { resourceUri: CARD_URI, visibility: ["model", "app"] } },
+    },
+    async ({ file, html, wait }) => {
+      // Spec, "Server Behavior": a host that does not render MCP Apps gets a text answer, not a card it cannot show.
+      if (!rendersApps())
+        return text(`This host does not show MCP App cards (it did not list ${UI_EXTENSION}). Ask the user in chat instead, or have them run vc, where screens show in its own pane.`, true);
+      if (!SCREEN_NAME.test(file)) return text(`file must look like "layout-v2.html" (letters, digits, - and _), got "${file}"`, true);
+      const key = cardKey(file, cardHash(html));
+      try {
+        files.writeScreen(file, html);
+      } catch (e) {
+        return text((e as Error).message, true);
+      }
+      cards.set(key, { file, html, answered: false });
+      if (wait !== true) return text({ status: "shown", file, note: "The card is in the user's chat. Their answer reaches you as their next message." });
+      const result = await new Promise<ScreenResult | null>((resolve) => {
+        waiting.set(key, resolve);
+        setTimeout(() => resolve(null), CARD_WAIT_MS).unref();
+      });
+      waiting.delete(key);
+      if (!result) return text({ status: "cancelled", file, note: "No answer in time. If the user still sends it, it arrives as a chat message." });
+      return text({ status: "sent", file, result });
+    },
+  );
+
+  server.registerTool(
+    "submit_card",
+    {
+      description: "A card's Send (the card itself calls it; not for the model).",
+      inputSchema: z.object({ file: z.string().max(100), card: z.string().max(16), result: z.record(z.string(), z.unknown()) }),
+      _meta: { ui: { resourceUri: CARD_URI, visibility: ["app"] } },
+    },
+    async ({ file, card: hash, result }) => {
+      const card = cardKey(file, hash);
+      const c = cards.get(card);
+      if (!c) return text("That card was not shown by this server; nothing was saved.", true);
+      if (c.answered) return text("That card was answered already.", true);
+      const checked = checkScreenResult(result);
+      if (!checked.ok) return text(checked.error, true);
+      const v = checked.value;
+      // The line is on disk before anything reaches Claude, as for vc's own screens.
+      files.writeResult({ screen: c.file, ...v, followedRecommendation: followedRecommendation(v.choices, v.recommended), head: await head(), via: VIA_MCP, timestamp: now() });
+      try {
+        writeDecisions(files.dir, files.inherited);
+      } catch (e) {
+        process.stderr.write(`vc mcp: could not write decisions.md: ${(e as Error).message}\n`);
+      }
+      c.answered = true;
+      const waiter = waiting.get(card);
+      waiting.delete(card);
+      waiter?.(v);
+      return text({ ok: true, answered: Boolean(waiter) });
+    },
+  );
+
+  server.registerResource("vc card", CARD_URI, { mimeType: MCP_APP_MIME, description: "A vc card: vc's screen runtime and a Send bar" }, async () => ({
+    contents: [{ uri: CARD_URI, mimeType: MCP_APP_MIME, text: deps.cardHtml(), _meta: { ui: { prefersBorder: true } } }],
+  }));
+
+  server.registerTool(
+    "save_skill_record",
+    {
+      description: [
+        "Save a vc skill's record: a Markdown note of what was asked, decided and left open, for the user and for a later run of the skill.",
+        "Writes <skill>-<slug>.md in this repository's vc folder; a later call for the same skill and slug replaces it.",
+        'skill and slug: 1 to 40 of a-z, 0-9 and -. markdown: at most 64 KB. Returns {status: "saved" | "replaced", file}.',
+      ].join(" "),
+      inputSchema: z.object({ skill: z.string().describe('The skill\'s name, e.g. "triage"'), slug: z.string().describe('What this run is about, e.g. "42"'), markdown: z.string().describe("The whole record") }),
+    },
+    async (input) => {
+      try {
+        const { status, file } = saveSkillRecord(files, input, await head(), now());
+        return text({ status, file });
+      } catch (e) {
+        return text((e as Error).message, true);
+      }
+    },
+  );
+
+  server.registerTool(
+    "read_skill_record",
+    {
+      description: "Read the latest record a vc skill saved for this skill and slug in this repository, from vc or from a host. Returns {found: true, file, saved, head, markdown} or {found: false}.",
+      inputSchema: z.object({ skill: z.string().describe('The skill\'s name, e.g. "triage"'), slug: z.string().describe("The slug it was saved under") }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ skill, slug }) => {
+      try {
+        return text(readRepoRecord(files.root, skill, slug));
+      } catch (e) {
+        return text((e as Error).message, true);
+      }
+    },
+  );
+
+  return server;
+}
+
+/** A shown card's key: its file name (never reused) and the hash of the html the View got. */
+const cardKey = (file: string, hash: string) => `${file}\0${hash}`;
+
+/**
+ * The repository's latest record for a skill and slug, from any vc session or `vc mcp` run. vc reads
+ * only its session's lineage; a host has no Claude session vc knows, so the newest record wins.
+ */
+export function readRepoRecord(root: string, skill: string, slug: string) {
+  const name = SKILL_RECORD_NAME;
+  if (!name.test(skill)) throw new Error(`skill must be 1 to 40 of a-z, 0-9 and -, got ${JSON.stringify(skill)}`);
+  if (!name.test(slug)) throw new Error(`slug must be 1 to 40 of a-z, 0-9 and -, got ${JSON.stringify(slug)}`);
+  const lines = appSessionDirs([root])
+    .flatMap((d) => readResultsLog(d))
+    .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  const line = latestRecords(lines).find((l) => l.skill === skill && l.slug === slug);
+  const markdown = line ? readRecordFile(line) : null;
+  if (!line || markdown === null) return { found: false as const, skill, slug };
+  return { found: true as const, skill, slug, file: basename(line.path), saved: new Date(line.timestamp).toISOString(), head: line.head, markdown };
+}
