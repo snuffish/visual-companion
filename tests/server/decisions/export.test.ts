@@ -170,12 +170,19 @@ describe("server/export.ts", () => {
     hub.screens.cancel("interrupt");
   });
 
-  it("copies each skill record under the screens, as escaped text", () => {
-    const i = input({ skillRecords: [{ skill: "triage", slug: "42", path: "/x/.visual-companion/r/triage-42.md", timestamp: 0, markdown: "# Triage\n\n<script>alert(1)</script>" }] });
+  it("copies each skill record under the screens, rendered as Markdown with raw HTML escaped", () => {
+    const markdown = "# Triage\n\n<script>alert(1)</script>\n\n- **Do** [the fix](javascript:alert(2))\n\n```ts\nconst a = 1 < 2;\n```";
+    const i = input({ skillRecords: [{ skill: "triage", slug: "42", path: "/x/.visual-companion/r/triage-42.md", timestamp: 0, markdown }] });
     const html = renderExport(i);
     expect(html).toContain("<h3>Skill record: triage-42.md</h3>");
     expect(html).toContain("/vc:triage, <code>42</code>, saved 1970-01-01T00:00:00.000Z");
-    expect(html).toContain("<pre># Triage\n\n&lt;script&gt;alert(1)&lt;/script&gt;</pre>");
+    const record = html.slice(html.indexOf('<section class="record">'));
+    expect(record).toContain('<div class="md"><h1>Triage</h1>');
+    expect(record).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(record).not.toContain("<script");
+    expect(record).toContain("<strong>Do</strong>");
+    expect(record).not.toContain("javascript:");
+    expect(record).toContain('<code class="language-ts">const a = 1 &lt; 2;</code>');
     expect(html.indexOf("Skill record:")).toBeGreaterThan(html.lastIndexOf('class="screen"'));
     expect(renderExport(input())).not.toContain("Skill record:");
   });

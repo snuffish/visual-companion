@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import type { Contract } from "./contract.js";
 import type { PickLine } from "./decisions.js";
+import { renderContentHtml } from "../../shared/markdown/content.js";
 import { htmlParts, recommendationNote } from "../../shared/result-fields.js";
 import { CODE_CSS, readCode, renderCode } from "../screens/compare-code.js";
 
@@ -93,10 +94,13 @@ function answer(p: PickLine & LogLine, contentRoot: string): string {
   return parts.join("\n");
 }
 
-/** A skill's record, as its Markdown text: nothing in it is rendered as HTML. */
+/**
+ * A skill's record, its Markdown rendered with the record profile: raw HTML in it stays escaped text
+ * and executable URLs are dropped. Images from the network still do not load (the export's CSP).
+ */
 function skillRecordHtml(r: NonNullable<ExportInput["skillRecords"]>[number]): string {
   const file = r.path.split(/[\\/]/).pop() ?? r.path;
-  return `<section class="record"><h3>Skill record: ${esc(file)}</h3><p class="muted">/vc:${esc(r.skill)}, <code>${esc(r.slug)}</code>, saved ${esc(new Date(r.timestamp).toISOString())}</p><pre>${esc(r.markdown)}</pre></section>`;
+  return `<section class="record"><h3>Skill record: ${esc(file)}</h3><p class="muted">/vc:${esc(r.skill)}, <code>${esc(r.slug)}</code>, saved ${esc(new Date(r.timestamp).toISOString())}</p><div class="md">${renderContentHtml(r.markdown, "record")}</div></section>`;
 }
 
 function contractHtml(c: Contract): string {
@@ -151,7 +155,9 @@ ${build ? buildCode(build, input.contentDir, `code-s${i + 1}`) : ""}
 body{margin:0 auto;max-width:1100px;padding:32px 24px 64px;font:14px/1.5 system-ui,-apple-system,sans-serif;color:#1d1d1f;background:#fafafa}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 10px}h3{font-size:15px}
 .muted{color:#6e6e73}code{font:12px ui-monospace,Menlo,monospace;background:#eee;padding:1px 4px;border-radius:3px}
-.record pre{white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;margin:0}
+.record .md h1{font-size:16px;margin:14px 0 6px}.record .md h2{font-size:15px;margin:14px 0 6px}.record .md h3,.record .md h4{font-size:14px;margin:12px 0 4px}
+.record .md ul,.record .md ol{padding-left:22px}.record .md li{margin:2px 0}.record .md li:has(>input[type=checkbox]){list-style:none;margin-left:-20px}
+.record .md pre{white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;background:#f5f5f7;border:1px solid #e5e5ea;border-radius:6px;padding:8px 10px}.record .md pre code{background:none;padding:0}
 .screen,.contract,.record{background:#fff;border:1px solid #e5e5ea;border-radius:10px;padding:18px;margin:22px 0}
 iframe{width:100%;height:560px;border:1px solid #d1d1d6;border-radius:6px;background:#fff;resize:vertical}
 blockquote{margin:10px 0;padding:6px 12px;border-left:3px solid #0a84ff;background:#f2f7ff}

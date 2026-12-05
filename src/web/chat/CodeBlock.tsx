@@ -1,6 +1,8 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Markdown } from "@tanstack/markdown/react";
-import { isValidElement, useRef, useState, type AnchorHTMLAttributes, type HTMLAttributes } from "react";
+import { isValidElement, useMemo, useRef, useState, type AnchorHTMLAttributes, type HTMLAttributes } from "react";
+import { parseContent } from "../../shared/markdown/content";
+import { CONTENT_PROFILES } from "../../shared/markdown/profiles";
 import { Kbd } from "../chrome/Hotkeys";
 import { AppDialog } from "../ui/AppDialog";
 
@@ -10,6 +12,8 @@ export function ExternalLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
 }
 
 const MARKDOWN_LANGS = new Set(["md", "markdown", "mdx"]);
+
+const previewComponents = { a: ExternalLink };
 
 /** The fence's language, from the `language-<lang>` class the renderer puts on the inner <code>. */
 function fenceLang(children: unknown): string | null {
@@ -51,12 +55,6 @@ export function CodeBlock(props: HTMLAttributes<HTMLPreElement>) {
   );
 }
 
-/** YAML frontmatter at the top of a Markdown file, split from its body. */
-function splitFrontmatter(text: string): { frontmatter: string | null; body: string } {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-  return m ? { frontmatter: m[1], body: text.slice(m[0].length) } : { frontmatter: null, body: text };
-}
-
 type Mode = "preview" | "code";
 
 /**
@@ -78,13 +76,14 @@ export function CodePreview({ text, lang, open = true, onClose }: { text: string
     }
   }
   const copy = () => void navigator.clipboard?.writeText(text).then(() => setCopied(true));
-  const { frontmatter, body } = splitFrontmatter(text);
+  // Parsed only while the preview tab can show it; the frontmatter stays raw text.
+  const parsed = useMemo(() => (open && renderable ? parseContent(text, "file") : null), [open, renderable, text]);
   const code = <pre className="code-preview-src">{text}</pre>;
-  const rendered = (
+  const rendered = parsed && (
     <div className="md">
-      {frontmatter !== null && <pre className="code-preview-front">{frontmatter}</pre>}
-      <Markdown frontmatter={false} headingIds={false} components={{ a: ExternalLink }}>
-        {body}
+      {parsed.frontmatter && <pre className="code-preview-front">{parsed.frontmatter}</pre>}
+      <Markdown {...CONTENT_PROFILES.file} components={previewComponents}>
+        {parsed}
       </Markdown>
     </div>
   );
