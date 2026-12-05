@@ -1,4 +1,4 @@
-import { earlierVersion, versionOf } from "../../shared/screen-versions.js";
+import { earlierVersion, nextVersion } from "../../shared/screen-versions.js";
 import { GENERATED_SCREEN } from "./contract.js";
 
 /** A `results.jsonl` line that lets the user's mixed pick go unbuilt as a combined screen (the waiver card). */
@@ -55,12 +55,6 @@ export function pendingMix(lines: Line[]): PendingMix | null {
   }
   const last = [...pending].pop();
   return last ? { screen: last[0], mix: last[1] } : null;
-}
-
-/** `layout.html` → `layout-v2.html`, `layout-v2.html` → `layout-v3.html`. */
-function nextVersion(file: string): string {
-  const { stem, version } = versionOf(file);
-  return `${stem}-v${version + 1}.html`;
 }
 
 /** The deny reason the agent reads when it edits project files before the combined screen. */
