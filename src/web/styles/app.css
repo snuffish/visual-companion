@@ -238,12 +238,15 @@ body.resizing iframe { pointer-events: none; }
 .screen-frame { flex: 1; width: 100%; border: 1px solid #d1d1d6; border-radius: 8px; background: #fff; transition: opacity .3s, filter .3s; }
 /* The frame sits in a stage: full width by default, or a fixed preset width centred with scroll. */
 .frame-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.frame-stage.fixed { flex-direction: row; justify-content: center; overflow-x: auto; background: repeating-linear-gradient(45deg, #ececf0 0 8px, #f5f5f7 8px 16px); border-radius: 8px; }
+.frame-stage.fixed { flex-direction: row; justify-content: safe center; overflow-x: auto; background: repeating-linear-gradient(45deg, #ececf0 0 8px, #f5f5f7 8px 16px); border-radius: 8px; }
 .frame-stage.fixed .screen-frame { height: 100%; flex-shrink: 0; }
 /* View bar: viewport presets, theme, tokens. */
 .pane-view { position: relative; display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin: -2px 0 8px; font-size: 11px; color: #6e6e73; }
 .pane-view .view-widths { gap: 2px; }
 .pane-view .view-widths button { min-width: 38px; }
+.pane-view .view-zoom { gap: 2px; }
+.pane-view .view-zoom button { min-width: 24px; justify-content: center; }
+.pane-view .view-zoom button:nth-child(2) { min-width: 44px; }
 .tokens-panel { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; width: min(440px, 100%); max-height: 60vh; overflow: auto; background: #fff; color: #1d1d1f; border: 1px solid #d1d1d6; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 10px 12px; font-size: 12px; }
 .tokens-h { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .tokens-h .tokens-note { flex: 1; color: #6e6e73; font-size: 11px; }

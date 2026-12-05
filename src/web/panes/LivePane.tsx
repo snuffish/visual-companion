@@ -5,6 +5,7 @@ import { CAPS, type LiveCard, type LiveWhyRecord } from "../../shared/protocol";
 import { LIVE_MAX_ANNOTATIONS, VIEWPORTS, frameKeyEvent, liveMessage, type DrawTool, type LiveAnnotation, type LiveMode, type LiveParentMsg } from "../../shared/frame-protocol";
 
 import { LIVE_KEY } from "../chrome/pane-keys";
+import { ZoomControl } from "./ZoomControl";
 /** The pane's own key (src/web/chrome/pane-keys.ts). */
 export { LIVE_KEY };
 
@@ -135,6 +136,8 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
   const [page, setPage] = useState<{ url: string; frameUrl: string; title: string } | null>(null);
   const [viewWidth, setViewWidth] = useState<number | null>(null);
   const [dark, setDark] = useState(false);
+  /** The app's zoom in this pane (CSS zoom on the iframe); the app is not told. */
+  const [zoom, setZoom] = useState(1);
   const [mode, setMode] = useState<LiveMode | null>(null);
   const [tool, setTool] = useState<DrawTool>("box");
   const [queue, setQueue] = useState<Queue>(EMPTY_QUEUE);
@@ -307,6 +310,7 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
               </button>
             ))}
           </span>
+          <ZoomControl zoom={zoom} onZoom={setZoom} />
           <button className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Ask the app for its dark theme (color-scheme, the dark class and data-theme on <html>)" onClick={() => setDark(!dark)}>
             ☾ Dark
           </button>
@@ -320,7 +324,7 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
             className="screen-frame live-frame"
             title={`Live: ${live.target}`}
             src={live.url}
-            style={viewWidth ? { width: viewWidth, flex: "none" } : undefined}
+            style={{ ...(viewWidth ? { width: viewWidth, flex: "none" } : {}), ...(zoom !== 1 ? { zoom } : {}) }}
             onLoad={() => postView()}
           />
         </div>

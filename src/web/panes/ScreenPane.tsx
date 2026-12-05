@@ -2,6 +2,7 @@ import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import { Kbd } from "../chrome/Hotkeys";
 import { TokensPanel } from "./TokensPanel";
+import { ZoomControl } from "./ZoomControl";
 import { LIVE_KEY } from "./LivePane";
 import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
 import { DRAW_TOOLS, QUOTE_MAX, VIEWPORTS, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
@@ -115,6 +116,10 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   /** Viewport preset (null: fit the pane) and theme; they stay as set from one screen to the next. */
   const [viewWidth, setViewWidth] = useState<number | null>(null);
   const [dark, setDark] = useState(false);
+  /** The frame's zoom in this pane (CSS zoom on the iframe); it lays out at the stage width / zoom. */
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   /** The frame offers Accept recommended (a recommendation, and no required field, rank or slider). */
   const [acceptable, setAcceptable] = useState(false);
   /** The screen marks text `data-editable`: the frame says so once it is loaded. */
@@ -226,7 +231,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         const r = m.rect;
         const box = frame.current?.getBoundingClientRect();
         if (typeof m.text !== "string" || !m.text || !r || !box || ![r.x, r.y, r.w, r.h].every(num)) return onSelection?.(null);
-        onSelection?.({ text: m.text.slice(0, QUOTE_MAX), x: box.left + r.x + r.w / 2, y: box.top + r.y, source: "screen", file: screen.file });
+        const z = zoomRef.current;
+        onSelection?.({ text: m.text.slice(0, QUOTE_MAX), x: box.left + (r.x + r.w / 2) * z, y: box.top + r.y * z, source: "screen", file: screen.file });
       }
     };
     window.addEventListener("message", onMessage);
@@ -405,6 +411,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               </button>
             ))}
           </span>
+          <ZoomControl zoom={zoom} onZoom={setZoom} />
           <button className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
             ☾ Dark
           </button>
@@ -423,7 +430,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           className="screen-frame"
           title={screen.file}
           src={screen.url}
-          style={viewWidth ? { width: viewWidth, flex: "none" } : undefined}
+          style={{ ...(viewWidth ? { width: viewWidth, flex: "none" } : {}), ...(zoom !== 1 ? { zoom } : {}) }}
           onLoad={() => postView()}
         />
       </div>
