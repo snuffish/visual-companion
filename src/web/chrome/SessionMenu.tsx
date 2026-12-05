@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { PERMISSION_MODES, type ClientMsg, type EffortLevel, type SessionSettings } from "../../shared/protocol";
 
 const MODE_NAMES: Record<string, string> = {
@@ -16,24 +16,10 @@ const MODE_NOTES: Record<string, string> = {
 };
 
 /**
- * Top-bar session menu: model, effort and permission mode, popover cloned from UsageMeter.
+ * Top-bar session menu: model, effort and permission mode, in a ui-sdk Popover.
  * The selects show the values the server reports in effect, so a refused change snaps back.
  */
 export function SessionMenu({ settings, currentModel, disabled, send }: { settings: SessionSettings; currentModel: string | null; disabled: boolean; send: (m: ClientMsg) => void }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-
   const models = settings.models;
   const row = settings.model !== null ? models.find((m) => m.value === settings.model) : models.find((m) => m.value === "default");
   const modelName = row?.displayName ?? settings.model ?? "Default model";
@@ -42,14 +28,14 @@ export function SessionMenu({ settings, currentModel, disabled, send }: { settin
   const note = MODE_NOTES[mode];
 
   return (
-    <div className="meter session-menu" ref={root}>
-      <button className="meter-btn" aria-expanded={open} aria-label="Model, effort and mode" onClick={() => setOpen((o) => !o)}>
-        <span className="meter-item">{modelName}</span>
-        <span className="meter-item dim">{settings.effort ?? "effort default"}</span>
-        <span className={mode === "acceptEdits" || mode === "auto" ? "meter-item warn" : "meter-item dim"}>{MODE_NAMES[mode]?.split(":")[0] ?? mode}</span>
-      </button>
-      {open && (
-        <div className="meter-pop" role="dialog" aria-label="Session settings">
+    <div className="meter session-menu">
+      <Popover>
+        <PopoverTrigger className="meter-btn" aria-label="Model, effort and mode">
+          <span className="meter-item">{modelName}</span>
+          <span className="meter-item dim">{settings.effort ?? "effort default"}</span>
+          <span className={mode === "acceptEdits" || mode === "auto" ? "meter-item warn" : "meter-item dim"}>{MODE_NAMES[mode]?.split(":")[0] ?? mode}</span>
+        </PopoverTrigger>
+        <PopoverContent className="meter-pop session-pop" aria-label="Session settings" side="bottom" align="end" sideOffset={5}>
           <label className="menu-row">
             <span>Model</span>
             <select disabled={disabled} value={settings.model ?? ""} onChange={(e) => send({ type: "set-model", model: e.target.value || null })}>
@@ -89,8 +75,8 @@ export function SessionMenu({ settings, currentModel, disabled, send }: { settin
           </label>
           {note && <div className={mode === "plan" ? "meter-note" : "meter-note menu-warn"}>{note}</div>}
           <div className="meter-note">Changes apply from Claude's next response and carry over to a rewind, a fork or a new session.</div>
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }

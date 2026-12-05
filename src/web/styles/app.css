@@ -63,6 +63,8 @@ body.resizing iframe { pointer-events: none; }
 .meter-bar.bad > span { background: #ff453a; }
 .meter-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 340px; background: #2d2d2f; border: 1px solid #48484a; border-radius: 8px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.45); white-space: normal; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
 .meter-pop .meter-bar { width: 100%; height: 6px; }
+/* ui-sdk's web.css caps a popover at 20rem and sets its own line height. */
+.session-pop { max-width: none; line-height: 1.4; }
 .meter-row { display: flex; justify-content: space-between; gap: 12px; color: #d1d1d6; }
 .meter-row > span:first-child { color: #8e8e93; flex-shrink: 0; }
 .meter-row > span:last-child { text-align: right; }

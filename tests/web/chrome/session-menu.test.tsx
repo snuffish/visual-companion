@@ -1,11 +1,31 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { settle } from "@ui-sdk/core/testing";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { ClientMsg, SessionSettings } from "../../../src/shared/protocol";
 import { SessionMenu } from "../../../src/web/chrome/SessionMenu";
 import { initialState, reduce, type Action } from "../../../src/web/state/state";
 
 afterEach(cleanup);
+
+// jsdom lacks what ui-sdk's popup needs (ui-sdk testing guide › jsdom).
+beforeAll(() => {
+  HTMLElement.prototype.showPopover = function () {};
+  HTMLElement.prototype.hidePopover = function () {};
+  Element.prototype.getAnimations = () => [];
+  Element.prototype.scrollIntoView = function () {};
+  Element.prototype.checkVisibility = () => true;
+  Element.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  document.elementFromPoint = () => null;
+  document.elementsFromPoint = () => [];
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  document.head.append(Object.assign(document.createElement("style"), { textContent: "[popover] { display: block !important }" }));
+});
 
 const MODELS: SessionSettings["models"] = [
   { value: "default", displayName: "Default (recommended)", description: "Opus", resolvedModel: "claude-opus-5-5", efforts: ["low", "medium", "high", "max"] },
@@ -56,6 +76,22 @@ describe("session menu", () => {
     cleanup();
     open(settings({ mode: "auto" }));
     expect(screen.getByText(/classifier approves most tools/)).toBeTruthy();
+  });
+
+  // Focus moving in and out is in tests/e2e/session-menu.e2e.ts: jsdom does not move it.
+  it("the button opens a named dialog it controls, and Escape closes it", async () => {
+    const user = userEvent.setup();
+    render(<SessionMenu settings={settings()} currentModel={null} disabled={false} send={() => {}} />);
+    const trigger = screen.getByRole("button", { name: "Model, effort and mode" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await user.click(trigger);
+    await act(settle);
+    const dialog = screen.getByRole("dialog", { name: "Session settings" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger.getAttribute("aria-controls")).toBe(dialog.id);
+    await user.keyboard("{Escape}");
+    await act(settle);
+    expect(screen.queryByRole("dialog", { name: "Session settings" })).toBeNull();
   });
 
   it("the selects are disabled while the session is not live", () => {
