@@ -12,6 +12,9 @@ mixGateReason({ screen: "layout-v2.html", mix }) // → asks for `layout-v3.html
 versionOf("layout-v7.html") // → { stem: "layout", version: 7 }; topicOf → "layout"
 ```
 
+What carries over from the earlier screen (the message, mixed-in parts, `carried` on comments, a screen
+never sent) is checked by the examples in screen-versions.test.ts.
+
 The chain is easy to break from the outside: when `layout-v2.html` is taken, appending `-v2` gives
 `layout-v2-v2.html`, which reads as a new name (`layout-v2`) at version 2. It continues nothing, so
 the user's picks and comments do not come back, and its decision-record topic is `layout-v2`.
