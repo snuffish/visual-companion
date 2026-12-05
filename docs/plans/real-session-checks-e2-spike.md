@@ -141,6 +141,14 @@ Pick vc's `debug` prompt from the host's prompt menu (Claude desktop: the **+** 
 
 Then pick the `redesign` prompt. ✅ Claude says it runs only in vc.
 
+### Check 9: the card in vc's inbox too
+
+Start vc in `<project>` (`cd <project> && node <repo>/bin/vc`), keep its page open, then in the host ask for a small pick card as in Check 6 (file `pick-inbox.html`).
+
+- ✅ The card shows in the host **and** waits in vc's inbox. Answer it in vc: within a few seconds the host card says `Answered in vc.` and the answer arrives in the host's chat as a message.
+- Ask for another (`pick-inbox-v2.html`) and answer it in the host: ✅ it leaves vc's inbox.
+- ⚠️ Important: note whether the host asks you to approve the card's own tool calls (`card_status`, `submit_card`) while it waits. A prompt every few seconds means that host needs `vc mcp --no-inbox`.
+
 ## Results
 
 | Check | Claude desktop (✅ / ⚠️ / ❌) | VS Code (✅ / ⚠️ / ❌) | Notes |
@@ -159,5 +167,7 @@ Then pick the `redesign` prompt. ✅ Claude says it runs only in vc.
 | 6. Accept recommended (Shift+R) | | | |
 | 7. records save and read | | | |
 | 8. debug prompt runs as cards; redesign says vc only | | | |
+| 9. card in vc's inbox; answer there reaches the host | | | |
+| 9. host asks to approve the card's own calls? (yes / no) | | | |
 
 Paste the table back with any copied error text and the screenshots. Check 2 decides whether E2 can ship in that host at all; Check 4 decides whether `wait: true` stays.

@@ -1,6 +1,6 @@
 # vc phase E2: vc cards in other hosts (MCP Apps)
 
-**Status:** E2.1 and E2.2 built and merged (#39). E2.3 built on `claude/vc-e2-spike`. E2.4 planned, not started. The real-host checks (`real-session-checks-e2-spike.md`) are not run yet: the user chose to start E2.3 without them, so nothing of E2 is checked in Claude desktop or VS Code.
+**Status:** E2.1 and E2.2 built and merged (#39). E2.3 built and merged (#40). E2.4 built on `claude/vc-e2-spike`. The real-host checks (`real-session-checks-e2-spike.md`) are not run yet: the user chose to start E2.3 without them, so nothing of E2 is checked in Claude desktop or VS Code.
 **Inputs:** the E2 spike's Findings and E2 outline (`implementation_plan-vc-phase-e2-spike.md`, merged in #38); the spike's server and View, moved here and then deleted from `scripts/spike/`.
 
 ## Goal
@@ -47,9 +47,13 @@
 - **Tests:** `tests/server/mcp/skills.test.ts`: every skill is classified; each host prompt has no `mcp__vc__` or `../` left, inlines each part it names once and ends with the arguments; the vc-only prompts; prompts over the protocol; the instructions name the served skills; `why` is offered only when wired.
 - **Not checked:** whether Claude in a host follows a skill this way (a real-session check, `real-session-checks-e2-spike.md`, Check 8), and hosts without file or command tools (Claude desktop on its own), where the skill asks the user to run commands.
 
-## E2.4 Optional: the card in vc's inbox too
+## E2.4 The card in vc's inbox too (built)
 
-When vc is running for the project, `vc mcp` could also put the card in vc's inbox (`POST /api/show`), so the user answers in whichever is open.
+- **What:** while vc runs for the project, `show_card` also puts the card in vc's inbox, through `vc show`'s route (`vcInbox` in `src/server/cli/mcp.ts`: `runShow` on the card's saved file, the run files, the per-run token). The first answer counts, in the host or in vc. No vc, or more than one for the project: the card is only in the host, silently. `vc mcp --no-inbox` turns it off.
+- **Answered in vc:** vc logs the pick in its own session (a `vc show` line), so `vc mcp` writes nothing for it. A waiting `show_card` returns it with `answeredIn: "vc"`. Otherwise the card learns it by asking: the server cannot push to a card, so the View calls the app-only `card_status` every 2.5 s while vc holds a copy, and not at all once the server says it holds none. The first card to ask after the answer sends it to the chat (`ui/message`), once; the card then says "Answered in vc." and takes no more input. A Send here a moment after answering in vc takes vc's answer instead of failing.
+- **Answered here:** `submit_card` withdraws vc's copy (it aborts `vc show`'s request, and vc cancels the screen as the caller's gone).
+- **Tests:** five unit cases with a stand-in inbox (answered in vc and delivered once, withdrawn when answered here, a waiting call taking vc's answer, no vc, no inbox), and an e2e case with the harness's real vc: a card answered in vc's pane reaches the host's chat and the host card says so; a card answered in the host leaves vc's inbox.
+- **Risk, not checked:** a host may ask the user to approve the card's own tool calls (the spec lets it). Then `card_status`'s polling would be a prompt every 2.5 s. Real-session Check 9 looks; if a host does, the fix is `--no-inbox` for that host, or polling only on a click.
 
 ## E2.5 Real hosts
 

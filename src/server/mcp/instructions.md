@@ -8,6 +8,8 @@ This server (`vc mcp`, Visual Companion) shows cards: small HTML screens the use
 
 `show_card({file, html, wait: true})` holds the call until Send and returns `{status: "sent", file, result}` with the same result. Hosts end long calls (often after a minute); the answer then still arrives as a chat message. Use it only for a quick pick.
 
+When vc runs for this project, each card also waits in vc's inbox, and the user may answer it there instead: the answer reaches you the same way (a `wait: true` result then says `answeredIn: "vc"`).
+
 Use a new file name for every card (`triage-42.html`, then `triage-42-v2.html`); names are never reused. Every answer is also logged in the repository's vc folder (`decisions.md`), so vc itself and `vc decisions` see it.
 
 ## Markup

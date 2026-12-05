@@ -40,7 +40,7 @@ import { cropDrawings, type DrawingShape } from "../screens/drawings.js";
 import { findContracts, findDecisionLines, lineage } from "../session/session-history.js";
 import { writeDecisions } from "../decisions/decisions.js";
 import { gitCommonDir, headSha } from "../util/git.js";
-import { runMcp } from "./mcp.js";
+import { runMcp, vcInbox } from "./mcp.js";
 import { continueTarget, markHandedOver, readLastSession, resumeLine, writeLastSession, type ContinueTarget } from "../session/last-session.js";
 
 /** Project root: the nearest folder above this file with a package.json (works from src and dist). */
@@ -135,6 +135,7 @@ async function main(): Promise<number> {
       root: artifactRoot(dir),
       runtimeDist,
       head: () => headSha(dir),
+      inbox: args.mcp.inbox ? vcInbox(artifactRoot(dir), gitCommonDir(dir)) : null,
       // vc's skills as the host's prompts, read from src/ like prompt.md.
       pluginDir: join(root, "src", "plugin"),
       why: async ({ path, line }) => {

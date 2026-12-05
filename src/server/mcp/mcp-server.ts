@@ -28,12 +28,27 @@ export type McpDeps = {
   now?: () => number;
   /** vc's plugin folder (`src/plugin`): its skills become prompts. Left out, the server offers none. */
   pluginDir?: string;
+  /** Also offers each card in a running vc's inbox (E2.4); left out, cards are only in the host. */
+  inbox?: InboxFn;
   /** The decision records behind a file (vc's `why`, for the project folder). Left out, no `why` tool. */
   why?: (input: { path: string; line?: number }) => Promise<unknown>;
 };
 
-type Card = { file: string; html: string; answered: boolean };
-type Waiter = (result: ScreenResult | null) => void;
+/**
+ * A card this server showed. `answered`: where the user sent it, the card in the host (`here`) or its
+ * copy in vc's inbox (`vc`). `inVc`: vc holds a copy (or is being asked to). `delivered`: an answer from
+ * vc has reached Claude, through the waiting call or the View's message.
+ */
+type Card = { file: string; html: string; answered: "here" | "vc" | null; inVc: boolean; vcResult?: unknown; delivered: boolean; stopVc?: AbortController };
+type Answer = { result: unknown; where: "here" | "vc" };
+type Waiter = (answer: Answer | null) => void;
+
+/**
+ * vc's inbox (E2.4): puts the card's saved file in the inbox of the vc running for the project and
+ * resolves with its answer (`vc show`'s JSON), or null when no single vc runs or it gave no answer.
+ * Aborting the signal withdraws the card from vc.
+ */
+export type InboxFn = (path: string, signal: AbortSignal) => Promise<{ status?: string; result?: unknown; [key: string]: unknown } | null>;
 
 const text = (v: unknown, isError = false): CallToolResult => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) }], ...(isError ? { isError: true } : {}) });
 
@@ -83,20 +98,23 @@ export function createMcpServer(deps: McpDeps): McpServer {
         return text(`This host does not show MCP App cards (it did not list ${UI_EXTENSION}). Ask the user in chat instead, or have them run vc, where screens show in its own pane.`, true);
       if (!SCREEN_NAME.test(file)) return text(`file must look like "layout-v2.html" (letters, digits, - and _), got "${file}"`, true);
       const key = cardKey(file, cardHash(html));
+      let path: string;
       try {
-        files.writeScreen(file, html);
+        path = files.writeScreen(file, html);
       } catch (e) {
         return text((e as Error).message, true);
       }
-      cards.set(key, { file, html, answered: false });
+      const c: Card = { file, html, answered: null, inVc: false, delivered: false };
+      cards.set(key, c);
+      if (deps.inbox) offerToVc(key, c, path, deps.inbox);
       if (wait !== true) return text({ status: "shown", file, note: "The card is in the user's chat. Their answer reaches you as their next message." });
-      const result = await new Promise<ScreenResult | null>((resolve) => {
+      const answer = await new Promise<Answer | null>((resolve) => {
         waiting.set(key, resolve);
         setTimeout(() => resolve(null), CARD_WAIT_MS).unref();
       });
       waiting.delete(key);
-      if (!result) return text({ status: "cancelled", file, note: "No answer in time. If the user still sends it, it arrives as a chat message." });
-      return text({ status: "sent", file, result });
+      if (!answer) return text({ status: "cancelled", file, note: "No answer in time. If the user still sends it, it arrives as a chat message." });
+      return text({ status: "sent", file, result: answer.result, ...(answer.where === "vc" ? { answeredIn: "vc" } : {}) });
     },
   );
 
@@ -111,7 +129,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
       const card = cardKey(file, hash);
       const c = cards.get(card);
       if (!c) return text("That card was not shown by this server; nothing was saved.", true);
-      if (c.answered) return text("That card was answered already.", true);
+      if (c.answered) return text(c.answered === "vc" ? "That card was answered in vc already." : "That card was answered already.", true);
       const checked = checkScreenResult(result);
       if (!checked.ok) return text(checked.error, true);
       const v = checked.value;
@@ -122,11 +140,56 @@ export function createMcpServer(deps: McpDeps): McpServer {
       } catch (e) {
         process.stderr.write(`vc mcp: could not write decisions.md: ${(e as Error).message}\n`);
       }
-      c.answered = true;
+      c.answered = "here";
+      // Answered here: the copy in vc's inbox is withdrawn (vc cancels it as the caller's gone).
+      c.stopVc?.abort();
       const waiter = waiting.get(card);
       waiting.delete(card);
-      waiter?.(v);
+      waiter?.({ result: v, where: "here" });
       return text({ ok: true, answered: Boolean(waiter) });
+    },
+  );
+
+  /** The copy in vc's inbox: its answer, when it comes first, answers the card here too. */
+  function offerToVc(key: string, c: Card, path: string, inbox: InboxFn): void {
+    const ac = new AbortController();
+    c.stopVc = ac;
+    c.inVc = true;
+    inbox(path, ac.signal).then(
+      (out) => {
+        c.inVc = false;
+        // vc logged the pick in its own session; nothing is written here.
+        if (c.answered || out?.status !== "sent" || !out.result) return;
+        c.answered = "vc";
+        c.vcResult = out.result;
+        const waiter = waiting.get(key);
+        waiting.delete(key);
+        if (waiter) {
+          c.delivered = true;
+          waiter({ result: out.result, where: "vc" });
+        }
+      },
+      () => {
+        c.inVc = false;
+      },
+    );
+  }
+
+  server.registerTool(
+    "card_status",
+    {
+      description: "Whether a card was answered, here or in vc's inbox (the card itself calls it; not for the model).",
+      inputSchema: z.object({ file: z.string().max(100), card: z.string().max(16) }),
+      _meta: { ui: { resourceUri: CARD_URI, visibility: ["app"] } },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ file, card: hash }) => {
+      const c = cards.get(cardKey(file, hash));
+      if (!c) return text("That card was not shown by this server.", true);
+      // An answer from vc that no waiting call took goes to the chat once, through the View that asks first.
+      const deliver = c.answered === "vc" && !c.delivered;
+      if (deliver) c.delivered = true;
+      return text({ answered: c.answered, inVc: c.inVc, ...(deliver ? { deliver: true, result: c.vcResult } : {}) });
     },
   );
 

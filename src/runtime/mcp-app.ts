@@ -163,6 +163,49 @@ export function startMcpApp(doc: Document): void {
     applyTheme();
     bar.hidden = false;
     sendBtn.disabled = false;
+    void watchVc();
+  };
+
+  const done = () => doc.body.classList.contains("vcx-sent");
+  /** Answered (here or in vc): the bar keeps only the outcome; nothing more can be sent. */
+  const finish = (text: string, elsewhere = false) => {
+    say(text);
+    doc.body.classList.add("vcx-sent");
+    for (const b of [sendBtn, acceptBtn, commentBtn, drawBtn]) {
+      b.disabled = true;
+      b.hidden = true;
+    }
+    note.hidden = true;
+    // The picks were made in vc, not on this card: its own summary would say "Nothing picked yet".
+    if (elsewhere) summary.textContent = "";
+    runtime?.setCommentMode(false);
+    runtime?.setDrawMode(false);
+  };
+
+  /**
+   * When vc runs for the project, `vc mcp` puts a copy of the card in vc's inbox (E2.4). The server
+   * cannot tell the card here when the user answers there, so the card asks: every few seconds while
+   * vc holds the copy, and not at all once the server says it holds none.
+   */
+  const watchVc = async () => {
+    while (!done() && args.html) {
+      let s: { answered?: string | null; inVc?: boolean; deliver?: boolean; result?: Json };
+      try {
+        const r = await request("tools/call", { name: "card_status", arguments: { file: args.file ?? "", card: cardHash(args.html) } });
+        if (r.isError) return;
+        s = JSON.parse(((r.content as { text?: string }[] | undefined) ?? [])[0]?.text ?? "{}");
+      } catch {
+        return;
+      }
+      if (s.answered === "vc") {
+        // No waiting call took the answer: the chat gets it, as from Send here.
+        if (s.deliver && s.result) await request("ui/message", { role: "user", content: [{ type: "text", text: answerText(args.file ?? "card", s.result) }] }).catch(() => {});
+        if (!done()) finish("Answered in vc.", true);
+        return;
+      }
+      if (s.answered || !s.inVc) return;
+      await new Promise((r) => win.setTimeout(r, VC_POLL_MS));
+    }
   };
 
   /** The card's state: as it is, or (`accept`) with the recommendation picked, marked `acceptedDefault`. */
@@ -187,9 +230,10 @@ export function startMcpApp(doc: Document): void {
       const answered = (JSON.parse(text) as { answered?: boolean }).answered === true;
       // Nothing waits for it on the server (wait: false, or the host ended the call): the chat gets it.
       if (!answered) await request("ui/message", { role: "user", content: [{ type: "text", text: answerText(args.file ?? "card", result) }] });
-      say("Sent to Claude.");
-      doc.body.classList.add("vcx-sent");
+      finish("Sent to Claude.");
     } catch (e) {
+      // Answered in vc a moment before: take that answer instead.
+      if (/answered in vc/.test((e as Error).message)) return void watchVc();
       say(`Not sent: ${(e as Error).message}`, true);
       sendBtn.disabled = false;
       acceptBtn.disabled = false;
@@ -253,6 +297,9 @@ export function startMcpApp(doc: Document): void {
 export function answerText(file: string, result: Json): string {
   return `My answer to the card ${file}:\n\`\`\`json\n${JSON.stringify(result, null, 2)}\n\`\`\``;
 }
+
+/** How often a card asks whether its copy in vc's inbox was answered. */
+export const VC_POLL_MS = 2500;
 
 /** The key for Accept recommended, as `ACCEPT_KEY` in vc's pane (src/web/chrome/pane-keys.ts). */
 export const ACCEPT_KEY = "Shift+R";
