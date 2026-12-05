@@ -88,6 +88,16 @@ When a pick will become code, the build must look like the mockup, not like a pa
 
 There the user comments on elements, draws boxes and marks, and picks elements, then presses Send. It reaches you as a chat message, mid-turn too, starting "The user sent notes from the Live pane": the note, then per item the page, the element's selector, text, computed styles, an HTML excerpt and a source hint when the page carries one (`data-inspector-*`, `data-source`, React's debug source); drawn areas come as images after the text. Find each element's code from its source hint, or by searching for its text and selector; say which file you will change before you edit it.
 
+## show_surface (experimental)
+
+`mcp__vc__show_surface({title, messages})` shows an A2UI v1.0 surface: native components in vc's own pane, drawn from data, not HTML. Use it only for a progress board, a checklist or a short form that you keep current while you work. Mockups, layouts and design choices stay screens: a surface cannot show a design, and has no comments, drawing, mix and match or compare. It returns `{status: "shown"}` at once.
+
+- `messages`: first `{"version": "1.0", "createSurface": {"surfaceId": "build", "catalogId": "vc.local:catalog/v1"}}`, then `updateComponents` (a flat list; ids are identifiers, letters, digits and `_` only, so `send_label`, not `send-label`; the root has `"id": "root"`, parents name children by id: `"children": ["a", "b"]`, or `"child": "a"` on Card and Button) and `updateDataModel` (`{"surfaceId", "path": "/", "value": {...}}`). Bind a value with `{"@path": "/steps/0/done"}`.
+- Components: Row, Column, List, Card, Tabs, Modal, Divider, Text (Markdown, so `## Build` is a heading; `variant` body or caption), Image, Icon, Button, TextField, CheckBox, ChoicePicker, Slider, DateTimeInput, plus vc's Rank (`options: [{label, value}]`, `value` bound to a string list: the order) and Recommendation (`title`, `reason`, `confidence`: high, medium or low).
+- A Button sends you its action as a chat message ("The user pressed …"): `"action": {"event": {"name": "submit", "context": {"order": {"@path": "/order"}}}}`. Put every value you need in its `context`, bound with `@path`: the rest of what the user typed does not reach you.
+- `mcp__vc__update_surface({messages})` changes it: `updateDataModel` on one path keeps the user's other input (tick a step: `{"path": "/steps/2/done", "value": true}`), `updateComponents` replaces components by id, `deleteSurface` closes it. Calling show_surface again with the same `surfaceId` starts it over and drops the user's input.
+- Each call is checked first, strictly: an unknown component, a bad property, a child id that is missing or never used, or no `root` comes back as an error and nothing changes. Fix what the error names and call again.
+
 ## Decision records
 
 When the user saves an approved build (**Save to repo** on the contract chip), vc writes a decision record to `docs/decisions/NNNN-<mockup>.json` and `.md`, with the mockup copied beside it. A record owns the files its build changed. Read the `.json` for facts (`status`, `topic`, `pick`, `rows`, `code.files`); only `active` records bind. A `.md` with no `.json` is a legacy record: read it, but vc does not check it.

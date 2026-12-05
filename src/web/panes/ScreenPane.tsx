@@ -54,6 +54,8 @@ type Props = {
   onCompare?: () => void;
   /** Opens the Live pane (the user's running app). */
   onLive?: () => void;
+  /** Opens the surfaces pane (A2UI, experimental); absent while no surface is open. */
+  onSurfaces?: () => void;
   /** Set while the screen waits for the user: picks and the note are saved under it and put back after a reload. */
   draftKey?: string;
   /** Hides the chat so the screen fills the window, or brings it back; absent hides the button. */
@@ -91,7 +93,7 @@ export function ScreenSteps({ nav }: { nav: ScreenNav }) {
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
-export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onLive, onMaximize, maximized, onFrameKey, inbox, onAccept }, ref) {
+export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onLive, onSurfaces, onMaximize, maximized, onFrameKey, inbox, onAccept }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const hotkeys = useAppHotkeys();
   // Read through a ref: the handler changes every render, the message listener should not.
@@ -355,6 +357,11 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             <button className="mode-off" title="Your running app, to use and leave notes on" onClick={onLive}>
               ● Live
               <Kbd hotkey={LIVE_KEY} />
+            </button>
+          )}
+          {onSurfaces && (
+            <button className="mode-off" title="The surfaces Claude showed (experimental)" onClick={onSurfaces}>
+              ◧ Surfaces
             </button>
           )}
           {onMaximize && (

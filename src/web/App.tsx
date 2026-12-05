@@ -1,5 +1,5 @@
 import { useChat } from "@tanstack/ai-react";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import type { Card, ClientMsg } from "../shared/protocol";
 import type { LiveAnnotation, ScreenState } from "../shared/frame-protocol";
 import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
@@ -25,6 +25,11 @@ import { Connection, type Dropped } from "./state/connection";
 import { QuestionPrompt } from "./panes/QuestionPane";
 import { ACCEPT_KEY, ScreenPane, type ScreenPaneHandle } from "./panes/ScreenPane";
 import { LIVE_KEY, LivePane } from "./panes/LivePane";
+import type { SurfaceStore } from "./surfaces/surface-store";
+import { LazySurfaces } from "./surfaces/lazy";
+
+// The A2UI renderer is a chunk of its own, loaded with the first surface.
+const SurfacePane = lazy(() => import("./panes/SurfacePane").then((m) => ({ default: m.SurfacePane })));
 import { askerTag, InboxButton, INBOX_KEY } from "./panes/Inbox";
 import { contextLine, diffKey, inboxOrder, initialState, reduce, type State } from "./state/state";
 import { useAttention } from "./state/attention";
@@ -221,6 +226,10 @@ function AppBody({ connect }: { connect: boolean }) {
   const newChat = useCallback((threadId: string) => ({ threadId, conn: new ChatConnection((m) => conn.current?.send(m)) }), []);
   const chatRef = useRef(newChat(""));
   const [chatConn, setChatConn] = useState(chatRef.current.conn);
+  // A2UI surfaces (experimental): one processor for the tab, loaded with the first surface; a Button's action goes to the server.
+  const [surfaceStore, setSurfaceStore] = useState<SurfaceStore | null>(null);
+  const lazySurfaces = useRef<LazySurfaces | null>(null);
+  const surfaces = useCallback(() => (lazySurfaces.current ??= new LazySurfaces((action) => conn.current?.send({ type: "surface-action", action }), setSurfaceStore)), []);
   // Alerts start after the first hello; each hello (reconnects too) reseeds what was already seen.
   useAttention(state, state.hellos > 0);
 
@@ -234,6 +243,8 @@ function AppBody({ connect }: { connect: boolean }) {
         }
         if (m.type === "session-export" && m.html && m.name) downloadFile(m.name, m.html, "text/html");
         if (m.type === "session-export" && m.error) dispatch({ type: "error", message: `Export failed: ${m.error}` });
+        // The A2UI state lives in the store (mutable models); the reducer keeps only the surface cards.
+        surfaces().handle(m);
         dispatch(m.type === "session-export" ? { ...m, html: undefined } : m);
         // useChat applies the transcript and the live chunks; a hello is a fresh snapshot of the transcript.
         if (m.type === "hello") chatRef.current.conn.push({ type: "MESSAGES_SNAPSHOT", messages: m.messages, timestamp: Date.now() });
@@ -245,7 +256,7 @@ function AppBody({ connect }: { connect: boolean }) {
     conn.current = c;
     c.open();
     return () => c.close();
-  }, [connect, newChat]);
+  }, [connect, newChat, surfaces]);
 
   // The composer's text survives a reload: kept per session in this tab's sessionStorage.
   const draftThread = useRef("");
@@ -415,16 +426,39 @@ function AppBody({ connect }: { connect: boolean }) {
   const [comparing, setComparing] = useState<{ before: string; after: string } | null>(null);
   /** The Live pane is in view (the user's running app); the screen stays mounted underneath. */
   const [liveOpen, setLiveOpen] = useState(false);
+  /** The surfaces pane is in view (A2UI, experimental), and which surface; the screen stays mounted underneath. */
+  const [surfacesOpen, setSurfacesOpen] = useState(false);
+  const [surfacePick, setSurfacePick] = useState<string | null>(null);
   // A new screen from Claude takes the pane back.
   useEffect(() => {
     setViewing(null);
     setComparing(null);
     setLiveOpen(false);
+    setSurfacesOpen(false);
   }, [state.screen?.id]);
   // Claude opening an app (open_live) brings the Live pane up; a closed app leaves it as it is.
   useEffect(() => {
-    if (state.liveRaised) setLiveOpen(true);
+    if (state.liveRaised) {
+      setLiveOpen(true);
+      setSurfacesOpen(false);
+    }
   }, [state.liveRaised]);
+  // Claude showing a surface brings the surfaces pane up on it; the last one closing puts it away.
+  useEffect(() => {
+    if (!state.surfaceRaised) return;
+    setSurfacePick(state.surfaceRaised.id);
+    setSurfacesOpen(true);
+    setLiveOpen(false);
+  }, [state.surfaceRaised]);
+  useEffect(() => {
+    if (!state.surfaces.length) setSurfacesOpen(false);
+  }, [state.surfaces.length]);
+  const openSurfaces = state.surfaces.length
+    ? () => {
+        setSurfacesOpen(true);
+        setLiveOpen(false);
+      }
+    : undefined;
   const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
   const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
   const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
@@ -440,7 +474,8 @@ function AppBody({ connect }: { connect: boolean }) {
   const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
   const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
   const compareAfter = comparing ? state.screens.find((s) => s.id === comparing.after) : undefined;
-  const inCompare = Boolean(compareBefore && compareAfter) && !liveOpen;
+  const showSurfaces = surfacesOpen && !liveOpen && state.surfaces.length > 0 && surfaceStore !== null;
+  const inCompare = Boolean(compareBefore && compareAfter) && !liveOpen && !showSurfaces;
   const nav =
     shownIndex >= 0
       ? {
@@ -586,9 +621,10 @@ function AppBody({ connect }: { connect: boolean }) {
               onEvent={onScreenEvent}
               onSelection={onScreenSelection}
               nav={previewed ? undefined : nav}
-              hidden={previewed !== null || inCompare || liveOpen}
+              hidden={previewed !== null || inCompare || liveOpen || showSurfaces}
               onCompare={openCompare}
               onLive={() => setLiveOpen(true)}
+              onSurfaces={openSurfaces}
               onMaximize={() => setMaximized((m) => !m)}
               onFrameKey={onFrameKey}
               maximized={maximized}
@@ -639,7 +675,24 @@ function AppBody({ connect }: { connect: boolean }) {
               onOpenRecord={openRecord}
             />
           )}
-          {previewed && !inCompare && !liveOpen && (
+          {showSurfaces && (
+            <Suspense fallback={<div className="pane" />}>
+              <SurfacePane
+                store={surfaceStore}
+                surfaces={state.surfaces}
+                current={surfacePick}
+                onPick={setSurfacePick}
+                onClose={(id) => send({ type: "close-surface", id })}
+                onExit={() => setSurfacesOpen(false)}
+                exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Hide"}
+                sent={state.surfaceSent}
+                disabled={!live || !state.connected}
+                onMaximize={() => setMaximized((m) => !m)}
+                maximized={maximized}
+              />
+            </Suspense>
+          )}
+          {previewed && !inCompare && !liveOpen && !showSurfaces && (
             <ScreenPane
               key={previewed.id}
               onCompare={openCompare}
@@ -656,7 +709,7 @@ function AppBody({ connect }: { connect: boolean }) {
               preview={{ onExit: () => setViewing(null), exitLabel: active ? "Back to the current screen" : "Close" }}
             />
           )}
-          {!active && !previewed && !liveOpen && (
+          {!active && !previewed && !liveOpen && !showSurfaces && (
             <div className="pane">
               <div className="pane-empty">
                 {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
@@ -679,6 +732,11 @@ function AppBody({ connect }: { connect: boolean }) {
                   <button className="btn-ghost step-back" title="Use your running app here and leave notes on it" onClick={() => setLiveOpen(true)}>
                     ● Open your app live
                     <Kbd hotkey={LIVE_KEY} />
+                  </button>
+                )}
+                {openSurfaces && (
+                  <button className="btn-ghost step-back" title="The surfaces Claude showed (experimental)" onClick={openSurfaces}>
+                    ◧ Surfaces ({state.surfaces.length})
                   </button>
                 )}
               </div>
