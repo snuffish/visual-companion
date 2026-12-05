@@ -2,8 +2,8 @@
 // `ui://vc/card` resource in its sandboxed frame; this script speaks MCP Apps' JSON-RPC over postMessage
 // to it (spec 2026-01-26, "Transport Layer": no SDK needed), puts the card's html from
 // `ui/notifications/tool-input` into #vc-screen and installs vc's screen runtime on it. Send hands the
-// same result vc's pane builds (`{...collected state, message}`) to the server's app-only `submit_card`;
-// when no `show_card` call waits for it any more, the answer also goes to the chat with `ui/message`.
+// same result vc's pane builds (`{...collected state, message}`) to the server's app-only `submit_card`,
+// which logs it, then sends the answer to the chat with `ui/message`.
 //
 // The resource loads the runtime (runtime.js, unchanged) first, with its auto-start turned off: it
 // exposes `window.__vcRuntime` (src/server/mcp/card-document.ts). Nothing here reaches the network.
@@ -18,7 +18,7 @@ type Json = Record<string, unknown>;
 type RuntimeMsg = { vc: "screen"; type: string; state?: Json; summary?: string; on?: boolean; [k: string]: unknown };
 type Runtime = { handle: (m: Json) => void; setCommentMode: (on: boolean) => void; commentMode: () => boolean; setDrawMode: (on: boolean) => void; drawMode: () => boolean };
 type VcRuntimeModule = { install: (doc: Document, post: (m: RuntimeMsg) => void) => Runtime };
-type CardArgs = { html?: string; file?: string; wait?: boolean };
+type CardArgs = { html?: string; file?: string };
 
 declare global {
   interface Window {
@@ -198,7 +198,7 @@ export function startMcpApp(doc: Document): void {
         return;
       }
       if (s.answered === "vc") {
-        // No waiting call took the answer: the chat gets it, as from Send here.
+        // The chat gets it, as from Send here.
         if (s.deliver && s.result) await request("ui/message", { role: "user", content: [{ type: "text", text: answerText(args.file ?? "card", s.result) }] }).catch(() => {});
         if (!done()) finish("Answered in vc.", true);
         return;
@@ -227,9 +227,8 @@ export function startMcpApp(doc: Document): void {
       const r = await request("tools/call", { name: "submit_card", arguments: { file: args.file ?? "", card: cardHash(args.html), result } });
       const text = ((r.content as { text?: string }[] | undefined) ?? []).map((c) => c.text ?? "").join("\n");
       if (r.isError) throw new Error(text || "submit_card failed");
-      const answered = (JSON.parse(text) as { answered?: boolean }).answered === true;
-      // Nothing waits for it on the server (wait: false, or the host ended the call): the chat gets it.
-      if (!answered) await request("ui/message", { role: "user", content: [{ type: "text", text: answerText(args.file ?? "card", result) }] });
+      // Logged; the chat gets it.
+      await request("ui/message", { role: "user", content: [{ type: "text", text: answerText(args.file ?? "card", result) }] });
       finish("Sent to Claude.");
     } catch (e) {
       // Answered in vc a moment before: take that answer instead.
@@ -264,12 +263,8 @@ export function startMcpApp(doc: Document): void {
     if (typeof args.html === "string" && !runtime) show(args.html);
   });
   handlers.set("ui/notifications/tool-result", (p) => seen.log.push({ toolResult: p }));
-  handlers.set("ui/notifications/tool-cancelled", (p) => {
-    // The host ended a waiting show_card (a timeout, Stop). The card stays usable; submit_card will
-    // say no call waits, and Send goes to the chat.
-    seen.log.push({ cancelled: p.reason });
-    if (!doc.body.classList.contains("vcx-sent")) say("The call ended; Send goes to the chat.");
-  });
+  // show_card returns at once, so a cancel can only come before the card has its html: noted, nothing to change.
+  handlers.set("ui/notifications/tool-cancelled", (p) => seen.log.push({ cancelled: p.reason }));
   // Partial updates (spec): merge, then apply what changed.
   handlers.set("ui/notifications/host-context-changed", (p) => {
     seen.hostContext = { ...(seen.hostContext ?? {}), ...p };
@@ -293,7 +288,7 @@ export function startMcpApp(doc: Document): void {
   );
 }
 
-/** The chat message an answer becomes when no show_card call waits for it. */
+/** The chat message an answer becomes. */
 export function answerText(file: string, result: Json): string {
   return `My answer to the card ${file}:\n\`\`\`json\n${JSON.stringify(result, null, 2)}\n\`\`\``;
 }

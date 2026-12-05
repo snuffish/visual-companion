@@ -5,8 +5,9 @@ These checks cover what vc's tests cannot run: real MCP Apps hosts. The E2 spike
 What to find out, per host:
 
 - Does the host say it renders MCP Apps, and does the card render with vc's runtime working inside its sandbox?
-- Does the answer reach Claude as a chat message (`ui/message`, the default), and as the result of a waiting call (`wait: true`)?
-- How long will the host hold a waiting call, and what happens after (the reference host gives up at 60 s)?
+- Does the answer reach Claude as a chat message (`ui/message`)?
+
+`wait: true` is removed (E2.6), so Checks 3 and 4 no longer apply. Their Code tab results stay in the table as the reason.
 
 It takes about 30 minutes per host and a few short model turns.
 
@@ -92,20 +93,9 @@ Then, in the card: click **Probe** on h1, **Rule out** on h2, type `e3 is 0, not
 
 Then in a terminal: `cd <project> && node <repo>/bin/vc decisions --all`. ✅ It lists `debug-cart-total-hypotheses.html` with those picks.
 
-### Check 3: a waiting call, answered quickly
+### Checks 3 and 4: removed
 
-Ask: *"Call show_card again with the same html, file debug-cart-total-hypotheses-v2.html and wait true."* Make the same clicks and press **Send** within 30 seconds.
-
-- ✅ The tool call ends with `{"status":"sent","file":"debug-cart-total-hypotheses-v2.html","result":{...}}`, the same fields as in Check 2, and Claude carries on from it. No extra chat message appears.
-- ❌ The card never shows until the call ends, or the call ends with an error: copy it.
-
-### Check 4: a waiting call, answered late
-
-As Check 3, with file `slow.html`, but wait **3 minutes** before you press **Send**. Note the time the host shows an error or a cancelled call, if it does.
-
-- Record: how long the host held the call (or "still open after 3 min"), and what the card's status line says (`The call ended; Send goes to the chat.` means the host cancelled the call and told the card).
-- ✅ If the call was cancelled: after Send the answer still arrives as a user message, as in Check 2.
-- ❌ The answer is lost (no tool result and no message): note it. E2 then must not offer `wait: true` in this host.
+They tested `wait: true`, a call held until Send. In Claude desktop's Code tab the card got its html only after the call ended, so a waiting card stayed empty (see the results table). `wait: true` is gone (E2 plan, E2.6); skip to Check 5.
 
 ### Check 5: comments, drawing and keys
 
@@ -151,23 +141,25 @@ Start vc in `<project>` (`cd <project> && node <repo>/bin/vc`), keep its page op
 
 ## Results
 
-| Check | Claude desktop (✅ / ⚠️ / ❌) | VS Code (✅ / ⚠️ / ❌) | Notes |
-| --- | --- | --- | --- |
-| 0. stdio tools listed | | | |
-| 1. submit_card hidden from the model | | | |
-| 2. host lists io.modelcontextprotocol/ui; card renders | | | |
-| 2. Send reaches Claude as a message | | | |
-| 2. consent prompt for the message? (yes / no) | | | |
-| 2. `vc decisions --all` shows the card | | | |
-| 3. waiting call answered in 30 s | | | |
-| 4. how long a waiting call is held | | | |
-| 4. late answer still reaches Claude | | | |
-| 5. drawing and comments come back | | | |
-| 6. dark and light live; frame height; comment list in view | | | |
-| 6. Accept recommended (Shift+R) | | | |
-| 7. records save and read | | | |
-| 8. debug prompt runs as cards; redesign says vc only | | | |
-| 9. card in vc's inbox; answer there reaches the host | | | |
-| 9. host asks to approve the card's own calls? (yes / no) | | | |
+Run on 2026-12-05 on Linux. The Code tab of Claude desktop loads the servers in `claude_desktop_config.json` too, so it was checked first. The Claude Code CLI was checked in tmux. It does not list `io.modelcontextprotocol/ui`, so `show_card` refuses there (as designed). Check 1 passed there, and so did Check 8: `/mcp__vc__debug` gathered evidence and gave the hypotheses in chat. Typing the menu's label `/vc:debug` gives "Unknown command"; picking it from the menu inserts `/mcp__vc__debug`.
 
-Paste the table back with any copied error text and the screenshots. Check 2 decides whether E2 can ship in that host at all; Check 4 decides whether `wait: true` stays.
+| Check | Claude desktop, Chat tab (✅ / ⚠️ / ❌) | Claude desktop, Code tab | VS Code (✅ / ⚠️ / ❌) | Notes |
+| --- | --- | --- | --- | --- |
+| 0. stdio tools listed | ✅ | ✅ | ✅ | Same stdio command for every host |
+| 1. submit_card hidden from the model | | ✅ | | Code tab: model sees show_card, the two record tools and why |
+| 2. host lists io.modelcontextprotocol/ui; card renders | | ✅ | | |
+| 2. Send reaches Claude as a message | | ✅ | | |
+| 2. consent prompt for the message? (yes / no) | | no | | Code tab: posted on its own; the agent sees it as pasted text |
+| 2. `vc decisions --all` shows the card | | ✅ | | Logged in the run's `decisions.md` |
+| 3. waiting call answered in 30 s | removed | ❌ | removed | Code tab: the card showed "Waiting for the card…" until the call ended, as the host sends `tool-input` only then. Once the user's next message ended the call, a Send went to the ended call and never reached the chat. A retest had Claude Code move the open call to the background, the card still empty, until the agent stopped it. `wait: true` is removed (E2.6) |
+| 4. how long a waiting call is held | removed | n/a | removed | Code tab: see Check 3 |
+| 4. late answer still reaches Claude | removed | ✅ | removed | Code tab, with a stopgap since replaced by E2.6: the stopped call's card appeared, and its Send arrived as a chat message and was logged |
+| 5. drawing and comments come back | | | | |
+| 6. dark and light live; frame height; comment list in view | | ⚠️ | | Code tab: the answer said `theme: "dark"`; the live switch is not checked |
+| 6. Accept recommended (Shift+R) | | ✅ | | |
+| 7. records save and read | | | | Checked over stdio and in the Claude Code CLI |
+| 8. debug prompt runs as cards; redesign says vc only | | | | |
+| 9. card in vc's inbox; answer there reaches the host | | | | |
+| 9. host asks to approve the card's own calls? (yes / no) | | | | |
+
+Paste the table back with any copied error text and the screenshots. Check 2 decides whether E2 can ship in that host at all.

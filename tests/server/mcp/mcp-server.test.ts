@@ -69,7 +69,7 @@ describe("vc mcp server", () => {
     expect(bad.isError).toBe(true);
     expect(existsSync(join(files.dir, "results.jsonl"))).toBe(false);
 
-    expect(json(await submit({}))).toEqual({ ok: true, answered: false });
+    expect(json(await submit({}))).toEqual({ ok: true });
     const line = JSON.parse(readFileSync(join(files.dir, "results.jsonl"), "utf8").trim());
     expect(line).toMatchObject({ screen: "pick.html", choices: ["a"], followedRecommendation: true, head: "abc123", via: VIA_MCP, session: "mcp-test", timestamp: 1_700_000_000_000 });
     expect(readFileSync(join(files.dir, "decisions.md"), "utf8")).toContain("pick.html");
@@ -84,18 +84,14 @@ describe("vc mcp server", () => {
     expect(again.content[0]!.text).toContain("pick-v2.html");
   });
 
-  it("wait true: the call returns the result once the card is sent, and the View learns it was answered", async () => {
+  it("no call waits for Send: show_card has no wait, and a leftover wait: true still returns at once", async () => {
     const { client } = await connect(tempDir());
-    const call = client.callTool({ name: "show_card", arguments: { file: "wait.html", html: CARD, wait: true } });
-    // The submit can only find the card once show_card has registered it.
-    let answered: unknown;
-    for (let i = 0; i < 50 && answered === undefined; i++) {
-      const r = (await client.callTool({ name: "submit_card", arguments: { file: "wait.html", card: cardHash(CARD), result: RESULT } })) as Text;
-      if (!r.isError) answered = json(r).answered;
-      else await new Promise((res) => setTimeout(res, 10));
-    }
-    expect(answered).toBe(true);
-    expect(json(await call)).toEqual({ status: "sent", file: "wait.html", result: expect.objectContaining({ choices: ["a"], message: "" }) });
+    const show = (await client.listTools()).tools.find((t) => t.name === "show_card")!;
+    expect(Object.keys(show.inputSchema.properties ?? {}).sort()).toEqual(["file", "html"]);
+    expect(show.description).not.toContain("wait");
+    // Claude desktop gives a card its html only after the call returns; a held call left it empty.
+    expect(json(await client.callTool({ name: "show_card", arguments: { file: "wait.html", html: CARD, wait: true } }))).toMatchObject({ status: "shown", file: "wait.html" });
+    expect(json(await client.callTool({ name: "submit_card", arguments: { file: "wait.html", card: cardHash(CARD), result: RESULT } }))).toEqual({ ok: true });
   });
 
   it("records: a record saved in one run is read in another run of the same repository", async () => {
@@ -154,22 +150,12 @@ describe("vc mcp with vc's inbox (E2.4)", () => {
     const { client } = await connect(tempDir(), true, "mcp-vc", vc.inbox);
     await client.callTool({ name: "show_card", arguments: { file: "pick.html", html: CARD } });
     expect(vc.held[0]!.signal.aborted).toBe(false);
-    expect(json(await client.callTool({ name: "submit_card", arguments: { file: "pick.html", card: cardHash(CARD), result: RESULT } }))).toEqual({ ok: true, answered: false });
+    expect(json(await client.callTool({ name: "submit_card", arguments: { file: "pick.html", card: cardHash(CARD), result: RESULT } }))).toEqual({ ok: true });
     expect(vc.held[0]!.signal.aborted).toBe(true);
     // vc answers the withdrawn copy as cancelled: the card stays answered here.
     vc.held[0]!.answer({ status: "cancelled", file: "pick.html" });
     await settle();
     expect(await status(client, "pick.html")).toEqual({ answered: "here", inVc: false });
-  });
-
-  it("a waiting call takes an answer from vc, and the card does not send it again", async () => {
-    const vc = fakeVc();
-    const { client } = await connect(tempDir(), true, "mcp-vc", vc.inbox);
-    const call = client.callTool({ name: "show_card", arguments: { file: "wait.html", html: CARD, wait: true } });
-    for (let i = 0; i < 50 && !vc.held.length; i++) await settle();
-    vc.held[0]!.answer({ status: "sent", file: "wait.html", result: RESULT });
-    expect(json(await call)).toEqual({ status: "sent", file: "wait.html", result: RESULT, answeredIn: "vc" });
-    expect(await status(client, "wait.html")).toEqual({ answered: "vc", inVc: false });
   });
 
   it("no vc running (or vc refuses the card): the card stops asking", async () => {

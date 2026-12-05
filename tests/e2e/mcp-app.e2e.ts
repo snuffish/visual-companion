@@ -83,9 +83,8 @@ async function host(inbox?: InboxFn) {
   const setContext = (ctx: Record<string, unknown>) => page!.evaluate((x) => (globalThis as unknown as { setHostContext: (c: unknown) => void }).setHostContext(x), ctx);
   /** Shows a card the way a host does: show_card, then the frame with its arguments. */
   const card = async (args: Record<string, unknown>, ctx?: Record<string, unknown>) => {
-    const out = c.callTool({ name: "show_card", arguments: args });
-    if (args.wait !== true) await out;
-    return { f: await show(args, ctx), out };
+    await c.callTool({ name: "show_card", arguments: args });
+    return { f: await show(args, ctx) };
   };
   return { files, client: c, chat, errors, show, setContext, card, page };
 }
@@ -112,7 +111,7 @@ const expected = {
 };
 
 describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
-  it("wait false: the hypotheses card answers in the chat, and the pick is logged in the vc folder", async () => {
+  it("the hypotheses card answers in the chat, and the pick is logged in the vc folder", async () => {
     const h = await host();
     const shown = (await h.client.callTool({ name: "show_card", arguments: { file: "debug-cart-total-hypotheses.html", html: HYPOTHESES } })) as { content: { text: string }[] };
     expect(JSON.parse(shown.content[0]!.text)).toMatchObject({ status: "shown" });
@@ -140,11 +139,9 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     expect(h.errors).toEqual([]);
   });
 
-  it("wait true: Send answers the waiting call and nothing goes to the chat; Draw does not swallow Send", async () => {
+  it("Draw does not swallow Send; the drawing comes back with its note and elements", async () => {
     const h = await host();
-    const args = { file: "probe.html", html: `<div id="target" style="width:200px;height:80px;background:#f33"></div>${HYPOTHESES}`, wait: true };
-    const call = h.client.callTool({ name: "show_card", arguments: args });
-    const f = await h.show(args);
+    const { f } = await h.card({ file: "probe.html", html: `<div id="target" style="width:200px;height:80px;background:#f33"></div>${HYPOTHESES}` });
     await f.locator('[data-choice="h1-probe"]').click();
     // In Draw mode the runtime takes every click on the document; the bar's buttons must still work.
     await f.getByRole("button", { name: /Draw/ }).click();
@@ -156,10 +153,10 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     await f.locator(".vc-box-note textarea").fill("calmer red");
     await f.getByRole("button", { name: "Send to Claude" }).click();
 
-    const out = JSON.parse(((await call) as { content: { text: string }[] }).content[0]!.text);
-    expect(out).toMatchObject({ status: "sent", file: "probe.html", result: { choices: ["h1-probe"], drawings: [expect.objectContaining({ note: "calmer red", elements: ["#target"] })] } });
+    await expect.poll(() => h.chat.length).toBe(1);
+    const sent = JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1));
+    expect(sent).toMatchObject({ choices: ["h1-probe"], drawings: [expect.objectContaining({ note: "calmer red", elements: ["#target"] })] });
     await expect.poll(() => f.locator(".vcx-status").innerText()).toBe("Sent to Claude.");
-    expect(h.chat).toEqual([]);
     expect(h.errors).toEqual([]);
   });
 
@@ -175,10 +172,12 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     await expect.poll(() => h.chat.length).toBe(1);
     expect(JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1))).toMatchObject({ choices: ["b"], acceptedDefault: true, confidence: "low" });
 
-    const two = await h.card({ file: "pick-v2.html", html: pick.replace("Smaller.", "Still smaller."), wait: true });
+    const two = await h.card({ file: "pick-v2.html", html: pick.replace("Smaller.", "Still smaller.") });
     await two.f.locator(".recommend").click();
     await h.page.keyboard.press("Shift+R");
-    expect(JSON.parse(((await two.out) as { content: { text: string }[] }).content[0]!.text)).toMatchObject({ status: "sent", result: { choices: ["b"], acceptedDefault: true } });
+    await expect.poll(() => h.chat.length).toBe(2);
+    expect(h.chat[1]).toMatch(/^My answer to the card pick-v2\.html:/);
+    expect(JSON.parse(h.chat[1]!.slice(h.chat[1]!.indexOf("{"), h.chat[1]!.lastIndexOf("}") + 1))).toMatchObject({ choices: ["b"], acceptedDefault: true });
     expect(h.errors).toEqual([]);
   });
 
