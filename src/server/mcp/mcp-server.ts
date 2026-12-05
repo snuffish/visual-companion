@@ -34,9 +34,16 @@ export type McpDeps = {
 /**
  * A card this server showed. `answered`: where the user sent it, the card in the host (`here`) or its
  * copy in vc's inbox (`vc`). `inVc`: vc holds a copy (or is being asked to). `delivered`: an answer from
- * vc has reached Claude, through the View's message.
+ * vc has reached Claude, through the View's message. `draft`: the user's unsent work on the card, which
+ * the card saves as it changes and gets back if the host rebuilds its frame.
  */
-type Card = { file: string; html: string; answered: "here" | "vc" | null; inVc: boolean; vcResult?: unknown; delivered: boolean; stopVc?: AbortController };
+type Card = { file: string; html: string; answered: "here" | "vc" | null; inVc: boolean; vcResult?: unknown; delivered: boolean; stopVc?: AbortController; draft?: CardDraft };
+
+/** A card's unsent work: the runtime's state report and the bar's note. */
+type CardDraft = { state: Record<string, unknown>; note: string };
+
+/** The largest draft kept, as JSON characters: room for a card's fields, comments and drawings. */
+const MAX_DRAFT = 500_000;
 
 /**
  * vc's inbox (E2.4): puts the card's saved file in the inbox of the vc running for the project and
@@ -128,6 +135,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
         process.stderr.write(`vc mcp: could not write decisions.md: ${(e as Error).message}\n`);
       }
       c.answered = "here";
+      delete c.draft;
       // Answered here: the copy in vc's inbox is withdrawn (vc cancels it as the caller's gone).
       c.stopVc?.abort();
       // The View sends the answer to the chat once this returns.
@@ -147,6 +155,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
         if (c.answered || out?.status !== "sent" || !out.result) return;
         c.answered = "vc";
         c.vcResult = out.result;
+        delete c.draft;
       },
       () => {
         c.inVc = false;
@@ -165,7 +174,8 @@ export function createMcpServer(deps: McpDeps): McpServer {
     async ({ file, card: hash }) => {
       const c = cards.get(cardKey(file, hash));
       if (!c) return text("That card was not shown by this server.", true);
-      if (c.answered !== "vc") return text({ answered: c.answered, inVc: c.inVc });
+      // Unanswered: the card's saved work, for a card the host has rebuilt.
+      if (c.answered !== "vc") return text({ answered: c.answered, inVc: c.inVc, ...(c.answered === null && c.draft ? { draft: c.draft } : {}) });
       // An answer from vc goes to the chat once, through the View that asks first. Every View gets the
       // result, so one whose host refused the first post can offer Post to chat.
       const deliver = !c.delivered;
@@ -173,6 +183,30 @@ export function createMcpServer(deps: McpDeps): McpServer {
       // In the host's log for this server: which card copy was handed the answer to post.
       process.stderr.write(`vc mcp: ${c.file} was answered in vc; ${deliver ? "handed to the card that asked, to post to the chat" : "a card asked again after it was handed out"}\n`);
       return text({ answered: c.answered, inVc: c.inVc, ...(deliver ? { deliver: true } : {}), result: c.vcResult });
+    },
+  );
+
+  // A host may rebuild a card's frame while it waits for Send (Claude desktop's Code tab does when the
+  // chat re-renders), and the spec leaves state persistence out, so the card keeps its draft here.
+  server.registerTool(
+    "save_draft",
+    {
+      description: "A card's unsent work, saved as it changes (the card itself calls it; not for the model).",
+      inputSchema: z.object({
+        file: z.string().max(100),
+        card: z.string().max(16),
+        draft: z.object({ state: z.record(z.string(), z.unknown()), note: z.string() }),
+      }),
+      _meta: { ui: { resourceUri: CARD_URI, visibility: ["app"] } },
+      annotations: { idempotentHint: true },
+    },
+    async ({ file, card: hash, draft }) => {
+      const c = cards.get(cardKey(file, hash));
+      if (!c) return text("That card was not shown by this server.", true);
+      if (c.answered) return text("That card was answered already; its draft is not kept.", true);
+      if (JSON.stringify(draft).length > MAX_DRAFT) return text(`The draft is over ${MAX_DRAFT} characters; it was not saved.`, true);
+      c.draft = { state: draft.state, note: draft.note };
+      return text({ saved: true });
     },
   );
 

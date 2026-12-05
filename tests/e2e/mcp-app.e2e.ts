@@ -8,6 +8,7 @@ import { cardDocument, readCardParts, MCP_APP_MIME } from "../../src/server/mcp/
 import { runShow } from "../../src/server/cli/show.js";
 import { createMcpServer, UI_EXTENSION, VIA_MCP, type InboxFn } from "../../src/server/mcp/mcp-server.js";
 import { SessionFiles } from "../../src/server/session/session-files.js";
+import { cardHash } from "../../src/shared/card-hash.js";
 import { tempDir } from "../server/helpers.js";
 import { HYPOTHESES } from "./debug-screens.js";
 import { browser, canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.js";
@@ -164,6 +165,40 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     const sent = JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1));
     expect(sent).toMatchObject({ choices: ["h1-probe"], drawings: [expect.objectContaining({ note: "calmer red", elements: ["#target"] })] });
     await expect.poll(() => f.locator(".vcx-status").innerText()).toBe("Sent to Claude.");
+    expect(h.errors).toEqual([]);
+  });
+
+  it("a rebuilt card gets back its unsent picks, comment, drawing and note", async () => {
+    const h = await host();
+    const args = { file: "rebuilt.html", html: HYPOTHESES };
+    const { f } = await h.card(args);
+    await expect.poll(() => f.locator(".wf-card[id]").count()).toBe(3);
+    await answer(f);
+    await f.getByRole("button", { name: /Draw/ }).click();
+    const box = (await f.locator("#h2 .options").boundingBox())!;
+    await h.page.mouse.move(box.x - 5, box.y - 5);
+    await h.page.mouse.down();
+    await h.page.mouse.move(box.x + box.width + 5, box.y + box.height + 5, { steps: 4 });
+    await h.page.mouse.up();
+    await f.locator(".vc-box-note textarea").fill("too many choices");
+    await f.getByRole("button", { name: /Draw/ }).click();
+    await f.locator(".vcx-note").fill("Probe h1 first");
+    // The card saves its draft on the server a moment after the last change.
+    const status = async () => JSON.parse(((await h.client.callTool({ name: "card_status", arguments: { file: args.file, card: cardHash(args.html) } })) as { content: { text: string }[] }).content[0]!.text);
+    await expect.poll(async () => (await status()).draft?.note).toBe("Probe h1 first");
+
+    // The host rebuilds the frame, as Claude desktop's Code tab does when the chat re-renders.
+    const again = await h.show(args);
+    await expect.poll(() => again.locator(".vcx-note").inputValue()).toBe("Probe h1 first");
+    // A new document that put the draft back, not the old one left as it was.
+    expect(await again.locator("body").evaluate(() => Boolean((globalThis as unknown as { __vcMcp?: { restored?: unknown } }).__vcMcp?.restored))).toBe(true);
+    await expect.poll(() => again.locator(".vcx-summary").innerText()).toBe("Picked: Probe, Rule out · 6 sliders · 1 comment · 1 drawing");
+    await again.getByRole("button", { name: "Send to Claude" }).click();
+
+    await expect.poll(() => h.chat.length).toBe(1);
+    const sent = JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1));
+    expect(sent).toMatchObject({ ...expected, message: "Probe h1 first", drawings: [expect.objectContaining({ note: "too many choices", elements: ["#h2 > div:nth-of-type(2)"] })] });
+    expect(await status()).toEqual({ answered: "here", inVc: false });
     expect(h.errors).toEqual([]);
   });
 

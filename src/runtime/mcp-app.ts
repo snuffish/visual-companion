@@ -24,7 +24,7 @@ declare global {
   interface Window {
     __vcRuntime?: VcRuntimeModule;
     /** What the View saw, for the end-to-end test. */
-    __vcMcp?: { log: unknown[]; result?: Json; hostContext?: Json; runtime?: Runtime };
+    __vcMcp?: { log: unknown[]; result?: Json; hostContext?: Json; runtime?: Runtime; restored?: Json };
   }
 }
 
@@ -145,7 +145,40 @@ export function startMcpApp(doc: Document): void {
     status.classList.toggle("vcx-error", error);
   };
 
+  // ---- The draft: unsent work, kept by the server ----------------------------------------------
+  // A host may rebuild the card's frame before Send (Claude desktop's Code tab does when the chat
+  // re-renders), and the spec leaves state persistence out. So every change goes to the server's
+  // app-only `save_draft`, and `card_status` hands it back to the rebuilt card.
+  let lastState: Json | null = null;
+  /** Off until the first `card_status` answer: the runtime's report on install would overwrite the draft. */
+  let draftReady = false;
+  let draftTimer: number | undefined;
+  const saveDraft = () => {
+    if (!draftReady || done() || !args.html || !lastState) return;
+    const draft = { state: lastState, note: note.value };
+    void request("tools/call", { name: "save_draft", arguments: { file: args.file ?? "", card: cardHash(args.html), draft } }).catch(() => {});
+  };
+  const scheduleDraft = () => {
+    if (!draftReady) return;
+    win.clearTimeout(draftTimer);
+    draftTimer = win.setTimeout(saveDraft, DRAFT_DELAY_MS);
+  };
+  /** Puts back what the server kept for this card, then starts saving. */
+  const restoreDraft = (d: unknown) => {
+    if (runtime && !done() && isJson(d) && isJson(d.state)) {
+      runtime.handle({ vc: "parent", type: "restore", state: d.state });
+      if (typeof d.note === "string") note.value = d.note;
+      seen.restored = d;
+    }
+    draftReady = true;
+  };
+  note.addEventListener("input", scheduleDraft);
+
   const onRuntime = (m: RuntimeMsg) => {
+    if (m.type === "state" && m.state) {
+      lastState = m.state;
+      scheduleDraft();
+    }
     if (m.type === "state" || m.type === "collected") summary.textContent = m.summary ?? "";
     if (m.type === "collected") for (const w of waiters.splice(0)) w(m.state ?? {});
     if (m.type === "comment-mode" || m.type === "draw-mode") sync();
@@ -192,14 +225,19 @@ export function startMcpApp(doc: Document): void {
    * vc holds the copy, and not at all once the server says it holds none.
    */
   const watchVc = async () => {
+    let first = true;
     while (!done() && args.html) {
-      let s: { answered?: string | null; inVc?: boolean; deliver?: boolean; result?: Json };
+      let s: { answered?: string | null; inVc?: boolean; deliver?: boolean; result?: Json; draft?: unknown };
       try {
         const r = await request("tools/call", { name: "card_status", arguments: { file: args.file ?? "", card: cardHash(args.html) } });
-        if (r.isError) return;
+        if (r.isError) return restoreDraft(null);
         s = JSON.parse(((r.content as { text?: string }[] | undefined) ?? [])[0]?.text ?? "{}");
       } catch {
-        return;
+        return restoreDraft(null);
+      }
+      if (first) {
+        first = false;
+        restoreDraft(s.draft);
       }
       if (s.answered === "vc") {
         if (!done()) finish("Answered in vc.", true);
@@ -233,6 +271,7 @@ export function startMcpApp(doc: Document): void {
 
   const send = async (accept = false) => {
     if (!runtime || !args.html) return;
+    win.clearTimeout(draftTimer);
     sendBtn.disabled = true;
     acceptBtn.disabled = true;
     const { combined: _combined, ...picks } = await collect(accept);
@@ -345,6 +384,11 @@ export function answerText(file: string, result: Json): string {
 
 /** How often a card asks whether its copy in vc's inbox was answered. */
 export const VC_POLL_MS = 2500;
+
+/** How long a card waits after the last change before it saves its draft. */
+export const DRAFT_DELAY_MS = 400;
+
+const isJson = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The key for Accept recommended, as `ACCEPT_KEY` in vc's pane (src/web/chrome/pane-keys.ts). */
 export const ACCEPT_KEY = "Shift+R";

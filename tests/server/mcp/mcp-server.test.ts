@@ -41,8 +41,9 @@ describe("vc mcp server", () => {
     const show = tools.find((t) => t.name === "show_card")!;
     expect(show._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["model", "app"] } });
     expect(tools.find((t) => t.name === "submit_card")!._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["app"] } });
-    expect(tools.map((t) => t.name).sort()).toEqual(["card_status", "read_skill_record", "save_skill_record", "show_card", "submit_card"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["card_status", "read_skill_record", "save_draft", "save_skill_record", "show_card", "submit_card"]);
     expect(tools.find((t) => t.name === "card_status")!._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["app"] } });
+    expect(tools.find((t) => t.name === "save_draft")!._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["app"] } });
     const res = (await client.readResource({ uri: CARD_URI })).contents[0] as { mimeType: string; text: string };
     expect(res.mimeType).toBe(MCP_APP_MIME);
     expect(res.text).toBe("<!DOCTYPE html><p>card</p>");
@@ -74,6 +75,28 @@ describe("vc mcp server", () => {
     expect(line).toMatchObject({ screen: "pick.html", choices: ["a"], followedRecommendation: true, head: "abc123", via: VIA_MCP, session: "mcp-test", timestamp: 1_700_000_000_000 });
     expect(readFileSync(join(files.dir, "decisions.md"), "utf8")).toContain("pick.html");
     expect((await submit({})).isError).toBe(true);
+  });
+
+  it("a card's draft is kept for a rebuilt card until it is answered", async () => {
+    const { client } = await connect(tempDir());
+    await client.callTool({ name: "show_card", arguments: { file: "pick.html", html: CARD } });
+    const card = cardHash(CARD);
+    const save = (args: Record<string, unknown>) => client.callTool({ name: "save_draft", arguments: { file: "pick.html", card, ...args } }) as Promise<Text>;
+    const status = async () => json(await client.callTool({ name: "card_status", arguments: { file: "pick.html", card } }));
+    const draft = { state: { ...RESULT, choices: ["b"] }, note: "B, but ask" };
+
+    expect(await status()).toEqual({ answered: null, inVc: false });
+    expect((await save({ draft, file: "other.html" })).isError).toBe(true);
+    expect((await save({ draft: { state: { big: "x".repeat(500_001) }, note: "" } })).isError).toBe(true);
+    expect(json(await save({ draft }))).toEqual({ saved: true });
+    expect(await status()).toEqual({ answered: null, inVc: false, draft });
+    expect(json(await save({ draft: { ...draft, note: "B" } }))).toEqual({ saved: true });
+    expect((await status()).draft.note).toBe("B");
+
+    // Sent: the draft goes, and a late save from the card is turned down.
+    await client.callTool({ name: "submit_card", arguments: { file: "pick.html", card, result: RESULT } });
+    expect(await status()).toEqual({ answered: "here", inVc: false });
+    expect((await save({ draft })).isError).toBe(true);
   });
 
   it("a name is never reused", async () => {
