@@ -18,6 +18,7 @@ import { TrustCardView } from "./chat/TrustCard";
 import { BackToCliDialog } from "./chrome/BackToCliDialog";
 import { HandoverPage } from "./chrome/HandoverPage";
 import { TopBar } from "./chrome/TopBar";
+import { ConnectingOverlay } from "./chrome/ConnectingOverlay";
 import { ChatConnection } from "./state/chat-connection";
 import { HistoryPanel } from "./panes/HistoryPanel";
 import { clearScreenDraft, screenDraftKey } from "./state/screen-draft";
@@ -32,7 +33,7 @@ import { LazySurfaces } from "./surfaces/lazy";
 // The A2UI renderer is a chunk of its own, loaded with the first surface.
 const SurfacePane = lazy(() => import("./panes/SurfacePane").then((m) => ({ default: m.SurfacePane })));
 import { askerTag, InboxButton, INBOX_KEY } from "./panes/Inbox";
-import { contextLine, diffKey, inboxOrder, initialState, reduce, type State } from "./state/state";
+import { connectingState, contextLine, diffKey, inboxOrder, initialState, reduce, type State } from "./state/state";
 import { useAttention } from "./state/attention";
 import { AlertsToggle } from "./chrome/AlertsToggle";
 import { ContractChip } from "./chrome/ContractChip";
@@ -503,7 +504,9 @@ function AppBody({ connect }: { connect: boolean }) {
   // App shortcuts. Each overlay mounts an exclusive hotkey scope, which suspends these while it is open.
   const [showShortcuts, setShowShortcuts] = useState(false);
   const hotkeys = useAppHotkeys();
-  const inApp = !state.handover;
+  // While Claude Code starts (or did not), the overlay covers the body: it is inert, and its keys wait too.
+  const connecting = connectingState(state);
+  const inApp = !state.handover && !connecting;
   const scrollChat = (top: boolean) => {
     const chat = chatRoot();
     chat?.scrollTo?.({ top: top ? 0 : chat.scrollHeight });
@@ -524,7 +527,7 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp });
   useHotkey("Escape", () => setMaximized(false), { enabled: inApp && maximized, preventDefault: false });
-  useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: inApp && !state.stopped });
+  useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: !state.handover && !state.stopped });
   useHotkey(hotkeys["app.shortcuts"], () => setShowShortcuts(true));
   useHotkey(hotkeys["field.leave"], () => {
     const el = document.activeElement;
@@ -562,6 +565,7 @@ function AppBody({ connect }: { connect: boolean }) {
         auth={state.auth}
         stopped={state.stopped}
         handedOver={Boolean(state.handover)}
+        starting={Boolean(connecting)}
         connected={state.connected}
         unreachable={state.unreachable}
         backPressed={confirming}
@@ -590,7 +594,8 @@ function AppBody({ connect }: { connect: boolean }) {
       {state.handover ? (
         <HandoverPage handover={state.handover} />
       ) : (
-        <div className={maximized ? "body max" : "body"}>
+        // inert: no clicks, focus or keys reach the chat, the composer or the pane until Claude Code is ready.
+        <div className={maximized ? "body max" : "body"} inert={Boolean(connecting)}>
           <RailSplit
             split={split}
             rail={
@@ -759,6 +764,16 @@ function AppBody({ connect }: { connect: boolean }) {
           )}
           </RailSplit>
         </div>
+      )}
+      {connecting && (
+        <ConnectingOverlay
+          state={connecting}
+          context={contextLine(state.context, state.handover)}
+          connected={state.hellos > 0}
+          error={state.authError}
+          sessionKey={state.threadId}
+          onBack={() => setConfirming(true)}
+        />
       )}
       {quote && !state.handover && <QuoteButton at={quote} onQuote={insertQuote} onDismiss={dismissQuote} />}
       {confirming && !state.handover && (

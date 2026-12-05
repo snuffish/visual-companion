@@ -495,7 +495,7 @@ async function main(): Promise<number> {
         },
         onAuthFailed: (e) => {
           if (!live()) return;
-          hub.setAuth("failed");
+          hub.setAuth("failed", e.message);
           hub.notice(e.message);
           process.stderr.write(`vc: ${e.message}\n`);
         },

@@ -39,6 +39,8 @@ describe.skipIf(!canRun)("end to end: the chat's tabs and dialogs", () => {
     app.hub.reset({ cwd: "/r", forkOf: null, sessionId: null }, [
       { id: "m1", role: "assistant", parts: [{ type: "text", content: "Here:\n\n```md\n# Heading\n\nSome text.\n```\n" }] } as never,
     ]);
+    // A reset starts a new session: until it is ready the connecting overlay covers the chat.
+    app.hub.setAuth("subscription");
     const trigger = page.locator(".code-actions").getByRole("button", { name: "Preview" });
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "File preview" });
