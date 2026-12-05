@@ -4,7 +4,8 @@ import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { BASH_FLAG, NOTICE_FLAG, type BashResult } from "../../shared/protocol";
 import { OverlayScope } from "../chrome/Hotkeys";
 import { ChatMarkdown } from "./ChatMarkdown";
-import { CodePreview } from "./CodeBlock";
+import { CodeBlock, CodePreview } from "./CodeBlock";
+import { splitFences } from "./fences";
 import { dataUrl } from "./images";
 import { Thinking, toolStatus } from "./Progress";
 import { AGENT_TOOLS } from "./Subagents";
@@ -93,6 +94,25 @@ function BashOutput({ result }: { result: BashResult }) {
   );
 }
 
+/** The user's own words stay as typed; only their ``` blocks show as code, with Preview and Copy. */
+function UserText({ text }: { text: string }) {
+  const segments = splitFences(text);
+  if (!segments.some((s) => s.kind === "code")) return <>{text}</>;
+  return (
+    <>
+      {segments.map((s, i) =>
+        s.kind === "text" ? (
+          s.text
+        ) : (
+          <CodeBlock key={i}>
+            <code className={s.lang ? `language-${s.lang}` : undefined}>{s.code}</code>
+          </CodeBlock>
+        ),
+      )}
+    </>
+  );
+}
+
 /**
  * One chat message. `live` is true for the newest message while the turn runs: its last thinking
  * block streams open and its tool calls without a result show as running.
@@ -137,7 +157,7 @@ export function ChatItem({
             ))}
           </div>
         )}
-        {text}
+        <UserText text={text} />
         {rewind}
       </div>
     );

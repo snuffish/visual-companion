@@ -10,6 +10,7 @@ import {
   type TriggerMenuSelectDetails,
 } from "@ui-sdk/react/trigger-menu";
 import type { SlashCommandInfo } from "../../shared/protocol";
+import { insideOpenFence } from "./fences";
 import { dataUrl, imageFiles, type Attachment } from "./images";
 
 const MENU_MAX = 8;
@@ -157,6 +158,8 @@ export function Composer(props: {
       return;
     }
     if (e.key !== "Enter" || e.nativeEvent.isComposing || e.shiftKey || e.altKey) return;
+    // Inside an open ``` block, plain Enter adds a line like in an editor; Enter sends once it is closed.
+    if (!e.ctrlKey && !e.metaKey && insideOpenFence(e.currentTarget.value.slice(0, e.currentTarget.selectionStart))) return;
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
       // Browsers add no line break for Ctrl/Cmd+Enter, so insert one at the caret.
@@ -195,7 +198,7 @@ export function Composer(props: {
           ref={ref}
           rows={1}
           aria-label="Message Claude"
-          placeholder="Message Claude…  (Enter to send, Ctrl+Enter for a new line, ↑ for earlier messages, / for commands, ! for shell, paste images)"
+          placeholder="Message Claude…  (Enter to send, Ctrl+Enter for a new line, ``` for a code block, ↑ for earlier messages, / for commands, ! for shell, paste images)"
           value={props.value}
           disabled={props.disabled}
           onChange={(e) => {

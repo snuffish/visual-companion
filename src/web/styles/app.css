@@ -45,6 +45,11 @@ body.resizing iframe { pointer-events: none; }
 .msg-user .rewind { position: absolute; right: 8px; top: -10px; white-space: nowrap; background: #2d2d2f; color: #d1d1d6; border: 1px solid #48484a; border-radius: 5px; padding: 2px 7px; font-size: 11px; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .msg-user:hover .rewind, .msg-user .rewind:focus-visible { opacity: 1; pointer-events: auto; }
 .msg-user .rewind:hover { background: #3a3a3c; color: #fff; }
+/* ``` blocks in the user's own messages */
+.msg-user .code-block { position: relative; margin: 4px 0; min-width: 180px; }
+.msg-user .code-block pre { margin: 0; background: rgba(0, 0, 0, .3); color: #fff; padding: 8px 10px; border-radius: 6px; overflow-x: auto; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre; overflow-wrap: normal; }
+.msg-user .code-block code { background: none; padding: 0; color: inherit; font-size: inherit; border-radius: 0; }
+.msg-user .code-actions button { white-space: nowrap; overflow-wrap: normal; }
 /* ! <cmd> shell runs */
 .msg-user.bash { background: #3a3a3c; color: #ff9f0a; font-family: ui-monospace, monospace; font-size: 12px; }
 .msg-bash { align-self: stretch; border-left: 2px solid #ff9f0a; background: #161618; border-radius: 4px; padding: 6px 8px; }
