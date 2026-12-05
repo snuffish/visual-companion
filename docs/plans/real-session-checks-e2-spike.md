@@ -112,14 +112,18 @@ As Check 3, with file `slow.html`, but wait **3 minutes** before you press **Sen
 In a new card (ask for file `debug-cart-total-hypotheses-v3.html`), before Send: press **D** (or click **Draw**), drag a box around h2's verdict boxes, type `too many choices` in the box's note, press **D** again. Press **C** and comment on h1's Probe line.
 
 - ✅ The bar's summary says `… 1 drawing … 2 comments`, and after Send the JSON has a `drawings` entry with the note and `elements`, but no `image` (expected: `vc mcp` does not crop yet).
-- Note where the comment list shows: at the top of the card even when you have scrolled down is the known look E2 step 2 fixes.
+- ✅ The comment list shows above the bar, not at the top of the card.
 
-### Check 6: theme and size
+### Check 6: theme, size and Accept recommended
 
-Switch the host to dark mode with a card on screen.
+Switch the host to dark mode with a card on screen, then back to light.
 
-- Expected and known: the card stays light (E2 step 2 maps the host's theme). Note whether it is readable inside the dark host.
-- Note whether the card's frame grows to the card's full height or scrolls inside a fixed height.
+- ✅ The card turns dark and back without a reload: dark cards and page, light text, the bar's buttons dark, and the host's own font if it sends one. Note anything unreadable (a card's own hard-coded colours, such as the hypotheses card's white code boxes, stay as the card wrote them).
+- Note whether the card's frame grows to the card's full height or scrolls inside a fixed height, and whether the comment list (above the bar) is in view.
+
+Then ask for a small pick: *"Call show_card with file pick.html and html for two options, A and B, with B recommended at medium confidence and no sliders."* Press **Shift+R** (or **Accept recommended**).
+
+- ✅ The answer picks B and says `"acceptedDefault": true`.
 
 ### Check 7: records
 
@@ -141,7 +145,8 @@ Ask: *"Save a skill record with skill debug, slug cart-total and the markdown '#
 | 4. how long a waiting call is held | | | |
 | 4. late answer still reaches Claude | | | |
 | 5. drawing and comments come back | | | |
-| 6. dark host: readable? frame height | | | |
+| 6. dark and light live; frame height; comment list in view | | | |
+| 6. Accept recommended (Shift+R) | | | |
 | 7. records save and read | | | |
 
 Paste the table back with any copied error text and the screenshots. Check 2 decides whether E2 can ship in that host at all; Check 4 decides whether `wait: true` stays.

@@ -10,6 +10,9 @@
 
 import "./mcp-app.css";
 import { cardHash } from "../shared/card-hash";
+import { HOST_TOKENS } from "../shared/host-tokens";
+
+export { HOST_TOKENS };
 
 type Json = Record<string, unknown>;
 type RuntimeMsg = { vc: "screen"; type: string; state?: Json; summary?: string; on?: boolean; [k: string]: unknown };
@@ -100,11 +103,15 @@ export function startMcpApp(doc: Document): void {
   };
   const commentBtn = button("Comment", "C");
   const drawBtn = button("Draw", "D");
+  // Shown only when the card offers it (the runtime's `accept` message): the same key as vc's pane.
+  const acceptBtn = button("Accept recommended", ACCEPT_KEY, "vcx-accept");
+  acceptBtn.title = "Pick what Claude recommended and send it as is";
+  acceptBtn.hidden = true;
   const sendBtn = button("Send to Claude", undefined, "vcx-send");
   commentBtn.setAttribute("aria-pressed", "false");
   drawBtn.setAttribute("aria-pressed", "false");
   sendBtn.disabled = true;
-  bar.append(note, summary, status, commentBtn, drawBtn, sendBtn);
+  bar.append(note, summary, status, commentBtn, drawBtn, acceptBtn, sendBtn);
   screen.after(bar);
 
   let runtime: Runtime | null = null;
@@ -113,6 +120,21 @@ export function startMcpApp(doc: Document): void {
   const sync = () => {
     commentBtn.setAttribute("aria-pressed", String(runtime?.commentMode() ?? false));
     drawBtn.setAttribute("aria-pressed", String(runtime?.drawMode() ?? false));
+  };
+  /**
+   * The host's theme: its style variables onto vc's frame tokens, its light or dark scheme, and the
+   * runtime's dark view (`vc-theme-dark` on <html>, which screens may style; the result then says
+   * `theme: "dark"`, as when the user turns Dark on in vc's pane).
+   */
+  let dark: boolean | null = null;
+  const applyTheme = () => {
+    const ctx = seen.hostContext ?? {};
+    applyHostStyles(doc, ctx);
+    const d = ctx.theme === "dark";
+    if (runtime && d !== dark) {
+      dark = d;
+      runtime.handle({ vc: "parent", type: "view", width: null, dark: d });
+    }
   };
   const say = (text: string, error = false) => {
     status.textContent = text;
@@ -123,6 +145,9 @@ export function startMcpApp(doc: Document): void {
     if (m.type === "state" || m.type === "collected") summary.textContent = m.summary ?? "";
     if (m.type === "collected") for (const w of waiters.splice(0)) w(m.state ?? {});
     if (m.type === "comment-mode" || m.type === "draw-mode") sync();
+    if (m.type === "accept") acceptBtn.hidden = m.available !== true;
+    // Keys the runtime does not use itself; Shift+R is Accept recommended, as in vc's pane.
+    if (m.type === "key" && m.shift === true && !m.alt && (m.key === "R" || m.key === "r") && !acceptBtn.hidden && !acceptBtn.disabled) void send(true);
   };
 
   const show = (html: string) => {
@@ -131,20 +156,27 @@ export function startMcpApp(doc: Document): void {
     if (!mod) return say("vc's screen runtime is missing from this card.", true);
     runtime = mod.install(doc, onRuntime);
     seen.runtime = runtime;
+    // The runtime pins its comment list to the frame's top right. A host sizes the frame to the whole
+    // card, so that is the card's top, often out of view: the list goes in the page, above the bar.
+    const list = doc.querySelector(".vc-comments");
+    if (list) bar.before(list);
+    applyTheme();
     bar.hidden = false;
     sendBtn.disabled = false;
   };
 
-  const collect = () =>
+  /** The card's state: as it is, or (`accept`) with the recommendation picked, marked `acceptedDefault`. */
+  const collect = (accept: boolean) =>
     new Promise<Json>((resolve) => {
       waiters.push(resolve);
-      runtime!.handle({ vc: "parent", type: "collect" });
+      runtime!.handle({ vc: "parent", type: accept ? "accept-recommended" : "collect" });
     });
 
-  const send = async () => {
+  const send = async (accept = false) => {
     if (!runtime || !args.html) return;
     sendBtn.disabled = true;
-    const { combined: _combined, ...picks } = await collect();
+    acceptBtn.disabled = true;
+    const { combined: _combined, ...picks } = await collect(accept);
     // As vc's pane: result = {...collected, message}; the note under the card stands in for the composer.
     const result = { ...picks, message: note.value.trim() };
     seen.result = result;
@@ -160,6 +192,7 @@ export function startMcpApp(doc: Document): void {
     } catch (e) {
       say(`Not sent: ${(e as Error).message}`, true);
       sendBtn.disabled = false;
+      acceptBtn.disabled = false;
     }
   };
 
@@ -174,6 +207,7 @@ export function startMcpApp(doc: Document): void {
       e.stopPropagation();
       if (!runtime) return;
       if (b === sendBtn) void send();
+      else if (b === acceptBtn) void send(true);
       else if (b === commentBtn) runtime.setCommentMode(!runtime.commentMode());
       else if (b === drawBtn) runtime.setDrawMode(!runtime.drawMode());
       sync();
@@ -192,7 +226,11 @@ export function startMcpApp(doc: Document): void {
     seen.log.push({ cancelled: p.reason });
     if (!doc.body.classList.contains("vcx-sent")) say("The call ended; Send goes to the chat.");
   });
-  handlers.set("ui/notifications/host-context-changed", (p) => applyHostContext(doc, p));
+  // Partial updates (spec): merge, then apply what changed.
+  handlers.set("ui/notifications/host-context-changed", (p) => {
+    seen.hostContext = { ...(seen.hostContext ?? {}), ...p };
+    applyTheme();
+  });
 
   // Flexible height: report the card's size to the host (spec, "Container Dimensions").
   let lastH = 0;
@@ -204,7 +242,7 @@ export function startMcpApp(doc: Document): void {
   void request("ui/initialize", { protocolVersion: PROTOCOL_VERSION, appInfo: { name: "vc-card", version: "1" }, appCapabilities: { availableDisplayModes: ["inline"] } }).then(
     (init) => {
       seen.hostContext = (init.hostContext as Json) ?? {};
-      applyHostContext(doc, seen.hostContext);
+      applyTheme();
       notify("ui/notifications/initialized");
     },
     (e: Error) => say(`The host refused the card: ${e.message}`, true),
@@ -216,9 +254,31 @@ export function answerText(file: string, result: Json): string {
   return `My answer to the card ${file}:\n\`\`\`json\n${JSON.stringify(result, null, 2)}\n\`\`\``;
 }
 
-/** The card keeps vc's own look; E2 step 2 maps the host's theme. For now only the theme is noted. */
-function applyHostContext(doc: Document, ctx: Json): void {
-  if (ctx.theme === "dark" || ctx.theme === "light") doc.documentElement.dataset.hostTheme = ctx.theme;
+/** The key for Accept recommended, as `ACCEPT_KEY` in vc's pane (src/web/chrome/pane-keys.ts). */
+export const ACCEPT_KEY = "Shift+R";
+
+/** One CSS value: no declarations or blocks smuggled into the card's style. */
+const CSS_VALUE = /^[^;{}<>]{1,300}$/;
+
+/**
+ * The host's scheme and style variables on the card's <html>. vc's own dark tokens (mcp-app.css) apply
+ * under `data-host-theme="dark"`; a host's variables, set inline, win over both palettes. `--font-sans`
+ * becomes the card's font. Variables a host leaves out keep vc's values.
+ */
+export function applyHostStyles(doc: Document, ctx: Json): void {
+  const root = doc.documentElement;
+  if (ctx.theme === "dark" || ctx.theme === "light") {
+    root.dataset.hostTheme = ctx.theme;
+    root.style.colorScheme = ctx.theme;
+  }
+  const vars = (ctx.styles as { variables?: Record<string, unknown> } | undefined)?.variables;
+  if (!vars || typeof vars !== "object") return;
+  for (const [name, value] of Object.entries(vars)) {
+    if (typeof value !== "string" || !CSS_VALUE.test(value)) continue;
+    const token = HOST_TOKENS[name];
+    if (token) root.style.setProperty(token, value);
+    else if (name === "--font-sans") root.style.setProperty("--vcx-font", value);
+  }
 }
 
 if (typeof window !== "undefined" && window.parent !== window) {

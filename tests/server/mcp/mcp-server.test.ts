@@ -7,6 +7,7 @@ import { cardDocument, CARD_URI, MCP_APP_MIME, runtimeWithoutAutostart } from ".
 import { createMcpServer, readRepoRecord, UI_EXTENSION, VIA_MCP } from "../../../src/server/mcp/mcp-server.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { cardHash } from "../../../src/shared/card-hash.js";
+import { HOST_TOKENS } from "../../../src/shared/host-tokens.js";
 import { tempDir } from "../helpers.js";
 
 const CARD = `<div class="options"><div class="option" data-choice="a"><h3>A <span class="recommended" data-confidence="medium">Recommended</span></h3></div><div class="option" data-choice="b"><h3>B</h3></div></div>`;
@@ -128,6 +129,11 @@ describe("card document", () => {
     page.parent = {}; // a page in a frame: its parent is another window
     const run = new Function("window", `${runtimeWithoutAutostart("var vcRuntime = { started: window.parent !== window };")}; return window.__vcRuntime;`);
     expect(run(page)).toEqual({ started: false });
+  });
+
+  it("host style variables map only onto tokens frame.css declares", () => {
+    const frame = readFileSync(join(import.meta.dirname, "..", "..", "..", "src", "runtime", "frame.css"), "utf8");
+    for (const token of Object.values(HOST_TOKENS)) expect(frame).toContain(`${token}:`);
   });
 
   it("the screen runtime uses window only in its auto-start guard", () => {

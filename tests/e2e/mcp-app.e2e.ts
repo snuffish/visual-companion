@@ -18,6 +18,8 @@ import { browser, canRun, closeBrowser, ROOT } from "./harness.js";
 // VC_SHOTS_DIR=<dir> saves a screenshot of the card.
 
 const HOST = "http://vc-host.test";
+/** The frame's window inside `evaluate` (the e2e config has no DOM types). */
+type Win = { getComputedStyle(el: unknown): Record<string, string> };
 
 /** The host page: frames the card resource and speaks the View's JSON-RPC (spec 2026-01-26). */
 const HOST_PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#eee;font:14px system-ui">
@@ -30,13 +32,15 @@ const HOST_PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#eee;fo
   window.addEventListener("message", async (e) => {
     if (e.source !== frame.contentWindow) return;
     const m = e.data;
-    if (m.method === "ui/initialize") reply(m.id, { protocolVersion: "2026-01-26", hostInfo: { name: "test-host", version: "0" }, hostCapabilities: { serverTools: {} }, hostContext: { theme: "light", displayMode: "inline", containerDimensions: { maxHeight: 6000 } } });
+    if (m.method === "ui/initialize") reply(m.id, { protocolVersion: "2026-01-26", hostInfo: { name: "test-host", version: "0" }, hostCapabilities: { serverTools: {} }, hostContext: { theme: "light", displayMode: "inline", containerDimensions: { maxHeight: 6000 }, ...window.hostContext } });
     else if (m.method === "ui/notifications/initialized") frame.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: args } }, "*");
     else if (m.method === "ui/notifications/size-changed") frame.style.height = m.params.height + "px";
     else if (m.method === "tools/call") reply(m.id, await window.vcCallTool(m.params));
     else if (m.method === "ui/message") { await window.vcChat(m.params); reply(m.id, {}); }
   });
-  window.showCard = (html, toolArgs) => { args = toolArgs; frame.srcdoc = html; };
+  window.hostContext = {};
+  window.showCard = (html, toolArgs, ctx) => { args = toolArgs; window.hostContext = ctx || {}; frame.srcdoc = html; };
+  window.setHostContext = (ctx) => frame.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: ctx }, "*");
 </script></body></html>`;
 
 let page: Page | null = null;
@@ -66,11 +70,20 @@ async function host() {
   await page.exposeFunction("vcChat", (p: { content: { text: string }[] }) => void chat.push(p.content.map((x) => x.text).join("\n")));
   await page.goto(`${HOST}/`);
   const resource = (await c.readResource({ uri: "ui://vc/card" })).contents[0] as { text: string };
-  const show = async (args: Record<string, unknown>) => {
-    await page!.evaluate(([html, a]) => (globalThis as unknown as { showCard: (h: string, a: unknown) => void }).showCard(html as string, a), [resource.text, args] as const);
+  /** Puts the card in the host's frame with these tool arguments and, optionally, host context. */
+  const show = async (args: Record<string, unknown>, ctx: Record<string, unknown> = {}) => {
+    await page!.evaluate(([html, a, x]) => (globalThis as unknown as { showCard: (h: string, a: unknown, c: unknown) => void }).showCard(html as string, a, x), [resource.text, args, ctx] as const);
     return page!.frameLocator("#card");
   };
-  return { files, client: c, chat, errors, show, page };
+  /** The host's `ui/notifications/host-context-changed`. */
+  const setContext = (ctx: Record<string, unknown>) => page!.evaluate((x) => (globalThis as unknown as { setHostContext: (c: unknown) => void }).setHostContext(x), ctx);
+  /** Shows a card the way a host does: show_card, then the frame with its arguments. */
+  const card = async (args: Record<string, unknown>, ctx?: Record<string, unknown>) => {
+    const out = c.callTool({ name: "show_card", arguments: args });
+    if (args.wait !== true) await out;
+    return { f: await show(args, ctx), out };
+  };
+  return { files, client: c, chat, errors, show, setContext, card, page };
 }
 
 /** debug.e2e.ts's clicks on the hypotheses card, and a comment on h3. */
@@ -108,6 +121,10 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     await f.getByRole("button", { name: "Send to Claude" }).click();
 
     await expect.poll(() => h.chat.length).toBe(1);
+    // The comment list sits in the page above the bar, not pinned to the frame's top.
+    expect(await f.locator(".vc-comments").evaluate((el) => [(globalThis as unknown as Win).getComputedStyle(el).position, el.nextElementSibling?.className])).toEqual(["static", "vcx-bar"]);
+    // A card with sliders offers no Accept recommended (vc's rule: choices only).
+    expect(await f.getByRole("button", { name: /Accept recommended/ }).isHidden()).toBe(true);
     expect(h.chat[0]).toMatch(/^My answer to the card debug-cart-total-hypotheses\.html:\n```json\n/);
     const sent = JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1));
     expect(sent).toMatchObject({ ...expected, message: "Probe h1 first" });
@@ -139,6 +156,51 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     expect(out).toMatchObject({ status: "sent", file: "probe.html", result: { choices: ["h1-probe"], drawings: [expect.objectContaining({ note: "calmer red", elements: ["#target"] })] } });
     await expect.poll(() => f.locator(".vcx-status").innerText()).toBe("Sent to Claude.");
     expect(h.chat).toEqual([]);
+    expect(h.errors).toEqual([]);
+  });
+
+  it("Accept recommended sends the recommendation as is, by button or Shift+R", async () => {
+    const h = await host();
+    const pick = `<div class="recommend"><b>My recommendation: B.</b> Smaller.</div><div class="options"><div class="option" data-choice="a"><h3>A</h3></div><div class="option" data-choice="b"><h3>B <span class="recommended" data-confidence="low">Recommended</span></h3></div></div>`;
+    const one = await h.card({ file: "pick.html", html: pick });
+    const accept = one.f.getByRole("button", { name: /Accept recommended/ });
+    await expect.poll(() => accept.isVisible()).toBe(true);
+    expect(await accept.locator("kbd").innerText()).toBe("Shift+R");
+    if (process.env.VC_SHOTS_DIR) await h.page.locator("#card").screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-accept.png") });
+    await accept.click();
+    await expect.poll(() => h.chat.length).toBe(1);
+    expect(JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1))).toMatchObject({ choices: ["b"], acceptedDefault: true, confidence: "low" });
+
+    const two = await h.card({ file: "pick-v2.html", html: pick.replace("Smaller.", "Still smaller."), wait: true });
+    await two.f.locator(".recommend").click();
+    await h.page.keyboard.press("Shift+R");
+    expect(JSON.parse(((await two.out) as { content: { text: string }[] }).content[0]!.text)).toMatchObject({ status: "sent", result: { choices: ["b"], acceptedDefault: true } });
+    expect(h.errors).toEqual([]);
+  });
+
+  it("a dark host gets a dark card with its own variables, live; the answer says theme dark", async () => {
+    const h = await host();
+    const ctx = { theme: "dark", styles: { variables: { "--color-background-primary": "rgb(23, 23, 23)", "--font-sans": "Georgia, serif" } } };
+    const { f } = await h.card({ file: "debug-cart-total-hypotheses.html", html: HYPOTHESES }, ctx);
+    await expect.poll(() => f.locator(".wf-card[id]").count()).toBe(3);
+    const look = () =>
+      f.locator("#h1").evaluate((el) => {
+        const html = el.ownerDocument.documentElement;
+        return { dark: html.classList.contains("vc-theme-dark"), scheme: (globalThis as unknown as Win).getComputedStyle(html).colorScheme, card: (globalThis as unknown as Win).getComputedStyle(el).backgroundColor, text: (globalThis as unknown as Win).getComputedStyle(el).color, font: (globalThis as unknown as Win).getComputedStyle(el).fontFamily };
+      });
+    // The host's primary background is the card's; vc's dark tokens fill in the text colour.
+    await expect.poll(look).toEqual({ dark: true, scheme: "dark", card: "rgb(23, 23, 23)", text: "rgb(245, 245, 247)", font: "Georgia, serif" });
+    await f.locator('[data-choice="h1-probe"]').click();
+    if (process.env.VC_SHOTS_DIR) await h.page.screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-dark.png"), fullPage: true });
+
+    // The host turns light: the card follows without a reload; the host's variables stay.
+    await h.setContext({ theme: "light" });
+    await expect.poll(look).toEqual({ dark: false, scheme: "light", card: "rgb(23, 23, 23)", text: "rgb(29, 29, 31)", font: "Georgia, serif" });
+    await h.setContext({ theme: "dark" });
+    await expect.poll(() => look().then((l) => l.dark)).toBe(true);
+    await f.getByRole("button", { name: "Send to Claude" }).click();
+    await expect.poll(() => h.chat.length).toBe(1);
+    expect(h.chat[0]).toContain('"theme": "dark"');
     expect(h.errors).toEqual([]);
   });
 });

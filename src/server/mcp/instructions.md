@@ -4,7 +4,7 @@ This server (`vc mcp`, Visual Companion) shows cards: small HTML screens the use
 
 ## show_card
 
-`show_card({file, html})` shows a card and returns `{status: "shown", file}` at once. When the user presses Send, their answer arrives as their next chat message: `My answer to the card <file>:` and a JSON block `{choices, fields, ranks, sliders, comments: [{selector, note}], message, labels, recommended, confidence?, scores?, drawings?}`. `message` is the user's note and is as binding as a chat message. Stop after showing a card and wait for that message; don't guess the answer.
+`show_card({file, html})` shows a card and returns `{status: "shown", file}` at once. When the user presses Send, their answer arrives as their next chat message: `My answer to the card <file>:` and a JSON block `{choices, fields, ranks, sliders, comments: [{selector, note}], message, labels, recommended, confidence?, scores?, drawings?}`. `message` is the user's note and is as binding as a chat message. `theme: "dark"` means the user saw the card in a dark host. Stop after showing a card and wait for that message; don't guess the answer.
 
 `show_card({file, html, wait: true})` holds the call until Send and returns `{status: "sent", file, result}` with the same result. Hosts end long calls (often after a minute); the answer then still arrives as a chat message. Use it only for a quick pick.
 
@@ -19,12 +19,12 @@ Write a fragment: no `<html>`, no `<script>`, no `onclick`, no external images, 
 - Sliders: `<input type="range" name min max value>`; they come back in `sliders`.
 - Rank: `<ol data-rank="<name>"><li data-item="<value>">First</li>…</ol>`; the order comes back in `ranks[<name>]`.
 - Scoring: `data-criteria="Effort, Fit"` on an `.options` container gives each option a rating row per criterion; they come back in `scores`.
-- Comments and drawings: the user can comment on any element (Comment, or the C key) or drag a box (Draw, or D). Give important regions an `id` so comments name them.
-- Frame classes: `.options`, `.option`, `.cards`, `.card`, `.section`, `.label`, `.subtitle`. Prefix every class you define (`wf-`) and set explicit colours on your own wrappers.
+- Comments and drawings: the user can comment on any element (Comment, or the C key) or drag a box (Draw, or D). Give important regions an `id` so comments name them. A drawing comes back as its box, its note and the elements it covers (`elements`), without an image of the area: read those elements in your html.
+- Frame classes: `.options`, `.option`, `.cards`, `.card`, `.section`, `.label`, `.subtitle`. Prefix every class you define (`wf-`) and set explicit colours on your own wrappers. In a dark host the card turns dark and `<html>` gets `vc-theme-dark`: style your own colours for it (`.vc-theme-dark .wf-card { … }`) or use vc's tokens (`var(--bg-secondary)`, `var(--text-primary)`, `var(--border)`).
 
 ## Every card that asks for a choice carries a recommendation
 
-Put it at the top: `<div class="recommend"><b>My recommendation: B.</b> Why, in two or three sentences, and what it costs.</div>`, and mark that option's title with `<span class="recommended" data-confidence="high|medium|low">Recommended</span>`. The answer carries `recommended` and `confidence` back.
+Put it at the top: `<div class="recommend"><b>My recommendation: B.</b> Why, in two or three sentences, and what it costs.</div>`, and mark that option's title with `<span class="recommended" data-confidence="high|medium|low">Recommended</span>`. The answer carries `recommended` and `confidence` back. A card with a recommendation and no sliders, ranks or required fields offers **Accept recommended**: the user takes it in one click, and the answer says `acceptedDefault: true`.
 
 ## Item cards
 

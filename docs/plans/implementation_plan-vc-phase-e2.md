@@ -1,6 +1,6 @@
 # vc phase E2: vc cards in other hosts (MCP Apps)
 
-**Status:** E2.1 built (this branch, `claude/vc-e2-spike`, PR base main). E2.2–E2.4 planned, not started. The real-host checks (`real-session-checks-e2-spike.md`) are not run yet; E2.5 says when they must be.
+**Status:** E2.1 and E2.2 built (this branch, `claude/vc-e2-spike`, draft #39, base main). E2.3 and E2.4 planned, not started. The real-host checks (`real-session-checks-e2-spike.md`) are not run yet; E2.5 says when they must be.
 **Inputs:** the E2 spike's Findings and E2 outline (`implementation_plan-vc-phase-e2-spike.md`, merged in #38); the spike's server and View, moved here and then deleted from `scripts/spike/`.
 
 ## Goal
@@ -29,12 +29,13 @@
 - **Tests:** `tests/server/mcp/mcp-server.test.ts` (tool metadata, the refusal without the extension, logging only a shown card once, `wait: true`, records across runs, the runtime wrapper); `tests/e2e/mcp-app.e2e.ts` (the hypotheses card in a minimal host page over an in-memory client: the message path, the waiting path, Draw not swallowing Send, the log line); `args.test.ts`. Checked by hand: `vc mcp` from the build over real stdio lists the tools, serves the 51 kB resource and shows a card.
 - **Removed:** `scripts/spike/` (still in git history at #38, `7a8f011`) and its `tsconfig.json` exclude. The reference-host run is not kept; the e2e test's host covers the protocol vc depends on.
 
-## E2.2 The View, finished (next)
+## E2.2 The View, finished (built)
 
-- Accept recommended (the runtime supports it; a bar button for a card with no sliders, ranks or required fields).
-- The host's theme: map `hostContext.styles.variables` onto vc's tokens, a dark frame for `theme: "dark"`, `host-context-changed` applied live.
-- The comment list placed in view (the frame grows to the card's height, so the runtime's fixed list sits at the card's top).
-- Drawings: a crop image, rendered by the server from the card's html in headless Chrome, as `show_screen` does; or say in the instructions that drawings come without one.
+- **Accept recommended:** a bar button (with `Shift+R`, vc's pane key) on a card the runtime offers it for: a recommendation and no sliders, ranks or required fields. It sends the runtime's `accept-recommended` state, marked `acceptedDefault: true`, down the same path as Send.
+- **The host's theme** (`applyHostStyles`, `src/shared/host-tokens.ts`): the spec's standard variables with a vc counterpart (backgrounds, borders, text) onto vc's frame tokens, `--font-sans` onto the card's font, one CSS value each (no `;`, braces or angle brackets). `theme: "dark"` sets the scheme and vc's own dark palette (`mcp-app.css`: tokens, and the colours frame.css fixes in light values: the recommendation box, ranks, scores, the bar); the host's variables still win. The runtime's dark view goes on too, so `vc-theme-dark` rules in a card apply and the answer says `theme: "dark"`, as with vc's Dark toggle. `host-context-changed` merges and applies live.
+- **The comment list** moves into the page above the bar (two columns), since a host sizes the frame to the whole card and the runtime pins the list to its top.
+- **Drawings:** no crop image; the instructions say a drawing comes back as its box, note and `elements`. Rec: keep it so until a skill in a host needs the picture (rendering would need Chrome in `vc mcp`).
+- **Tests:** `tests/runtime/mcp-app.test.ts` (the variable mapping and what it refuses), a check that every mapped token exists in frame.css, and three e2e cases: Accept by button and by key, a dark host with its own variables turned light and back live, and the comment list's place. Screenshots of the light, dark and Accept cards looked at.
 
 ## E2.3 Skills in hosts
 
