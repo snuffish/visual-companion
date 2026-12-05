@@ -127,7 +127,7 @@ describe.skipIf(!canRun)("end to end: /vc:schema on a fixture repo", () => {
     const cwd = repo();
 
     // Step 1: the skill's own search for schema files, then the parse.
-    const found = sh(cwd, String.raw`git ls-files | rg '\.prisma$|migrations/.+\.sql$|db/(schema\.rb|structure\.sql)$|models\.py$|models/[^/]+\.py$|schema\.ts$|\.entity\.ts$|drizzle\.config\.'`).trim().split("\n");
+    const found = sh(cwd, String.raw`git ls-files | rg '\.prisma$|migrations/.+\.sql$|db/(schema\.rb|structure\.sql)$|models\.py$|models/[^/]+\.py$|schema\.ts$|\.entity\.ts$|drizzle\.config\.|ModelSnapshot\.cs$'`).trim().split("\n");
     expect(found).toEqual(["migrations/001_reporting.sql", "migrations/002_refunds.sql", "prisma/schema.prisma"]);
     const tables = [
       ...parsePrisma(readFileSync(join(cwd, "prisma/schema.prisma"), "utf8"), "prisma/schema.prisma"),
