@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -37,7 +37,10 @@ const HOST_PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#eee;fo
     if (m.method === "ui/initialize") reply(m.id, { protocolVersion: "2026-01-26", hostInfo: { name: "test-host", version: "0" }, hostCapabilities: { serverTools: {} }, hostContext: { theme: "light", displayMode: "inline", containerDimensions: { maxHeight: 6000 }, ...window.hostContext } });
     else if (m.method === "ui/notifications/initialized") frame.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: args } }, "*");
     else if (m.method === "ui/notifications/size-changed") frame.style.height = m.params.height + "px";
-    else if (m.method === "tools/call") reply(m.id, await window.vcCallTool(m.params));
+    else if (m.method === "tools/call") {
+      if (window.refuseTools) return frame.contentWindow.postMessage({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "IPC not available for MCP tool call" } }, "*");
+      reply(m.id, await window.vcCallTool(m.params));
+    }
     else if (m.method === "ui/message") {
       if (window.refuseMessages) return frame.contentWindow.postMessage({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "Messages from cards are off" } }, "*");
       await window.vcChat(m.params);
@@ -45,6 +48,7 @@ const HOST_PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#eee;fo
     }
   });
   window.refuseMessages = false;
+  window.refuseTools = false;
   window.hostContext = {};
   window.showCard = (html, toolArgs, ctx) => { args = toolArgs; window.hostContext = ctx || {}; frame.srcdoc = html; };
   window.setHostContext = (ctx) => frame.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: ctx }, "*");
@@ -79,7 +83,9 @@ async function host(inbox?: InboxFn) {
   await page.exposeFunction("vcCallTool", (p: { name: string; arguments: Record<string, unknown> }) => c.callTool(p));
   await page.exposeFunction("vcChat", (p: { content: { text: string }[] }) => void chat.push(p.content.map((x) => x.text).join("\n")));
   await page.goto(`${HOST}/`);
-  const resource = (await c.readResource({ uri: "ui://vc/card" })).contents[0] as { text: string };
+  // The URI show_card names, as a host reads it.
+  const uri = ((await c.listTools()).tools.find((t) => t.name === "show_card")!._meta as { ui: { resourceUri: string } }).ui.resourceUri;
+  const resource = (await c.readResource({ uri })).contents[0] as { text: string };
   /** Puts the card in the host's frame with these tool arguments and, optionally, host context. */
   const show = async (args: Record<string, unknown>, ctx: Record<string, unknown> = {}) => {
     await page!.evaluate(([html, a, x]) => (globalThis as unknown as { showCard: (h: string, a: unknown, c: unknown) => void }).showCard(html as string, a, x), [resource.text, args, ctx] as const);
@@ -94,7 +100,9 @@ async function host(inbox?: InboxFn) {
   };
   /** Whether the host turns down the card's `ui/message`, as a host may (spec: it MAY ask the user first). */
   const refuseMessages = (on: boolean) => page!.evaluate((x) => void ((globalThis as unknown as { refuseMessages: boolean }).refuseMessages = x), on);
-  return { files, client: c, chat, errors, show, setContext, card, page, refuseMessages };
+  /** Whether the host refuses the card's own tool calls, as Claude desktop's Code tab does for a project .mcp.json server. */
+  const refuseTools = (on: boolean) => page!.evaluate((x) => void ((globalThis as unknown as { refuseTools: boolean }).refuseTools = x), on);
+  return { files, client: c, chat, errors, show, setContext, card, page, refuseMessages, refuseTools };
 }
 
 /** debug.e2e.ts's clicks on the hypotheses card, and a comment on h3. */
@@ -227,6 +235,47 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     expect(h.errors).toEqual([]);
   });
 
+  it("a host that refuses the card's tool calls: the card says so at once, and Send posts the answer to the chat, unlogged", async () => {
+    const h = await host();
+    const pick = `<div class="options"><div class="option" data-choice="a"><h3>A</h3></div><div class="option" data-choice="b"><h3>B</h3></div></div>`;
+    await h.refuseTools(true);
+    const { f } = await h.card({ file: "pick-no-ipc.html", html: pick });
+    await expect
+      .poll(() => f.locator(".vcx-status").innerText())
+      .toBe("This host does not pass the card's calls to vc (IPC not available for MCP tool call). Send still posts your answer to the chat, but vc will not log it.");
+    // A note, not an error: nothing has failed, and the answer can still be sent.
+    expect(await f.locator(".vcx-status").getAttribute("class")).toBe("vcx-status vcx-info");
+    if (process.env.VC_SHOTS_DIR) {
+      await h.page.locator("#card").screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-no-ipc.png") });
+      await h.setContext({ theme: "dark" });
+      await h.page.locator("#card").screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-no-ipc-dark.png") });
+      await h.setContext({ theme: "light" });
+    }
+    await f.locator('[data-choice="a"]').click();
+    await f.getByRole("button", { name: "Send to Claude" }).click();
+
+    await expect.poll(() => h.chat.length).toBe(1);
+    expect(h.chat[0]).toMatch(/^My answer to the card pick-no-ipc\.html:/);
+    await expect.poll(() => f.locator(".vcx-status").innerText()).toBe("Sent to Claude. Not logged in vc.");
+    expect(await f.getByRole("button", { name: "Send to Claude" }).isHidden()).toBe(true);
+    expect(existsSync(join(h.files.dir, "results.jsonl"))).toBe(false);
+    expect(h.errors).toEqual([]);
+  });
+
+  it("the server's own refusal still says Not sent and keeps Send, without posting to the chat", async () => {
+    const h = await host();
+    const pick = `<div class="options"><div class="option" data-choice="a"><h3>A</h3></div><div class="option" data-choice="b"><h3>B</h3></div></div>`;
+    // Shown in the frame only: this server never saw the card, so submit_card refuses it.
+    const f = await h.show({ file: "not-shown.html", html: pick });
+    await f.locator('[data-choice="a"]').click();
+    await f.getByRole("button", { name: "Send to Claude" }).click();
+
+    await expect.poll(() => f.locator(".vcx-status").innerText()).toBe("Not sent: That card was not shown by this server; nothing was saved.");
+    expect(await f.getByRole("button", { name: "Send to Claude" }).isEnabled()).toBe(true);
+    expect(h.chat).toEqual([]);
+    expect(h.errors).toEqual([]);
+  });
+
   it("Accept recommended sends the recommendation as is, by button or Shift+R", async () => {
     const h = await host();
     const pick = `<div class="recommend"><b>My recommendation: B.</b> Smaller.</div><div class="options"><div class="option" data-choice="a"><h3>A</h3></div><div class="option" data-choice="b"><h3>B <span class="recommended" data-confidence="low">Recommended</span></h3></div></div>`;
@@ -260,7 +309,10 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
       });
     // The host's primary background is the card's; vc's dark tokens fill in the text colour.
     await expect.poll(look).toEqual({ dark: true, scheme: "dark", card: "rgb(23, 23, 23)", text: "rgb(245, 245, 247)", font: "Georgia, serif" });
+    // The host chose dark, not the user: the footer leaves it out (the answer still says it, below).
+    await expect.poll(() => f.locator(".vcx-summary").innerText()).toBe("6 sliders");
     await f.locator('[data-choice="h1-probe"]').click();
+    await expect.poll(() => f.locator(".vcx-summary").innerText()).toBe("Picked: Probe · 6 sliders");
     if (process.env.VC_SHOTS_DIR) await h.page.screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-dark.png"), fullPage: true });
 
     // The host turns light: the card follows without a reload; the host's variables stay.

@@ -1,8 +1,18 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The `ui://` resource a `show_card` names (MCP Apps, spec 2026-01-26). */
+/** The card's `ui://` resource without its build hash (MCP Apps, spec 2026-01-26). Cards shown before the hash point here. */
 export const CARD_URI = "ui://vc/card";
+
+/**
+ * The `ui://` resource a `show_card` names: CARD_URI and a hash of the card document. Claude desktop keeps
+ * a resource by its URI until the app restarts, even when the server restarts (real-session-checks-e2-spike.md,
+ * Check 2), so a rebuilt card needs a new URI to reach it.
+ */
+export function cardUri(cardHtml: string): string {
+  return `${CARD_URI}/${createHash("sha256").update(cardHtml).digest("hex").slice(0, 12)}`;
+}
 /** The MIME type the spec requires of an MCP App resource. */
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 

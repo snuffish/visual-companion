@@ -137,12 +137,15 @@ export function startMcpApp(doc: Document): void {
     const d = ctx.theme === "dark";
     if (runtime && d !== dark) {
       dark = d;
-      runtime.handle({ vc: "parent", type: "view", width: null, dark: d });
+      // `host`: the theme is the host's, so the footer leaves "dark" out; the answer still says theme dark.
+      runtime.handle({ vc: "parent", type: "view", width: null, dark: d, host: true });
     }
   };
-  const say = (text: string, error = false) => {
+  /** The bar's status: `ok` for an outcome, `error` for a failure, `note` for what the user should know but nothing failed. */
+  const say = (text: string, tone: "ok" | "error" | "note" = "ok") => {
     status.textContent = text;
-    status.classList.toggle("vcx-error", error);
+    status.classList.toggle("vcx-error", tone === "error");
+    status.classList.toggle("vcx-info", tone === "note");
   };
 
   // ---- The draft: unsent work, kept by the server ----------------------------------------------
@@ -190,7 +193,7 @@ export function startMcpApp(doc: Document): void {
   const show = (html: string) => {
     screen.innerHTML = html;
     const mod = win.__vcRuntime;
-    if (!mod) return say("vc's screen runtime is missing from this card.", true);
+    if (!mod) return say("vc's screen runtime is missing from this card.", "error");
     runtime = mod.install(doc, onRuntime);
     seen.runtime = runtime;
     // The runtime pins its comment list to the frame's top right. A host sizes the frame to the whole
@@ -228,9 +231,16 @@ export function startMcpApp(doc: Document): void {
     let first = true;
     while (!done() && args.html) {
       let s: { answered?: string | null; inVc?: boolean; deliver?: boolean; result?: Json; draft?: unknown };
+      let r: Json;
       try {
-        const r = await request("tools/call", { name: "card_status", arguments: { file: args.file ?? "", card: cardHash(args.html) } });
-        if (r.isError) return restoreDraft(null);
+        r = await request("tools/call", { name: "card_status", arguments: { file: args.file ?? "", card: cardHash(args.html) } });
+      } catch (e) {
+        // The host itself refused the call, so the server never saw it. Say so before the user fills the card in.
+        if (first) say(`This host does not pass the card's calls to vc (${(e as Error).message}). Send still posts your answer to the chat, but vc will not log it.`, "note");
+        return restoreDraft(null);
+      }
+      if (r.isError) return restoreDraft(null);
+      try {
         s = JSON.parse(((r.content as { text?: string }[] | undefined) ?? [])[0]?.text ?? "{}");
       } catch {
         return restoreDraft(null);
@@ -278,14 +288,22 @@ export function startMcpApp(doc: Document): void {
     // As vc's pane: result = {...collected, message}; the note under the card stands in for the composer.
     const result = { ...picks, message: note.value.trim() };
     seen.result = result;
+    let r: Json;
     try {
-      const r = await request("tools/call", { name: "submit_card", arguments: { file: args.file ?? "", card: cardHash(args.html), result } });
-      const text = ((r.content as { text?: string }[] | undefined) ?? []).map((c) => c.text ?? "").join("\n");
-      if (r.isError) throw new Error(text || "submit_card failed");
-    } catch (e) {
+      r = await request("tools/call", { name: "submit_card", arguments: { file: args.file ?? "", card: cardHash(args.html), result } });
+    } catch {
+      // The host refused the call before it reached the server (Claude desktop's Code tab does this for
+      // a server from the project's .mcp.json). Nothing was logged, and the answer can still go to the chat.
+      finish("Sending…");
+      await postToChat(result, "Sent to Claude. Not logged in vc.", "Not logged in vc, and not posted to the chat");
+      return;
+    }
+    if (r.isError) {
+      // The server's own refusal (answered already, a malformed answer): posting it would duplicate or mislead.
+      const text = ((r.content as { text?: string }[] | undefined) ?? []).map((c) => c.text ?? "").join("\n") || "submit_card failed";
       // Answered in vc a moment before: take that answer instead.
-      if (/answered in vc/.test((e as Error).message)) return void watchVc();
-      say(`Not sent: ${(e as Error).message}`, true);
+      if (/answered in vc/.test(text)) return void watchVc();
+      say(`Not sent: ${text}`, "error");
       sendBtn.disabled = false;
       acceptBtn.disabled = false;
       return;
@@ -309,7 +327,7 @@ export function startMcpApp(doc: Document): void {
         new Promise((_, reject) => win.setTimeout(() => reject(new Error("the host did not answer")), POST_TIMEOUT_MS)),
       ]);
     } catch (e) {
-      say(`${failed}: ${(e as Error).message}.`, true);
+      say(`${failed}: ${(e as Error).message}.`, "error");
       offerPost(result, done);
       return false;
     }
@@ -373,7 +391,7 @@ export function startMcpApp(doc: Document): void {
       applyTheme();
       notify("ui/notifications/initialized");
     },
-    (e: Error) => say(`The host refused the card: ${e.message}`, true),
+    (e: Error) => say(`The host refused the card: ${e.message}`, "error"),
   );
 }
 

@@ -73,12 +73,18 @@ export function install(doc: Document, post: Post): Runtime {
 
   // Set once every input is installed; a report before that has no combined view to refresh.
   let combined: CombinedHandle | undefined;
+  /** The host set the theme (a `vc mcp` card), not the user: the answer keeps it, the footer leaves it out. */
+  let hostTheme = false;
+  const footer = (s: ScreenState) => {
+    const { theme: _theme, ...rest } = s;
+    return summarize(hostTheme ? rest : s, inputs.rankTouched(), title);
+  };
   const report = () => {
     const picked = inputs.choices();
     combined?.refresh(picked, inputs.mix(picked));
     comments.relayout();
     const s = state();
-    post({ vc: "screen", type: "state", state: s, summary: summarize(s, inputs.rankTouched(), title) });
+    post({ vc: "screen", type: "state", state: s, summary: footer(s) });
   };
 
   const ctx: RuntimeCtx = { doc, win, root, list, post, report };
@@ -265,11 +271,11 @@ export function install(doc: Document, post: Post): Runtime {
       inputs.apply({ choices: inputs.recommended() });
       report();
       const s: ScreenState = { ...state(), acceptedDefault: true };
-      post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title) });
+      post({ vc: "screen", type: "collected", state: s, summary: footer(s) });
     } else if (m.type === "collect") {
       const s = state();
       const html = s.mixSeen ? (combined?.html() ?? null) : null;
-      post({ vc: "screen", type: "collected", state: s, summary: summarize(s, inputs.rankTouched(), title), ...(html !== null ? { combined: html } : {}) });
+      post({ vc: "screen", type: "collected", state: s, summary: footer(s), ...(html !== null ? { combined: html } : {}) });
     } else if (m.type === "comment-mode") setCommentMode(Boolean(m.on));
     else if (m.type === "draw-mode") setDrawMode(Boolean(m.on), (DRAW_TOOLS as readonly unknown[]).includes(m.tool) ? m.tool : undefined);
     else if (m.type === "edit-mode") {
@@ -277,7 +283,11 @@ export function install(doc: Document, post: Post): Runtime {
       postEditMode();
     } else if (m.type === "set-token") {
       if (typeof m.name === "string" && (m.value === null || typeof m.value === "string")) view.setToken(m.name, m.value);
-    } else if (m.type === "view") view.setView(typeof m.width === "number" ? m.width : null, m.dark === true);
+    } else if (m.type === "view") {
+      // Before setView, whose report builds the footer.
+      hostTheme = m.host === true;
+      view.setView(typeof m.width === "number" ? m.width : null, m.dark === true);
+    }
     else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });
   };
 

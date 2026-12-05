@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cardDocument, CARD_URI, MCP_APP_MIME, runtimeWithoutAutostart } from "../../../src/server/mcp/card-document.js";
+import { cardDocument, CARD_URI, cardUri, MCP_APP_MIME, runtimeWithoutAutostart } from "../../../src/server/mcp/card-document.js";
 import { createMcpServer, readRepoRecord, UI_EXTENSION, VIA_MCP, type InboxFn } from "../../../src/server/mcp/mcp-server.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { cardHash } from "../../../src/shared/card-hash.js";
@@ -39,14 +39,20 @@ describe("vc mcp server", () => {
     const { client } = await connect(tempDir());
     const tools = (await client.listTools()).tools;
     const show = tools.find((t) => t.name === "show_card")!;
-    expect(show._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["model", "app"] } });
-    expect(tools.find((t) => t.name === "submit_card")!._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["app"] } });
+    // The URI carries the card document's hash, so a host's cache misses after a rebuild.
+    const uri = cardUri("<!DOCTYPE html><p>card</p>");
+    expect(uri).toMatch(/^ui:\/\/vc\/card\/[0-9a-f]{12}$/);
+    expect(show._meta).toEqual({ ui: { resourceUri: uri, visibility: ["model", "app"] } });
+    expect(tools.find((t) => t.name === "submit_card")!._meta).toEqual({ ui: { resourceUri: uri, visibility: ["app"] } });
     expect(tools.map((t) => t.name).sort()).toEqual(["card_status", "read_skill_record", "save_draft", "save_skill_record", "show_card", "submit_card"]);
-    expect(tools.find((t) => t.name === "card_status")!._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["app"] } });
-    expect(tools.find((t) => t.name === "save_draft")!._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["app"] } });
-    const res = (await client.readResource({ uri: CARD_URI })).contents[0] as { mimeType: string; text: string };
-    expect(res.mimeType).toBe(MCP_APP_MIME);
-    expect(res.text).toBe("<!DOCTYPE html><p>card</p>");
+    expect(tools.find((t) => t.name === "card_status")!._meta).toEqual({ ui: { resourceUri: uri, visibility: ["app"] } });
+    expect(tools.find((t) => t.name === "save_draft")!._meta).toEqual({ ui: { resourceUri: uri, visibility: ["app"] } });
+    // The plain URI, which cards shown before the hash name, serves the same card.
+    for (const u of [uri, CARD_URI]) {
+      const res = (await client.readResource({ uri: u })).contents[0] as { uri: string; mimeType: string; text: string };
+      expect(res).toMatchObject({ uri: u, mimeType: MCP_APP_MIME, text: "<!DOCTYPE html><p>card</p>" });
+    }
+    expect(cardUri("<!DOCTYPE html><p>card v2</p>")).not.toBe(uri);
     expect(client.getInstructions()).toContain("show_card({file, html})");
   });
 

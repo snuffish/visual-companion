@@ -109,8 +109,11 @@ export type ParentMsg =
   | { vc: "parent"; type: "edit-mode"; on: boolean }
   /** Set a design token; null puts back the screen's own value. */
   | { vc: "parent"; type: "set-token"; name: string; value: string | null }
-  /** The pane's viewport preset (null: fit) and theme, for the result and the `vc-theme-dark` class. */
-  | { vc: "parent"; type: "view"; width: number | null; dark: boolean }
+  /**
+   * The pane's viewport preset (null: fit) and theme, for the result and the `vc-theme-dark` class.
+   * `host`: a `vc mcp` card's host set the theme, not the user, so the footer leaves it out.
+   */
+  | { vc: "parent"; type: "view"; width: number | null; dark: boolean; host?: boolean }
   /**
    * Picks to put back: saved before a reload, or (`carried`) sent on the earlier version `from`,
    * whose comments come back marked as carried over.

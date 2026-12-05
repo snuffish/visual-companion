@@ -9,7 +9,7 @@ import { latestRecords, readRecordFile, saveSkillRecord, SKILL_RECORD_NAME } fro
 import { appSessionDirs } from "../screens/screen-log.js";
 import { cardHash } from "../../shared/card-hash.js";
 import type { ScreenResult } from "../../shared/protocol.js";
-import { CARD_URI, MCP_APP_MIME } from "./card-document.js";
+import { CARD_URI, cardUri, MCP_APP_MIME } from "./card-document.js";
 import { listSkills, skillPrompt } from "./skills.js";
 
 /** The MCP Apps extension a host lists in its `capabilities.extensions` when it renders `ui://` resources. */
@@ -18,7 +18,7 @@ export const UI_EXTENSION = "io.modelcontextprotocol/ui";
 export const VIA_MCP = "vc mcp";
 export type McpDeps = {
   files: SessionFiles;
-  /** The card resource's html (cardDocument); read when a host asks for it. */
+  /** The card resource's html (cardDocument); read once, at start, for the resource's URI (cardUri). */
   cardHtml: () => string;
   /** The commit HEAD is at, for result and record lines; null outside git. */
   head?: () => Promise<string | null>;
@@ -73,6 +73,8 @@ export function createMcpServer(deps: McpDeps): McpServer {
   const now = deps.now ?? Date.now;
   const head = async () => (deps.head ? deps.head().catch(() => null) : null);
   const server = new McpServer({ name: "vc", version: "0.1.0" }, { instructions: INSTRUCTIONS });
+  /** This build's card URI: a rebuild (and a server restart) gives hosts a URI they have not cached. */
+  const cardResourceUri = cardUri(deps.cardHtml());
   /** Cards this server showed, by file name and the hash of their html: only these may be answered. */
   const cards = new Map<string, Card>();
   const rendersApps = () => {
@@ -89,7 +91,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
         file: z.string().describe('New file name for this card, e.g. "debug-cart-total-hypotheses.html"'),
         html: z.string().max(200_000).describe("HTML fragment for the card, in vc's screen markup"),
       }),
-      _meta: { ui: { resourceUri: CARD_URI, visibility: ["model", "app"] } },
+      _meta: { ui: { resourceUri: cardResourceUri, visibility: ["model", "app"] } },
     },
     // No call waits for Send: Claude desktop gives a card its html only once the call has returned,
     // so a call held until Send left the card empty (docs/plans/real-session-checks-e2-spike.md, Check 3).
@@ -117,7 +119,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
     {
       description: "A card's Send (the card itself calls it; not for the model).",
       inputSchema: z.object({ file: z.string().max(100), card: z.string().max(16), result: z.record(z.string(), z.unknown()) }),
-      _meta: { ui: { resourceUri: CARD_URI, visibility: ["app"] } },
+      _meta: { ui: { resourceUri: cardResourceUri, visibility: ["app"] } },
     },
     async ({ file, card: hash, result }) => {
       const card = cardKey(file, hash);
@@ -168,7 +170,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
     {
       description: "Whether a card was answered, here or in vc's inbox (the card itself calls it; not for the model).",
       inputSchema: z.object({ file: z.string().max(100), card: z.string().max(16) }),
-      _meta: { ui: { resourceUri: CARD_URI, visibility: ["app"] } },
+      _meta: { ui: { resourceUri: cardResourceUri, visibility: ["app"] } },
       annotations: { readOnlyHint: true },
     },
     async ({ file, card: hash }) => {
@@ -197,7 +199,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
         card: z.string().max(16),
         draft: z.object({ state: z.record(z.string(), z.unknown()), note: z.string() }),
       }),
-      _meta: { ui: { resourceUri: CARD_URI, visibility: ["app"] } },
+      _meta: { ui: { resourceUri: cardResourceUri, visibility: ["app"] } },
       annotations: { idempotentHint: true },
     },
     async ({ file, card: hash, draft }) => {
@@ -210,9 +212,12 @@ export function createMcpServer(deps: McpDeps): McpServer {
     },
   );
 
-  server.registerResource("vc card", CARD_URI, { mimeType: MCP_APP_MIME, description: "A vc card: vc's screen runtime and a Send bar" }, async () => ({
-    contents: [{ uri: CARD_URI, mimeType: MCP_APP_MIME, text: deps.cardHtml(), _meta: { ui: { prefersBorder: true } } }],
-  }));
+  // This build's URI, and the plain one that cards shown before the hash still name: both serve this build.
+  for (const [name, uri] of [["vc card", cardResourceUri], ["vc card (unversioned)", CARD_URI]] as const) {
+    server.registerResource(name, uri, { mimeType: MCP_APP_MIME, description: "A vc card: vc's screen runtime and a Send bar" }, async () => ({
+      contents: [{ uri, mimeType: MCP_APP_MIME, text: deps.cardHtml(), _meta: { ui: { prefersBorder: true } } }],
+    }));
+  }
 
   server.registerTool(
     "save_skill_record",
