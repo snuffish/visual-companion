@@ -178,7 +178,7 @@ export function DecisionsBody(props: DecisionsProps) {
                 <div className="history-empty">Loading the record…</div>
               ) : (
                 <div className="record-md">
-                  <ChatMarkdown source={record.md} />
+                  <ChatMarkdown source={record.md} profile="record" />
                 </div>
               )}
             </div>
@@ -224,7 +224,7 @@ export function DecisionsBody(props: DecisionsProps) {
                     chosen.status !== "legacy" && <div className="history-empty">This record has no mockup copy.</div>
                   )}
                   <div className="record-md">
-                    {record.md ? <ChatMarkdown source={withoutTitle(record.md)} /> : <span className="history-empty">No Markdown beside this record.</span>}
+                    {record.md ? <ChatMarkdown source={withoutTitle(record.md)} profile="record" /> : <span className="history-empty">No Markdown beside this record.</span>}
                   </div>
                 </>
               )}
