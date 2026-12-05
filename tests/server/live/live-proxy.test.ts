@@ -68,7 +68,23 @@ describe("live-proxy: the rules", () => {
     expect(rewriteSetCookie("a=1; Domain=localhost; Path=/; HttpOnly")).toBe("a=1; Path=/; HttpOnly");
   });
 
+  it("keeps a routed server's redirects and cookie paths under its route, and lets connect-src reach the live origin", () => {
+    const t = new URL("http://localhost:5681");
+    const api = new URL("http://localhost:5033");
+    expect(rewriteLocation("/auth/done", t, "http://127.0.0.1:7000", api)).toBe("http://127.0.0.1:7000/__vc/to/http/localhost/5033/auth/done");
+    expect(rewriteLocation("http://localhost:5681/home", t, "http://127.0.0.1:7000", api)).toBe("http://127.0.0.1:7000/home");
+    expect(rewriteLocation("http://localhost:5099/", t, "http://127.0.0.1:7000", api)).toBeNull();
+    expect(rewriteLocation("https://idp.example/", t, "http://127.0.0.1:7000", api)).toBeNull();
+    const prefix = "/__vc/to/http/localhost/5033";
+    expect(rewriteSetCookie("a=1; Path=/; HttpOnly; SameSite=Strict", prefix)).toBe("a=1; Path=/; HttpOnly; SameSite=Strict");
+    expect(rewriteSetCookie("b=2; path=/auth; Domain=localhost", prefix)).toBe(`b=2; path=${prefix}/auth`);
+    expect(rewriteCsp("default-src 'self'; connect-src http://localhost:5033", APP, "N")).toContain("connect-src http://localhost:5033 'self'");
+    expect(rewriteCsp("connect-src 'none'", APP, "N")).toContain("connect-src 'self'");
+    expect(rewriteCsp("connect-src *", APP, "N")).toContain("connect-src *;");
+  });
+
   it("adds the runtime as the last head script", () => {
+    expect(injectRuntime("<head></head>", "N", "http://localhost:5681")).toBe(`<head><script src="${LIVE_RUNTIME_PATH}" nonce="N" data-vc-live data-app-origin="http://localhost:5681"></script></head>`);
     expect(injectRuntime("<html><head><title>x</title></head><body></body></html>", "N")).toBe(
       `<html><head><title>x</title><script src="${LIVE_RUNTIME_PATH}" nonce="N" data-vc-live></script></head><body></body></html>`,
     );
@@ -215,6 +231,73 @@ describe("live-proxy: forwarding", () => {
     expect(await open("https://evil.example")).toBe(403);
     reserved = [app.port];
     expect(await open(base)).toBe(404);
+  });
+
+  describe("a second local server the app calls", () => {
+    let api: Awaited<ReturnType<typeof fixtureApp>>;
+    let asked: string[];
+    let allow: boolean;
+
+    beforeEach(async () => {
+      api = await fixtureApp();
+      asked = [];
+      allow = true;
+      proxy.setRouteGate(async (o) => (asked.push(o.origin), allow));
+      proxy.setTarget(new URL(`http://localhost:${app.port}/`));
+    });
+
+    afterEach(async () => {
+      api.wss.close();
+      await new Promise<void>((r) => api.server.close(() => r()));
+    });
+
+    const routed = (path: string) => `${base}/__vc/to/http/localhost/${api.port}${path}`;
+
+    it("forwards once the gate allows it, as if the app's page had called it", async () => {
+      const r = await raw(`/__vc/to/http/localhost/${api.port}/?q=1`, { host: `127.0.0.1:${proxy.livePort}`, origin: base, referer: `${base}/login` });
+      expect(r.status).toBe(200);
+      expect(asked).toEqual([`http://localhost:${api.port}`]);
+      expect(app.seen).toHaveLength(0);
+      expect(api.seen[0]).toMatchObject({ host: `localhost:${api.port}`, origin: `http://localhost:${app.port}`, referer: `http://localhost:${app.port}/login` });
+      // Path=/ stays, so the app's page and the server share the cookie as on localhost.
+      expect(r.headers["set-cookie"]).toEqual(["sid=1; Path=/"]);
+      // Its pages are passed through: the runtime goes only into the app's own.
+      expect(r.body).not.toContain(LIVE_RUNTIME_PATH);
+      const redirect = await fetch(routed("/here"), { redirect: "manual" });
+      expect(redirect.headers.get("location")).toBe(routed("/"));
+    });
+
+    it("forwards nothing the gate refuses, nothing to vc's own ports and nothing with no app open", async () => {
+      allow = false;
+      expect((await fetch(routed("/"))).status).toBe(403);
+      expect(api.seen).toHaveLength(0);
+      allow = true;
+      reserved = [api.port];
+      expect((await fetch(routed("/"))).status).toBe(403);
+      expect((await fetch(`${base}/__vc/to/http/localhost/${proxy.livePort}/`)).status).toBe(403);
+      reserved = [];
+      expect((await fetch(`${base}/__vc/to/http/example.com/80/`)).status).toBe(404);
+      proxy.setTarget(null);
+      expect((await fetch(routed("/"))).status).toBe(503);
+      expect(api.seen).toHaveLength(0);
+    });
+
+    it("forwards the server's WebSocket once allowed", async () => {
+      const open = () =>
+        new Promise<unknown>((resolve) => {
+          const ws = new WebSocket(`ws://127.0.0.1:${proxy.livePort}/__vc/to/http/localhost/${api.port}/hub`, { headers: { origin: base } });
+          ws.once("message", (d) => {
+            resolve(JSON.parse(d.toString()));
+            ws.close();
+          });
+          ws.once("unexpected-response", (_q, res) => resolve(res.statusCode));
+          ws.once("error", () => resolve("error"));
+        });
+      expect(await open()).toEqual({ hello: true, origin: `http://localhost:${app.port}`, host: `localhost:${api.port}` });
+      allow = false;
+      proxy.setRouteGate(async () => allow);
+      expect(await open()).toBe(403);
+    });
   });
 
   it("answers a raw request with a foreign Host with 403 on the socket too", async () => {
