@@ -10,7 +10,7 @@ import { useAttachments, type Attachments } from "./chat/attachments";
 import { appendQuote, QuoteButton, quoteBlock, useChatSelection, type QuoteSelection } from "./chat/Quote";
 import type { ContentPart } from "@tanstack/ai";
 import { ApprovalCardView } from "./chat/ApprovalCard";
-import { ChatItem, partText } from "./chat/ChatItem";
+import { ChatItem, finalReplies, partText } from "./chat/ChatItem";
 import { Composer } from "./chat/Composer";
 import { SubagentBar, SubagentPanel } from "./chat/Subagents";
 import { TrustCardView } from "./chat/TrustCard";
@@ -58,6 +58,7 @@ function Rail(props: {
   const { messages, sendMessage } = useChat({ connection: props.chatConn, threadId: props.threadId, live: true });
   const chatEnd = useRef<HTMLDivElement>(null);
   const results = useMemo(() => toolResults(messages), [messages]);
+  const replies = useMemo(() => finalReplies(messages, state.busy), [messages, state.busy]);
   const [since, setSince] = useState(() => Date.now());
   useEffect(() => {
     if (state.busy) setSince(Date.now());
@@ -135,6 +136,7 @@ function Rail(props: {
             live={state.busy && i === messages.length - 1}
             onRewind={canRewind && m.role === "user" ? () => rewind(m) : undefined}
             onOpenAgent={openAgent}
+            replies={replies}
           />
         ))}
         {state.cards.map((card: Card) =>
