@@ -1,8 +1,32 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import {
+  TriggerMenu,
+  TriggerMenuContent,
+  TriggerMenuInput,
+  TriggerMenuItem,
+  TriggerMenuList,
+  TriggerMenuStatus,
+  type TriggerDefinition,
+  type TriggerMenuSelectDetails,
+} from "@ui-sdk/react/trigger-menu";
 import type { SlashCommandInfo } from "../../shared/protocol";
 import { dataUrl, imageFiles, type Attachment } from "./images";
 
 const MENU_MAX = 8;
+
+/** The `/` trigger: at the start of the box, matching the same names `matchCommands` lists. */
+function slashTrigger(commands: SlashCommandInfo[]): TriggerDefinition[] {
+  return [
+    {
+      char: "/",
+      boundary: "start",
+      pattern: /\S/,
+      maxLength: 200,
+      items: commands.map((c) => ({ value: c.name, label: c.name })),
+      filter: (item, query) => item.label.toLowerCase().includes(query.toLowerCase()),
+    },
+  ];
+}
 
 /** The commands a `/token` typed at the start of the box could mean: prefix matches first, then substring. */
 export function matchCommands(value: string, commands: SlashCommandInfo[]): SlashCommandInfo[] {
@@ -79,16 +103,19 @@ export function Composer(props: {
     return false;
   };
   const bashMode = /^\s*!/.test(props.value);
-  const [active, setActive] = useState(0);
-  // The menu closes on Escape and reopens when the text changes.
-  const [closedFor, setClosedFor] = useState<string | null>(null);
-  const matches = matchCommands(props.value, props.commands ?? []);
-  const menuOpen = !props.disabled && matches.length > 0 && closedFor !== props.value;
-  const current = Math.min(active, Math.max(matches.length - 1, 0));
-  useEffect(() => setActive(0), [props.value]);
-  const complete = (c: SlashCommandInfo) => {
-    props.onChange(`/${c.name} `);
-    setClosedFor(null);
+  const commands = props.commands ?? [];
+  const triggers = useMemo(() => slashTrigger(commands), [commands]);
+  // A ref, not state: the menu's own key handler may close it before ours runs in the same event.
+  const menuOpen = useRef(false);
+  const [compose, setCompose] = useState<HTMLDivElement | null>(null);
+  const onSelect = (name: string, details: TriggerMenuSelectDetails) => {
+    const key = details.event instanceof KeyboardEvent ? details.event : null;
+    // Enter on a fully typed name sends it; Tab always completes.
+    if (key?.key === "Enter" && !key.shiftKey && !key.altKey && !key.ctrlKey && !key.metaKey && name === details.match.query) {
+      details.preventDefault();
+      recall.current = null;
+      props.onSend(props.value);
+    }
   };
   const attachments = props.attachments ?? [];
   useEffect(() => {
@@ -117,26 +144,9 @@ export function Composer(props: {
     el.style.height = Math.min(el.scrollHeight + 2, 160) + "px";
   }, [props.value]);
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (menuOpen && !e.nativeEvent.isComposing) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        setActive((current + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
-        return;
-      }
-      const pick = matches[current];
-      const typed = props.value.slice(1);
-      // Enter on a fully typed name sends it; Tab always completes.
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && pick.name !== typed)) {
-        e.preventDefault();
-        complete(pick);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setClosedFor(props.value);
-        return;
-      }
-    }
+    if (e.defaultPrevented) return;
+    if (menuOpen.current && ["ArrowUp", "ArrowDown", "Tab", "Escape"].includes(e.key)) return;
+    if (menuOpen.current && e.key === "Enter" && !e.ctrlKey && !e.metaKey) return;
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.nativeEvent.isComposing && stepHistory(e)) {
       e.preventDefault();
       return;
@@ -161,7 +171,7 @@ export function Composer(props: {
     }
   };
   return (
-    <div className={bashMode ? "compose bash" : "compose"} onDragOver={(e) => props.onAttach && e.preventDefault()} onDrop={onDrop}>
+    <div ref={setCompose} className={bashMode ? "compose bash" : "compose"} onDragOver={(e) => props.onAttach && e.preventDefault()} onDrop={onDrop}>
       {attachments.length > 0 && (
         <div className="attachments">
           {attachments.map((a, i) => (
@@ -174,50 +184,45 @@ export function Composer(props: {
           ))}
         </div>
       )}
-      {menuOpen && (
-        <ul className="slash-menu" role="listbox" id="slash-menu" aria-label="Slash commands">
-          {matches.map((c, i) => (
-            <li
-              key={c.name}
-              id={`slash-opt-${i}`}
-              role="option"
-              aria-selected={i === current}
-              className={i === current ? "on" : undefined}
-              // mousedown, not click: the textarea must keep focus.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                complete(c);
-                ref.current?.focus();
-              }}
-              onMouseEnter={() => setActive(i)}
-            >
-              <span className="name">/{c.name}</span>
-              {c.argumentHint && <span className="hint">{c.argumentHint}</span>}
-              {c.description && <span className="desc">{c.description}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      <textarea
-        ref={ref}
-        role="combobox"
-        aria-expanded={menuOpen}
-        aria-controls="slash-menu"
-        aria-autocomplete="list"
-        aria-activedescendant={menuOpen ? `slash-opt-${current}` : undefined}
-        rows={1}
-        aria-label="Message Claude"
-        placeholder="Message Claude…  (Enter to send, Ctrl+Enter for a new line, ↑ for earlier messages, / for commands, ! for shell, paste images)"
-        value={props.value}
-        disabled={props.disabled}
-        onChange={(e) => {
-          // Typing keeps the recalled text as the new draft.
-          recall.current = null;
-          props.onChange(e.target.value);
+      <TriggerMenu
+        triggers={triggers}
+        onSelect={onSelect}
+        onOpenChange={(open) => {
+          menuOpen.current = open;
         }}
-        onKeyDown={onKey}
-        onPaste={onPaste}
-      />
+      >
+        <TriggerMenuInput
+          ref={ref}
+          rows={1}
+          aria-label="Message Claude"
+          placeholder="Message Claude…  (Enter to send, Ctrl+Enter for a new line, ↑ for earlier messages, / for commands, ! for shell, paste images)"
+          value={props.value}
+          disabled={props.disabled}
+          onChange={(e) => {
+            // Typing keeps the recalled text as the new draft.
+            recall.current = null;
+            props.onChange(e.target.value);
+          }}
+          onKeyDown={onKey}
+          onPaste={onPaste}
+        />
+        <div className="visually-hidden">
+          <TriggerMenuStatus />
+        </div>
+        <TriggerMenuContent className="slash-menu" anchor={compose} side="top" align="start" alignOffset={12} sideOffset={4}>
+          <TriggerMenuList aria-label="Slash commands">
+            {(state) =>
+              matchCommands(`/${state.query}`, commands).map((c) => (
+                <TriggerMenuItem key={c.name} value={c.name} label={c.name}>
+                  <span className="name">/{c.name}</span>
+                  {c.argumentHint && <span className="hint">{c.argumentHint}</span>}
+                  {c.description && <span className="desc">{c.description}</span>}
+                </TriggerMenuItem>
+              ))
+            }
+          </TriggerMenuList>
+        </TriggerMenuContent>
+      </TriggerMenu>
       {bashMode && <div className="bash-hint">Shell mode · runs in the session folder; the output joins the conversation</div>}
     </div>
   );

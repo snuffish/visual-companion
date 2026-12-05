@@ -74,7 +74,7 @@ describe("status row and Stop", () => {
     await s.push(agui({ type: "TOOL_CALL_START", toolCallId: "t1", toolCallName: "Bash" }));
     await s.push(agui({ type: "TOOL_CALL_END", toolCallId: "t1", toolCallName: "Bash", input: { command: "ls" } }));
     await tick();
-    expect(screen.getByRole("status").textContent).toContain("Running Bash…");
+    expect(screen.getAllByRole("status").map((s) => s.textContent).join("\n")).toContain("Running Bash…");
     expect(screen.getByText("▸ Bash · ls").dataset.status).toBe("running");
 
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));

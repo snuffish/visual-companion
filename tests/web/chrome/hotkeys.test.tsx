@@ -92,7 +92,7 @@ describe("keyboard shortcuts", () => {
     expect(change.textContent).toBe("Press keys…");
     press("k", "KeyK", mod);
     press("Enter", "Enter");
-    expect(screen.getByRole("status").textContent).toContain("Focus the message box");
+    expect(screen.getAllByRole("status").map((s) => s.textContent).join("\n")).toContain("Focus the message box");
     expect(localStorage.getItem("vc.hotkeys")).toBeNull();
 
     // Backspace drops the rejected step; Mod+Shift+L is free.
