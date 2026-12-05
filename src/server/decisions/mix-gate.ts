@@ -57,14 +57,17 @@ export function pendingMix(lines: Line[]): PendingMix | null {
   return last ? { screen: last[0], mix: last[1] } : null;
 }
 
-/** The deny reason the agent reads when it edits project files before the combined screen. */
-export function mixGateReason(p: PendingMix): string {
+/**
+ * The deny reason the agent reads when it edits project files before the combined screen. `taken` says
+ * which screen names are in use, so the version it asks for is a free one.
+ */
+export function mixGateReason(p: PendingMix, taken?: (name: string) => boolean): string {
   const parts = Object.entries(p.mix)
     .map(([part, choice]) => `${part} from \`${choice}\``)
     .join(", ");
   return [
     `The user mixed parts on ${p.screen} (${parts}) and has not seen that combination yet.`,
-    `Show the combined version first as a new version of that screen (\`${nextVersion(p.screen)}\`, or pass \`replaces: "${p.screen}"\`), and build once the user sends it.`,
+    `Show the combined version first as a new version of that screen (\`${nextVersion(p.screen, taken)}\`, or pass \`replaces: "${p.screen}"\`), and build once the user sends it.`,
     "If the user wants to build without it, call `mcp__vc__skip_combined_mockup` with the screen and why; the user answers on a card.",
   ].join(" ");
 }

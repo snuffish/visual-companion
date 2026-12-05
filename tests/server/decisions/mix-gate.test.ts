@@ -69,4 +69,11 @@ describe("server/decisions/mix-gate.ts mixGateReason", () => {
     expect(r).toContain("layout-v3.html");
     expect(r).toContain("mcp__vc__skip_combined_mockup");
   });
+
+  it("asks for a free version when the next one is taken", () => {
+    const taken = new Set(["layout-v3.html"]);
+    const r = mixGateReason({ screen: "layout-v2.html", mix: { header: "c" } }, (name) => taken.has(name));
+    expect(r).toContain("`layout-v4.html`");
+    expect(r).not.toContain("`layout-v3.html`");
+  });
 });
