@@ -107,7 +107,7 @@ export class ChatController {
     const text = String((chunk as { message?: unknown }).message ?? "").trim();
     if (TOKEN_REJECTED.test(text)) {
       // accountInfo() only reports which credential is configured; the server's verdict arrives here.
-      this.hub.setAuth("failed");
+      this.hub.setAuth("failed", TOKEN_REJECTED_NOTICE);
       this.hub.notice(TOKEN_REJECTED_NOTICE);
     } else if (code === STOPPED_CODE) this.hub.notice("Stopped.");
     else this.hub.notice(text ? `The turn ended with an error: ${text}` : "The turn ended with an error.");

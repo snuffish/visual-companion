@@ -1,4 +1,4 @@
-import { earlierVersion, versionOf } from "../../shared/screen-versions.js";
+import { earlierVersion, nextVersion } from "../../shared/screen-versions.js";
 import { GENERATED_SCREEN } from "./contract.js";
 
 /** A `results.jsonl` line that lets the user's mixed pick go unbuilt as a combined screen (the waiver card). */
@@ -57,20 +57,17 @@ export function pendingMix(lines: Line[]): PendingMix | null {
   return last ? { screen: last[0], mix: last[1] } : null;
 }
 
-/** `layout.html` → `layout-v2.html`, `layout-v2.html` → `layout-v3.html`. */
-function nextVersion(file: string): string {
-  const { stem, version } = versionOf(file);
-  return `${stem}-v${version + 1}.html`;
-}
-
-/** The deny reason the agent reads when it edits project files before the combined screen. */
-export function mixGateReason(p: PendingMix): string {
+/**
+ * The deny reason the agent reads when it edits project files before the combined screen. `taken` says
+ * which screen names are in use, so the version it asks for is a free one.
+ */
+export function mixGateReason(p: PendingMix, taken?: (name: string) => boolean): string {
   const parts = Object.entries(p.mix)
     .map(([part, choice]) => `${part} from \`${choice}\``)
     .join(", ");
   return [
     `The user mixed parts on ${p.screen} (${parts}) and has not seen that combination yet.`,
-    `Show the combined version first as a new version of that screen (\`${nextVersion(p.screen)}\`, or pass \`replaces: "${p.screen}"\`), and build once the user sends it.`,
+    `Show the combined version first as a new version of that screen (\`${nextVersion(p.screen, taken)}\`, or pass \`replaces: "${p.screen}"\`), and build once the user sends it.`,
     "If the user wants to build without it, call `mcp__vc__skip_combined_mockup` with the screen and why; the user answers on a card.",
   ].join(" ");
 }

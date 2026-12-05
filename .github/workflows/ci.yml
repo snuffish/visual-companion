@@ -30,4 +30,6 @@ jobs:
       - run: google-chrome --version
       # The /vc:onboard e2e runs the skill's own `rg` import-edge command; the runner image has no ripgrep.
       - run: sudo apt-get update && sudo apt-get install -y ripgrep && rg --version
+      # The /vc:api e2e sends its check requests with curl, which the runner image ships.
+      - run: curl --version
       - run: npm run test:e2e

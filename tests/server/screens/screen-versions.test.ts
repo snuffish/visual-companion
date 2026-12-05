@@ -1,24 +1,14 @@
+// The version-chain rules (which earlier screen a new one continues, the next-version names, how names
+// read) are owned by screen-versions.oracle.test.ts. These examples cover what the Hub carries over: the
+// sent picks without the message, a mixed-in part, a screen never sent carries nothing, and `carried`
+// on comments.
 import { describe, expect, it } from "vitest";
 import { Hub, type Client } from "../../../src/server/session/hub.js";
 import { checkScreenResult } from "../../../src/server/session/caps.js";
-import { earlierVersion, versionOf } from "../../../src/shared/screen-versions.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { FakeClock, tempDir } from "../helpers.js";
 
 const tab = (): Client => ({ send: () => {} });
-
-describe("server/screen-versions.ts", () => {
-  it("finds the earlier version by replaces, then by -vN name", () => {
-    expect(versionOf("layout-v12.html")).toEqual({ stem: "layout", version: 12 });
-    const before = ["layout.html", "colors.html", "layout-v2.html"];
-    expect(earlierVersion(before, "layout-v3.html")).toBe("layout-v2.html");
-    expect(earlierVersion(before, "layout-v2.html")).toBe("layout.html");
-    expect(earlierVersion(before, "palette.html", "colors.html")).toBe("colors.html");
-    expect(earlierVersion(before, "palette.html", "missing.html")).toBeNull();
-    expect(earlierVersion(before, "palette.html")).toBeNull();
-    expect(earlierVersion(before, "layout.html")).toBeNull();
-  });
-});
 
 describe("show_screen carries the earlier version's answer", () => {
   function setup() {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { useHotkey } from "@tanstack/react-hotkeys";
 import type { SubagentInfo, SubagentStep } from "../../shared/protocol";
-import { Kbd, OverlayScope } from "../chrome/Hotkeys";
+import { Kbd } from "../chrome/Hotkeys";
+import { AppDialog } from "../ui/AppDialog";
 import { ChatMarkdown } from "./ChatMarkdown";
 
 /** Tool names of the main thread's subagent calls: Agent, and Task on older CLIs. */
@@ -162,14 +162,13 @@ type PanelProps = {
 /** Full-window viewer: every subagent of the session on the left, the chosen one's work on the right. */
 export function SubagentPanel(props: PanelProps) {
   return (
-    <OverlayScope scope="subagents">
+    <AppDialog scope="subagents" label="Subagents" open onOpenChange={(next) => !next && props.onClose()} className="subagents-dialog">
       <SubagentPanelBody {...props} />
-    </OverlayScope>
+    </AppDialog>
   );
 }
 
 function SubagentPanelBody({ subagents, selected, onSelect, onClose, onStop, onNote, noteSent, disabled = false }: PanelProps) {
-  useHotkey("Escape", onClose);
   /** Pinned step numbers per subagent: client state, cleared once its note is sent. */
   const [pins, setPins] = useState<Record<string, number[]>>({});
   useEffect(() => {
@@ -195,7 +194,7 @@ function SubagentPanelBody({ subagents, selected, onSelect, onClose, onStop, onN
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [current?.id, current?.steps.length, current?.status]);
   return (
-    <div className="history subagents" role="dialog" aria-label="Subagents">
+    <div className="history subagents">
       <div className="history-list">
         <div className="history-head">
           <strong className="subagents-heading">Subagents</strong>

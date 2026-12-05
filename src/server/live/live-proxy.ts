@@ -4,7 +4,10 @@ import { request as httpsRequest } from "node:https";
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
+import { LOOPBACK_HOSTS, ROUTE_PREFIX, loopbackKey, parseRoute, routePath } from "../../shared/live-route.js";
 import { pathnameOf } from "../http/auth.js";
+
+export { loopbackKey, ROUTE_PREFIX };
 
 export const LIVE_HOST = "127.0.0.1";
 
@@ -15,13 +18,7 @@ export const LIVE_RUNTIME_PATH = `${LIVE_PREFIX}live.js`;
 /** Largest HTML page the proxy buffers to add the runtime; a larger one passes through unchanged. */
 export const LIVE_HTML_MAX = 10 * 1024 * 1024;
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/** `localhost:5173` and `127.0.0.1:5173` are one server: the key both share. */
-export function loopbackKey(u: URL): string {
-  const port = u.port || (u.protocol === "https:" ? "443" : "80");
-  return `${u.protocol}//${LOOPBACK.has(u.hostname) ? "loopback" : u.hostname}:${port}`;
-}
+const LOOPBACK = new Set(LOOPBACK_HOSTS);
 
 const portOf = (u: URL) => Number(u.port || (u.protocol === "https:" ? 443 : 80));
 
@@ -60,16 +57,19 @@ export function liveRequestAllowed(headers: IncomingHttpHeaders, livePort: numbe
   return site === undefined || site === "same-origin" || site === "same-site" || site === "none";
 }
 
-/** Request headers for the app: Host, Origin and Referer as if the browser had loaded the app itself. */
-export function upstreamHeaders(headers: IncomingHttpHeaders, target: URL, liveOrigin: string): Record<string, string | string[]> {
+/**
+ * Request headers for `target` (the app, or a server it calls): Host as `target`'s own, Origin and
+ * Referer as the page's own origin `pageOrigin` (the app's), as if the browser had loaded the app itself.
+ */
+export function upstreamHeaders(headers: IncomingHttpHeaders, target: URL, liveOrigin: string, pageOrigin = target.origin): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const [k, v] of Object.entries(headers)) {
     if (v === undefined || HOP.has(k)) continue;
     out[k] = v;
   }
   out.host = target.host;
-  if (typeof out.origin === "string") out.origin = target.origin;
-  if (typeof out.referer === "string" && out.referer.startsWith(liveOrigin)) out.referer = target.origin + out.referer.slice(liveOrigin.length);
+  if (typeof out.origin === "string") out.origin = pageOrigin;
+  if (typeof out.referer === "string" && out.referer.startsWith(liveOrigin)) out.referer = pageOrigin + out.referer.slice(liveOrigin.length);
   // The page is decoded to add the runtime; ask for it plain (zlib handles a server that compresses anyway).
   out["accept-encoding"] = "identity";
   return out;
@@ -78,27 +78,36 @@ export function upstreamHeaders(headers: IncomingHttpHeaders, target: URL, liveO
 /**
  * A `Location` the browser may follow: the same path on the live port when it points at the app's own
  * origin (localhost and 127.0.0.1 alike, or relative), null when it leaves the app. Always absolute on
- * the live origin, so a path like `//elsewhere` cannot turn into another host.
+ * the live origin, so a path like `//elsewhere` cannot turn into another host. For a response from a
+ * routed origin `routed`, a redirect on that origin stays routed.
  */
-export function rewriteLocation(location: string, target: URL, liveOrigin: string): string | null {
+export function rewriteLocation(location: string, target: URL, liveOrigin: string, routed?: URL): string | null {
   let u: URL;
   try {
-    u = new URL(location, target);
+    u = new URL(location, routed ?? target);
   } catch {
     return null;
   }
-  if (loopbackKey(u) !== loopbackKey(target)) return null;
-  return liveOrigin + u.pathname + u.search + u.hash;
+  if (loopbackKey(u) === loopbackKey(target)) return liveOrigin + u.pathname + u.search + u.hash;
+  if (routed && loopbackKey(u) === loopbackKey(routed)) return liveOrigin + routePath(u);
+  return null;
 }
 
-/** `Domain=localhost` would not match 127.0.0.1: a cookie the app sets stays a host cookie of the live port. */
-export function rewriteSetCookie(cookie: string): string {
-  return cookie.replace(/;\s*domain=[^;]*/gi, "");
+/**
+ * `Domain=localhost` would not match 127.0.0.1: a cookie the app sets stays a host cookie of the live port.
+ * A routed origin's cookie with a path below `/` gets its route in front (`pathPrefix`), so it reaches
+ * that server's path; `Path=/` stays, as a cookie on localhost is shared by every port there too.
+ */
+export function rewriteSetCookie(cookie: string, pathPrefix = ""): string {
+  const out = cookie.replace(/;\s*domain=[^;]*/gi, "");
+  if (!pathPrefix) return out;
+  return out.replace(/(;\s*path=)(\/[^;]*)/gi, (m, attr: string, path: string) => (path === "/" ? m : `${attr}${pathPrefix}${path}`));
 }
 
 /**
  * The app's CSP, changed for the pane: its own `frame-ancestors` gives way to vc's app origins, and
  * where `script-src` (or `default-src`) would refuse the runtime, its nonce and the live origin are added.
+ * An explicit `connect-src` without `'self'` gets it, since the app's routed calls go to the live origin.
  * Nothing else is loosened.
  */
 export function rewriteCsp(csp: string, appOrigins: string[], nonce: string): string {
@@ -117,26 +126,39 @@ export function rewriteCsp(csp: string, appOrigins: string[], nonce: string): st
     else if (strict) directives[idx] = `${d} 'nonce-${nonce}'`;
     else if (!self) directives[idx] = `${d} 'self'`;
   }
+  const connect = has("connect-src");
+  if (connect >= 0) {
+    const d = directives[connect]!;
+    if (/(^|\s)'none'(\s|$)/i.test(d)) directives[connect] = d.replace(/'none'/i, "'self'");
+    else if (!/(^|\s)('self'|\*)(\s|$)/i.test(d)) directives[connect] = `${d} 'self'`;
+  }
   directives.push(`frame-ancestors ${appOrigins.join(" ")}`);
   return directives.join("; ");
 }
 
-/** Adds the live runtime as the last script of `<head>` (else first in the document). */
-export function injectRuntime(html: string, nonce: string): string {
-  const tag = `<script src="${LIVE_RUNTIME_PATH}" nonce="${nonce}" data-vc-live></script>`;
+/**
+ * Adds the live runtime as the last script of `<head>` (else first in the document). `appOrigin`, the
+ * app's real origin, tells the runtime which absolute URLs are the app's own.
+ */
+export function injectRuntime(html: string, nonce: string, appOrigin?: string): string {
+  const app = appOrigin ? ` data-app-origin="${escapeHtml(appOrigin)}"` : "";
+  const tag = `<script src="${LIVE_RUNTIME_PATH}" nonce="${nonce}" data-vc-live${app}></script>`;
   if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, `${tag}</head>`);
   if (/<body[^>]*>/i.test(html)) return html.replace(/<body[^>]*>/i, (m) => `${tag}${m}`);
   return tag + html;
 }
 
-/** Response headers for the pane: X-Frame-Options gone, the CSP rewritten, cookies kept on this host. */
-export function downstreamHeaders(headers: IncomingHttpHeaders, opts: { appOrigins: string[]; nonce: string; dropLength: boolean }): Record<string, string | string[]> {
+/**
+ * Response headers for the pane: X-Frame-Options gone, the CSP rewritten, cookies kept on this host
+ * (a routed origin's under its route, `cookiePath`).
+ */
+export function downstreamHeaders(headers: IncomingHttpHeaders, opts: { appOrigins: string[]; nonce: string; dropLength: boolean; cookiePath?: string }): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const [k, v] of Object.entries(headers)) {
     if (v === undefined || HOP.has(k) || k === "x-frame-options" || k === "content-security-policy-report-only") continue;
     if (opts.dropLength && (k === "content-length" || k === "content-encoding" || k === "etag")) continue;
     if (k === "content-security-policy") out[k] = (Array.isArray(v) ? v : [v]).map((c) => rewriteCsp(c, opts.appOrigins, opts.nonce));
-    else if (k === "set-cookie") out[k] = (Array.isArray(v) ? v : [v]).map(rewriteSetCookie);
+    else if (k === "set-cookie") out[k] = (Array.isArray(v) ? v : [v]).map((c) => rewriteSetCookie(c, opts.cookiePath));
     else out[k] = v;
   }
   if (!out["content-security-policy"]) out["content-security-policy"] = `frame-ancestors ${opts.appOrigins.join(" ")}`;
@@ -166,20 +188,25 @@ export type LiveProxyOptions = {
   reservedPorts: () => number[];
 };
 
+/** Asks once per origin whether the app in the pane may reach that other local server; true allows it. */
+export type RouteGate = (origin: URL) => Promise<boolean>;
+
 /**
  * The live port: a loopback listener that serves the one app the user approved, so the Live pane can
- * frame it. It forwards HTTP and WebSocket requests to that origin only, strips X-Frame-Options and the
+ * frame it. It forwards HTTP and WebSocket requests to that origin, strips X-Frame-Options and the
  * app's `frame-ancestors` (vc's app origins take their place), and adds the live runtime to every page.
- * With no target, or for vc's own ports, it forwards nothing.
+ * Under ROUTE_PREFIX it also forwards the app's calls to other local servers (its API), each origin
+ * only once the route gate allows it. With no target, or for vc's own ports, it forwards nothing.
  */
 export class LiveProxy {
   readonly server: Server;
   private port = 0;
   private target: URL | null = null;
+  private routeGate: RouteGate | null = null;
 
   constructor(private opts: LiveProxyOptions) {
-    this.server = createServer((req, res) => this.onRequest(req, res));
-    this.server.on("upgrade", (req, socket, head) => this.onUpgrade(req, socket, head));
+    this.server = createServer((req, res) => void this.onRequest(req, res));
+    this.server.on("upgrade", (req, socket, head) => void this.onUpgrade(req, socket, head));
   }
 
   async listen(): Promise<number> {
@@ -208,6 +235,11 @@ export class LiveProxy {
     this.target = url ? new URL(url.origin) : null;
   }
 
+  /** Who decides on routed origins; without one, nothing is routed. */
+  setRouteGate(gate: RouteGate | null): void {
+    this.routeGate = gate;
+  }
+
   /** The URL that frames `url` (on the target origin) through the live port. */
   frameUrl(url: URL): string {
     return `${this.origin}${url.pathname}${url.search}${url.hash}`;
@@ -218,12 +250,33 @@ export class LiveProxy {
     if (this.server.listening) await new Promise<void>((resolve) => this.server.close(() => resolve()));
   }
 
+  private isReserved(u: URL): boolean {
+    return [...this.opts.reservedPorts(), this.port].includes(portOf(u));
+  }
+
   /** The target, unless it is one of vc's own ports (checked on every request, not only when set). */
   private forwardTo(): URL | null {
     const t = this.target;
-    if (!t) return null;
-    const ports = [...this.opts.reservedPorts(), this.port];
-    return ports.includes(portOf(t)) ? null : t;
+    return t && !this.isReserved(t) ? t : null;
+  }
+
+  /**
+   * Where a request on the live port goes: the app, or for a routed path the other server and the path
+   * there. `refused` says why it goes nowhere. A routed origin waits for the gate (an approval card).
+   */
+  private async destination(rawUrl: string): Promise<{ to: URL; path: string; routed: URL | null } | { refused: [number, string, string] }> {
+    const target = this.forwardTo();
+    if (!target) return { refused: [503, "No app open", "vc forwards this port only to the app you opened in the Live pane."] };
+    if (!pathnameOf(rawUrl).startsWith(ROUTE_PREFIX)) return { to: target, path: rawUrl, routed: null };
+    const route = parseRoute(rawUrl);
+    if (!route) return { refused: [404, "Not found", "That is not a route vc knows."] };
+    if (this.isReserved(route.origin)) return { refused: [403, "Not allowed", "vc never forwards to its own ports."] };
+    if (loopbackKey(route.origin) === loopbackKey(target)) return { to: target, path: route.path, routed: null };
+    const allowed = this.routeGate ? await this.routeGate(route.origin).catch(() => false) : false;
+    if (!allowed) return { refused: [403, "Not allowed", `The app in the Live pane may not call ${escapeHtml(route.origin.origin)} through vc: it was not allowed.`] };
+    // The app may have changed while the card was open.
+    if (this.forwardTo()?.origin !== target.origin) return { refused: [503, "No app open", "The app in the Live pane changed."] };
+    return { to: route.origin, path: route.path, routed: route.origin };
   }
 
   private reply(res: ServerResponse, status: number, title: string, text: string): void {
@@ -231,13 +284,13 @@ export class LiveProxy {
     res.end(page(title, text));
   }
 
-  private onRequest(req: IncomingMessage, res: ServerResponse): void {
+  private async onRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!liveRequestAllowed(req.headers, this.port)) {
       res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
       return void res.end("Forbidden");
     }
     const path = pathnameOf(req.url ?? "/");
-    if (path.startsWith(LIVE_PREFIX)) {
+    if (path.startsWith(LIVE_PREFIX) && !path.startsWith(ROUTE_PREFIX)) {
       if (path !== LIVE_RUNTIME_PATH || (req.method !== "GET" && req.method !== "HEAD")) {
         res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
         return void res.end("Not found");
@@ -252,49 +305,55 @@ export class LiveProxy {
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin" });
       return void res.end(js);
     }
-    const target = this.forwardTo();
-    if (!target) return this.reply(res, 503, "No app open", "vc forwards this port only to the app you opened in the Live pane.");
-
-    const send = target.protocol === "https:" ? httpsRequest : httpRequest;
+    const dest = await this.destination(req.url ?? "/");
+    if ("refused" in dest) {
+      req.resume();
+      return this.reply(res, ...dest.refused);
+    }
+    const target = this.forwardTo()!;
+    const { to, routed } = dest;
+    const send = to.protocol === "https:" ? httpsRequest : httpRequest;
     const up = send(
       {
-        protocol: target.protocol,
-        hostname: target.hostname === "[::1]" ? "::1" : target.hostname,
-        port: portOf(target),
+        protocol: to.protocol,
+        hostname: to.hostname === "[::1]" ? "::1" : to.hostname,
+        port: portOf(to),
         method: req.method,
-        path: req.url ?? "/",
-        headers: upstreamHeaders(req.headers, target, this.origin),
+        path: dest.path,
+        headers: upstreamHeaders(req.headers, to, this.origin, target.origin),
         // A dev server on this machine with its own certificate.
-        ...(target.protocol === "https:" ? { rejectUnauthorized: false } : {}),
+        ...(to.protocol === "https:" ? { rejectUnauthorized: false } : {}),
       },
-      (upRes) => this.onResponse(req, res, upRes, target),
+      (upRes) => this.onResponse(req, res, upRes, target, routed),
     );
     up.on("error", (e) => {
-      if (!res.headersSent) this.reply(res, 502, "The app did not answer", `${escapeHtml(target.origin)}: ${escapeHtml(e.message)}. Is its dev server running?`);
+      if (!res.headersSent) this.reply(res, 502, routed ? "The server did not answer" : "The app did not answer", `${escapeHtml(to.origin)}: ${escapeHtml(e.message)}. Is ${routed ? "it" : "its dev server"} running?`);
       else res.destroy();
     });
     req.pipe(up);
   }
 
-  private onResponse(req: IncomingMessage, res: ServerResponse, upRes: IncomingMessage, target: URL): void {
+  private onResponse(req: IncomingMessage, res: ServerResponse, upRes: IncomingMessage, target: URL, routed: URL | null): void {
     const status = upRes.statusCode ?? 502;
     const nonce = randomBytes(16).toString("base64");
     const appOrigins = this.opts.appOrigins();
+    const cookiePath = routed ? routePath(routed).replace(/\/$/, "") : undefined;
     const location = upRes.headers.location;
     if (location !== undefined) {
-      const to = rewriteLocation(location, target, this.origin);
+      const to = rewriteLocation(location, target, this.origin, routed ?? undefined);
       if (to === null) {
         upRes.resume();
-        return this.reply(res, 502, "Redirect refused", `The app redirected to ${escapeHtml(location)}, off ${escapeHtml(target.origin)}. vc only shows the origin you approved.`);
+        return this.reply(res, 502, "Redirect refused", `${escapeHtml((routed ?? target).origin)} redirected to ${escapeHtml(location)}. vc only shows the origin you approved.`);
       }
       upRes.headers.location = to;
     }
     const type = String(upRes.headers["content-type"] ?? "");
     const dest = req.headers["sec-fetch-dest"];
-    const isPage = /^text\/html\b/i.test(type) && req.method !== "HEAD" && (dest === undefined || dest === "document" || dest === "iframe");
+    // A routed server's page is passed through as is: the runtime goes only into the app's own pages.
+    const isPage = !routed && /^text\/html\b/i.test(type) && req.method !== "HEAD" && (dest === undefined || dest === "document" || dest === "iframe");
     const length = Number(upRes.headers["content-length"] ?? 0);
     if (!isPage || length > LIVE_HTML_MAX) {
-      res.writeHead(status, downstreamHeaders(upRes.headers, { appOrigins, nonce, dropLength: false }));
+      res.writeHead(status, downstreamHeaders(upRes.headers, { appOrigins, nonce, dropLength: false, ...(cookiePath ? { cookiePath } : {}) }));
       upRes.pipe(res);
       return;
     }
@@ -317,7 +376,7 @@ export class LiveProxy {
       if (passed) return;
       let body: Buffer;
       try {
-        body = Buffer.from(injectRuntime(decode(Buffer.concat(chunks), upRes.headers["content-encoding"] as string | undefined).toString("utf8"), nonce), "utf8");
+        body = Buffer.from(injectRuntime(decode(Buffer.concat(chunks), upRes.headers["content-encoding"] as string | undefined).toString("utf8"), nonce, target.origin), "utf8");
       } catch (e) {
         return this.reply(res, 502, "The page could not be read", escapeHtml((e as Error).message));
       }
@@ -327,28 +386,35 @@ export class LiveProxy {
     upRes.on("error", () => res.destroy());
   }
 
-  /** WebSocket (a dev server's reload channel): the same checks, then the two sockets piped together. */
-  private onUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+  /**
+   * WebSocket (a dev server's reload channel, or a routed server's socket such as SignalR): the same
+   * checks, then the two sockets piped together.
+   */
+  private async onUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const refuse = (status: string) => {
       socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
     };
-    const target = this.forwardTo();
     if (!liveRequestAllowed(req.headers, this.port)) return refuse("403 Forbidden");
-    if (!target || pathnameOf(req.url ?? "/").startsWith(LIVE_PREFIX)) return refuse("404 Not Found");
-    const headers = upstreamHeaders(req.headers, target, this.origin);
+    const path = pathnameOf(req.url ?? "/");
+    if (path.startsWith(LIVE_PREFIX) && !path.startsWith(ROUTE_PREFIX)) return refuse("404 Not Found");
+    const dest = await this.destination(req.url ?? "/");
+    if ("refused" in dest) return refuse(dest.refused[0] === 503 ? "404 Not Found" : `${dest.refused[0]} ${dest.refused[1]}`);
+    const target = this.forwardTo()!;
+    const { to } = dest;
+    const headers = upstreamHeaders(req.headers, to, this.origin, target.origin);
     delete headers["accept-encoding"];
     headers.connection = "Upgrade";
     headers.upgrade = String(req.headers.upgrade ?? "websocket");
-    const send = target.protocol === "https:" ? httpsRequest : httpRequest;
+    const send = to.protocol === "https:" ? httpsRequest : httpRequest;
     const up = send({
-      protocol: target.protocol,
-      hostname: target.hostname === "[::1]" ? "::1" : target.hostname,
-      port: portOf(target),
+      protocol: to.protocol,
+      hostname: to.hostname === "[::1]" ? "::1" : to.hostname,
+      port: portOf(to),
       method: "GET",
-      path: req.url ?? "/",
+      path: dest.path,
       headers,
-      ...(target.protocol === "https:" ? { rejectUnauthorized: false } : {}),
+      ...(to.protocol === "https:" ? { rejectUnauthorized: false } : {}),
     });
     up.on("upgrade", (upRes, upSocket: Socket, upHead) => {
       const lines = [`HTTP/1.1 ${upRes.statusCode ?? 101} ${upRes.statusMessage ?? "Switching Protocols"}`];
@@ -367,7 +433,7 @@ export class LiveProxy {
       socket.on("close", end);
     });
     up.on("response", (upRes) => {
-      // The app refused the upgrade: pass its status on and close.
+      // The server refused the upgrade: pass its status on and close.
       upRes.resume();
       refuse(`${upRes.statusCode ?? 502} ${upRes.statusMessage ?? "Bad Gateway"}`);
     });

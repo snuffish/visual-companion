@@ -1,4 +1,4 @@
-import { EMPTY_USAGE, type LiveCard, type LiveWhyRecord, type RecordSummary, type SkillRecordSummary, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
+import { EMPTY_USAGE, type SurfaceCard, type LiveCard, type LiveWhyRecord, type RecordSummary, type SkillRecordSummary, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
 
 /** A pixel diff of two screens in the compare view, keyed `before|after`. */
 export type DiffEntry = { loading: true } | { diff: ScreenDiffResult } | { error: string };
@@ -13,6 +13,10 @@ export type State = {
   unreachable: boolean;
   context: SessionContext | null;
   auth: AuthState;
+  /** Why Claude Code did not start, with auth "failed"; null otherwise or when the server gave no reason. */
+  authError: string | null;
+  /** This session reached "subscription" once: a later "failed" is not a failed start, so no overlay. */
+  started: boolean;
   /** AG-UI thread id from hello; empty until the first hello. The chat lives in useChat, not here. */
   threadId: string;
   cards: Card[];
@@ -64,6 +68,12 @@ export type State = {
   liveWhy: Record<string, { via: "source" | "selector"; records: LiveWhyRecord[]; note: string | null }>;
   /** A subagent note reached Claude: which subagent, bumped each time, so the viewer clears its box and pins. */
   noteSent: { id: string; n: number } | null;
+  /** A2UI surfaces open (show_surface, experimental), oldest first; their messages live in the SurfaceStore. */
+  surfaces: SurfaceCard[];
+  /** The surface Claude showed or changed last, bumped each time: the surfaces pane comes up on it. */
+  surfaceRaised: { id: string; n: number } | null;
+  /** The surface rev an action was last sent from, per surface: "Sent to Claude" until the surface changes. */
+  surfaceSent: Record<string, number>;
 };
 
 export const initialState: State = {
@@ -72,6 +82,8 @@ export const initialState: State = {
   unreachable: false,
   context: null,
   auth: "starting",
+  authError: null,
+  started: false,
   threadId: "",
   cards: [],
   inbox: [],
@@ -103,6 +115,9 @@ export const initialState: State = {
   compareSent: 0,
   noteSent: null,
   liveWhy: {},
+  surfaces: [],
+  surfaceRaised: null,
+  surfaceSent: {},
 };
 
 /** Failed reconnects in a row (about 15 s of backoff) before the bar says the server is gone. */
@@ -139,6 +154,8 @@ export function reduce(s: State, a: Action): State {
         ...s,
         context: a.context,
         auth: a.auth,
+        authError: a.authError ?? null,
+        started: a.auth === "subscription" || (a.threadId === s.threadId && s.started),
         threadId: a.threadId,
         cards: a.cards,
         inbox,
@@ -158,7 +175,25 @@ export function reduce(s: State, a: Action): State {
         settings: a.settings ?? s.settings,
         subagents: a.subagents ?? [],
         live: a.live ?? null,
+        surfaces: (a.surfaces ?? []).map((l) => l.surface),
+        // After a reload with no screen waiting, the surfaces come back up, on the newest.
+        surfaceRaised:
+          a.surfaces?.length && !screen ? { id: a.surfaces[a.surfaces.length - 1]!.surface.id, n: (s.surfaceRaised?.n ?? 0) + 1 } : s.surfaceRaised,
       };
+    }
+    case "surface": {
+      const known = s.surfaces.some((x) => x.id === a.surface.id);
+      const surfaces = known ? s.surfaces.map((x) => (x.id === a.surface.id ? a.surface : x)) : [...s.surfaces, a.surface];
+      // A surface shown (anew) brings the pane up; an update to one does not pull the user off a screen.
+      return a.reset ? { ...s, surfaces, surfaceRaised: { id: a.surface.id, n: (s.surfaceRaised?.n ?? 0) + 1 } } : { ...s, surfaces };
+    }
+    case "surface-closed": {
+      const { [a.id]: _gone, ...surfaceSent } = s.surfaceSent;
+      return { ...s, surfaces: s.surfaces.filter((x) => x.id !== a.id), surfaceSent };
+    }
+    case "surface-sent": {
+      const card = s.surfaces.find((x) => x.id === a.id);
+      return card ? { ...s, surfaceSent: { ...s.surfaceSent, [a.id]: card.rev } } : s;
     }
     case "view-screen": {
       const card = s.inbox.find((c) => c.id === a.id);
@@ -194,7 +229,7 @@ export function reduce(s: State, a: Action): State {
       return { ...s, inbox, arrived, screen: next, sentScreen: a.status === "sent" && !next ? s.screen : null };
     }
     case "auth":
-      return { ...s, auth: a.auth };
+      return { ...s, auth: a.auth, authError: a.error ?? null, started: s.started || a.auth === "subscription" };
     case "context":
       return { ...s, context: a.context };
     case "busy":
@@ -250,6 +285,18 @@ export function reduce(s: State, a: Action): State {
     case "record":
       return { ...s, record: { id: a.id, md: a.md, mockupUrl: a.mockupUrl } };
   }
+}
+
+/**
+ * The connecting overlay's state: "starting" until Claude Code is ready, "failed" when it did not start,
+ * null when the page is usable. A trust card waiting in the chat lifts it, or the start could never finish;
+ * a stopped or handed-over session and a failure after a good start get none.
+ */
+export function connectingState(s: State): "starting" | "failed" | null {
+  if (s.handover || s.stopped) return null;
+  if (s.auth === "failed") return s.started ? null : "failed";
+  if (s.auth === "subscription") return null;
+  return s.cards.some((c) => c.kind === "trust") ? null : "starting";
 }
 
 /** Header text "<cwd> · fork of <8-char id>". */

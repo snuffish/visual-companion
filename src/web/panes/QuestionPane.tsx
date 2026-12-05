@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
+import { Radio, RadioGroup } from "@ui-sdk/react/radio";
+import { useState } from "react";
 import type { QuestionAnswer, QuestionCard } from "../../shared/protocol";
 import { PREVIEW_SANDBOX, previewDoc } from "../../shared/frame-protocol";
 
@@ -7,27 +8,34 @@ type Props = { card: QuestionCard; onAnswer: (a: QuestionAnswer) => void };
 
 /**
  * AskUserQuestion: a stub in the chat with the question opened beside it as a popover over the pane,
- * so the screen behind stays in view. Esc or × folds it into the stub; the stub opens it again.
+ * so the screen behind stays in view. Esc, × or the stub fold it; the stub opens it again.
+ *
+ * Sticky, like AppPopover's `sticky`: focus moving into the screen, a click on it or a window switch
+ * must not fold it, because the user reads the screen to answer. The content stays mounted while
+ * folded, so the answers given so far survive. (AppPopover has neither `side` nor `keepMounted`, so
+ * this uses ui-sdk's Popover directly with the same cancel rule.)
  */
 export function QuestionPrompt({ card, onAnswer }: Props) {
   const [open, setOpen] = useState(true);
   const [step, setStep] = useState(0);
-  const stub = useRef<HTMLButtonElement>(null);
-  const pop = useRef<HTMLDivElement>(null);
-  const style = useAnchoredPosition(stub, pop, open);
   return (
-    <>
-      <button ref={stub} className={open ? "stub open" : "stub"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+    <Popover
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!next && (details.reason === "focus-out" || details.reason === "window-blur" || details.reason === "outside-press")) {
+          details.cancel();
+          return;
+        }
+        setOpen(next);
+      }}
+    >
+      <PopoverTrigger className={open ? "stub open" : "stub"}>
         ❓ Question {step + 1} of {card.questions.length} · {open ? "answer beside →" : "show"}
-      </button>
-      {/* Hidden, not unmounted, while folded: the answers so far survive. */}
-      {createPortal(
-        <div ref={pop} className="q-pop" hidden={!open} style={style} role="dialog" aria-label="Question" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
-          <QuestionPane card={card} onAnswer={onAnswer} step={step} onStep={setStep} onHide={() => setOpen(false)} />
-        </div>,
-        document.body,
-      )}
-    </>
+      </PopoverTrigger>
+      <PopoverContent className="app-pop question-pop" aria-label="Question" side="right" align="start" sideOffset={10} collisionPadding={12} keepMounted>
+        <QuestionPane card={card} onAnswer={onAnswer} step={step} onStep={setStep} onHide={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -63,6 +71,14 @@ export function QuestionPane({
     } else onAnswer({ answers: all });
   };
 
+  const body = (o: QuestionCard["questions"][number]["options"][number]) => (
+    <>
+      {o.preview && <iframe className="q-preview" title={`Preview: ${o.label}`} sandbox={PREVIEW_SANDBOX} srcDoc={previewDoc(o.preview)} tabIndex={-1} />}
+      <b>{o.label}</b>
+      <p>{o.description}</p>
+    </>
+  );
+
   return (
     <div className="q-body" data-card={card.id}>
       <div className="pane-h">
@@ -77,20 +93,24 @@ export function QuestionPane({
         </span>
       </div>
       <p className="q-text">{q.question}</p>
-      <div className="q-opts" role={q.multiSelect ? "group" : "radiogroup"}>
-        {q.options.map((o) => (
-          <button
-            key={o.label}
-            className={picked.includes(o.label) ? "q-opt sel" : "q-opt"}
-            aria-pressed={picked.includes(o.label)}
-            onClick={() => toggle(o.label)}
-          >
-            {o.preview && <iframe className="q-preview" title={`Preview: ${o.label}`} sandbox={PREVIEW_SANDBOX} srcDoc={previewDoc(o.preview)} tabIndex={-1} />}
-            <b>{o.label}</b>
-            <p>{o.description}</p>
-          </button>
-        ))}
-      </div>
+      {q.multiSelect ? (
+        <div className="q-opts" role="group" aria-label={q.header}>
+          {q.options.map((o) => (
+            <button key={o.label} className={picked.includes(o.label) ? "q-opt sel" : "q-opt"} aria-pressed={picked.includes(o.label)} onClick={() => toggle(o.label)}>
+              {body(o)}
+            </button>
+          ))}
+        </div>
+      ) : (
+        // One tab stop; the arrow keys move between the options and pick them, as native radios do.
+        <RadioGroup className="q-opts" aria-label={q.header} value={picked[0] ?? null} onValueChange={(v) => v !== null && toggle(v)}>
+          {q.options.map((o) => (
+            <Radio key={o.label} value={o.label} className={picked.includes(o.label) ? "q-opt sel" : "q-opt"}>
+              {body(o)}
+            </Radio>
+          ))}
+        </RadioGroup>
+      )}
       <div className="q-other">
         Other:
         <input
@@ -105,58 +125,4 @@ export function QuestionPane({
       </div>
     </div>
   );
-}
-
-const GAP = 10;
-const EDGE = 12;
-const TOP_BAR = 48;
-const MAX_W = 760;
-/** Narrower than this beside the stub, the popover drops below it instead. */
-const MIN_W = 380;
-
-/**
- * Fixed position for the popover: beside the anchor's right edge, its top level with the anchor, clamped
- * into the viewport. Follows the anchor as the chat scrolls, the rail resizes or the window changes.
- */
-function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, pop: RefObject<HTMLElement | null>, open: boolean): CSSProperties {
-  const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
-  useLayoutEffect(() => {
-    const a = anchor.current;
-    if (!a || !open) return;
-    let frame = 0;
-    const place = () => {
-      frame = 0;
-      const r = a.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      // The content's full height, not the box's: the box is capped by the last placement's maxHeight,
-      // and reading it back would keep the popover squeezed after the window grows again.
-      const p = pop.current;
-      const h = p ? p.scrollHeight + p.offsetHeight - p.clientHeight : 0;
-      const beside = vw - (r.right + GAP) - EDGE >= MIN_W;
-      const left = beside ? r.right + GAP : Math.max(EDGE, r.left);
-      const width = Math.min(MAX_W, vw - left - EDGE);
-      const want = beside ? r.top - 8 : r.bottom + GAP;
-      const top = Math.max(TOP_BAR, Math.min(want, vh - EDGE - h));
-      setStyle({ left, top, width, maxHeight: vh - top - EDGE });
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(place);
-    };
-    place();
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    ro?.observe(a);
-    if (pop.current) ro?.observe(pop.current);
-    // The content can grow inside a capped box without the box resizing.
-    if (pop.current?.firstElementChild) ro?.observe(pop.current.firstElementChild);
-    window.addEventListener("resize", schedule);
-    document.addEventListener("scroll", schedule, true);
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      ro?.disconnect();
-      window.removeEventListener("resize", schedule);
-      document.removeEventListener("scroll", schedule, true);
-    };
-  }, [anchor, pop, open]);
-  return style;
 }

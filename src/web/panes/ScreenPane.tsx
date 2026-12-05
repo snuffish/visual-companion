@@ -1,10 +1,13 @@
-import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
+import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import { Kbd } from "../chrome/Hotkeys";
+import { DrawTools, type DrawToolSpec } from "./DrawTools";
 import { TokensPanel } from "./TokensPanel";
+import { ViewWidths, ZoomControl } from "./ZoomControl";
 import { LIVE_KEY } from "./LivePane";
 import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
-import { DRAW_TOOLS, QUOTE_MAX, VIEWPORTS, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
+import { DRAW_TOOLS, QUOTE_MAX, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
 import type { QuoteSelection } from "../chat/Quote";
 import { loadScreenDraft, saveScreenDraft } from "../state/screen-draft";
 
@@ -54,6 +57,8 @@ type Props = {
   onCompare?: () => void;
   /** Opens the Live pane (the user's running app). */
   onLive?: () => void;
+  /** Opens the surfaces pane (A2UI, experimental); absent while no surface is open. */
+  onSurfaces?: () => void;
   /** Set while the screen waits for the user: picks and the note are saved under it and put back after a reload. */
   draftKey?: string;
   /** Hides the chat so the screen fills the window, or brings it back; absent hides the button. */
@@ -91,7 +96,7 @@ export function ScreenSteps({ nav }: { nav: ScreenNav }) {
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
-export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onLive, onMaximize, maximized, onFrameKey, inbox, onAccept }, ref) {
+export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onLive, onSurfaces, onMaximize, maximized, onFrameKey, inbox, onAccept }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const hotkeys = useAppHotkeys();
   // Read through a ref: the handler changes every render, the message listener should not.
@@ -109,10 +114,13 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const [editMode, setEditMode] = useState(false);
   /** The screen's design tokens, as the frame last reported them. */
   const [tokens, setTokens] = useState<TokenInfo[]>([]);
-  const [tokensOpen, setTokensOpen] = useState(false);
   /** Viewport preset (null: fit the pane) and theme; they stay as set from one screen to the next. */
   const [viewWidth, setViewWidth] = useState<number | null>(null);
   const [dark, setDark] = useState(false);
+  /** The frame's zoom in this pane (CSS zoom on the iframe); it lays out at the stage width / zoom. */
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   /** The frame offers Accept recommended (a recommendation, and no required field, rank or slider). */
   const [acceptable, setAcceptable] = useState(false);
   /** The screen marks text `data-editable`: the frame says so once it is loaded. */
@@ -146,7 +154,6 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     setEditable(false);
     setAcceptable(false);
     setTokens([]);
-    setTokensOpen(false);
     setDrawTool("box");
     setVerdict("decide");
     setNote("");
@@ -224,7 +231,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         const r = m.rect;
         const box = frame.current?.getBoundingClientRect();
         if (typeof m.text !== "string" || !m.text || !r || !box || ![r.x, r.y, r.w, r.h].every(num)) return onSelection?.(null);
-        onSelection?.({ text: m.text.slice(0, QUOTE_MAX), x: box.left + r.x + r.w / 2, y: box.top + r.y, source: "screen", file: screen.file });
+        const z = zoomRef.current;
+        onSelection?.({ text: m.text.slice(0, QUOTE_MAX), x: box.left + (r.x + r.w / 2) * z, y: box.top + r.y * z, source: "screen", file: screen.file });
       }
     };
     window.addEventListener("message", onMessage);
@@ -303,7 +311,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     post({ vc: "parent", type: "draw-mode", on: true, tool });
   };
   // The frame handles these keys itself (src/runtime/index.ts), so they are labels here, not app hotkeys.
-  const TOOL_BUTTONS: { tool: DrawTool; label: string; key: Hotkey; title: string }[] = [
+  const TOOL_BUTTONS: DrawToolSpec[] = [
     { tool: "box", label: "▭ Box", key: "B", title: "Drag a box over an area" },
     { tool: "pen", label: "〰 Pen", key: "W", title: "Draw freehand: circle or underline something; strokes share one note until you type it" },
     { tool: "arrow", label: "↗ Arrow", key: "A", title: "Drag from one thing to another; Claude reads it as from → to" },
@@ -357,6 +365,11 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               <Kbd hotkey={LIVE_KEY} />
             </button>
           )}
+          {onSurfaces && (
+            <button className="mode-off" title="The surfaces Claude showed (experimental)" onClick={onSurfaces}>
+              ◧ Surfaces
+            </button>
+          )}
           {onMaximize && (
             <button
               className={maximized ? "mode-on" : "mode-off"}
@@ -378,36 +391,20 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         </span>
       </div>
       {!preview && (
-        <div className="pane-view" role="toolbar" aria-label="View">
+        <Toolbar className="pane-view" aria-label="View">
           {!sent && !preview && drawMode && (
-            <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool" style={{ gap: 4 }}>
-              {TOOL_BUTTONS.map((b) => (
-                <button key={b.tool} role="radio" aria-checked={drawTool === b.tool} className={drawTool === b.tool ? "mode-on" : "mode-off"} title={b.title} onClick={() => pickTool(b.tool)}>
-                  {b.label}
-                  <Kbd hotkey={b.key} />
-                </button>
-              ))}
+            <DrawTools tools={TOOL_BUTTONS} value={drawTool} onPick={pickTool}>
               <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
-            </span>
+            </DrawTools>
           )}
           <span className="spacer" />
-          <span className="row view-widths" role="radiogroup" aria-label="Viewport width">
-            {VIEWPORTS.map((w) => (
-              <button key={String(w)} role="radio" aria-checked={viewWidth === w} className={viewWidth === w ? "mode-on" : "mode-off"} title={w ? `Show the screen ${w} px wide` : "Fit the screen to the pane"} onClick={() => setViewWidth(w)}>
-                {w ? `${w}` : "Fit"}
-              </button>
-            ))}
-          </span>
-          <button className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
+          <ViewWidths width={viewWidth} onWidth={setViewWidth} what="screen" />
+          <ZoomControl zoom={zoom} onZoom={setZoom} />
+          <ToolbarButton className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
             ☾ Dark
-          </button>
-          {tokens.length > 0 && !sent && (
-            <button className={tokensOpen ? "mode-on" : "mode-off"} aria-expanded={tokensOpen} title="Change the screen's colours, sizes and fonts live" onClick={() => setTokensOpen(!tokensOpen)}>
-              ◆ Tokens{tokens.some((t) => t.value !== t.initial) ? ` · ${tokens.filter((t) => t.value !== t.initial).length}` : ""}
-            </button>
-          )}
-          {tokensOpen && tokens.length > 0 && !sent && <TokensPanel tokens={tokens} onSet={setToken} onClose={() => setTokensOpen(false)} />}
-        </div>
+          </ToolbarButton>
+          {tokens.length > 0 && !sent && <TokensPanel tokens={tokens} onSet={setToken} />}
+        </Toolbar>
       )}
       <div className={viewWidth ? "frame-stage fixed" : "frame-stage"}>
         <iframe
@@ -416,7 +413,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           className="screen-frame"
           title={screen.file}
           src={screen.url}
-          style={viewWidth ? { width: viewWidth, flex: "none" } : undefined}
+          style={{ ...(viewWidth ? { width: viewWidth, flex: "none" } : {}), ...(zoom !== 1 ? { zoom } : {}) }}
           onLoad={() => postView()}
         />
       </div>

@@ -62,22 +62,28 @@ describe("server/http.ts no key", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("set-cookie")).toBeNull();
     expect(await r.text()).toContain('<div id=root>');
-    expect((await get("/", { host: `localhost:${port}` })).status).toBe(200);
   });
 
+  // fetch() won't override Host, so speak HTTP over a raw socket. Resolves the status line and headers.
+  const raw = (host: string, path = "/") =>
+    new Promise<string>((resolve, reject) => {
+      const s = connect(port, "127.0.0.1", () => s.end(`GET ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`));
+      let out = "";
+      s.on("data", (d) => (out += d.toString()));
+      s.on("end", () => resolve(out.split("\r\n\r\n")[0]!));
+      s.on("error", reject);
+    });
+
   it("refuses a foreign Host on the app routes (DNS rebinding)", async () => {
-    // fetch() won't override Host, so speak HTTP over a raw socket.
-    const raw = (host: string) =>
-      new Promise<string>((resolve, reject) => {
-        const s = connect(port, "127.0.0.1", () => s.end(`GET / HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`));
-        let out = "";
-        s.on("data", (d) => (out += d.toString()));
-        s.on("end", () => resolve(out.split("\r\n")[0]!));
-        s.on("error", reject);
-      });
     expect(await raw(`evil.example:${port}`)).toContain("403");
     expect(await raw(`127.0.0.1:${port + 1}`)).toContain("403");
     expect(await raw(`127.0.0.1:${port}`)).toContain("200");
+  });
+
+  it("sends / on localhost to 127.0.0.1, so the screen and live frames are same-site", async () => {
+    const r = await raw(`localhost:${port}`, "/?x=1");
+    expect(r.split("\r\n")[0]).toContain("308");
+    expect(r).toMatch(new RegExp(`\\r\\nlocation: ${base}/\\?x=1(\\r\\n|$)`, "i"));
   });
 
   it("WS upgrade: /ws 101 + hello with no key; other paths 403", async () => {

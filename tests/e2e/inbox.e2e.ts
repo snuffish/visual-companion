@@ -57,9 +57,10 @@ describe.skipIf(!canRun)("end to end: the question inbox (D4)", () => {
     await frame(page).getByText("Split").click();
     await page.waitForTimeout(200);
     void hub.screens.show("sub.html", PICK("b"), undefined, { asker: { kind: "subagent", id: "t1", label: "Explore the header" } });
-    await expect.poll(() => page.locator(".info-toast").textContent()).toBe("sub.html from Explore the header waits in the Inbox.");
+    const toast = page.getByRole("region", { name: "Notifications" });
+    await expect.poll(() => toast.textContent()).toContain("sub.html from Explore the header waits in the Inbox.");
     expect(await page.locator(".pane-file").first().textContent()).toBe("first.html");
-    await page.locator(".info-toast").click();
+    await toast.getByRole("button", { name: "Open" }).click();
     await expect.poll(() => page.locator(".pane-file").first().textContent()).toBe("sub.html");
   });
 

@@ -1,6 +1,8 @@
-import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
+import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { useEffect, useRef, useState } from "react";
 import { Kbd } from "../chrome/Hotkeys";
+import { DrawTools, type DrawToolSpec } from "./DrawTools";
 import { CAPS, type ScreenCard } from "../../shared/protocol";
 import { DRAW_TOOLS, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
 import type { DiffEntry } from "../state/state";
@@ -65,7 +67,7 @@ export function notesSummary(s: Pick<ScreenState, "comments" | "drawings">): str
 
 const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
 // The frame handles these keys itself (src/runtime/index.ts), so they are labels here, not app hotkeys.
-const TOOLS: { tool: DrawTool; label: string; key: Hotkey }[] = [
+const TOOLS: DrawToolSpec[] = [
   { tool: "box", label: "▭ Box", key: "B" },
   { tool: "pen", label: "〰 Pen", key: "W" },
   { tool: "arrow", label: "↗ Arrow", key: "A" },
@@ -220,25 +222,16 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
               {drawMode ? "▭ Drawing (Esc to stop)" : "▭ Draw"}
               <Kbd hotkey="D" />
             </button>
-            {drawMode && (
-              <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool" style={{ gap: 4 }}>
-                {TOOLS.map((t) => (
-                  <button key={t.tool} role="radio" aria-checked={tool === t.tool} className={tool === t.tool ? "mode-on" : "mode-off"} onClick={() => pickTool(t.tool)}>
-                    {t.label}
-                    <Kbd hotkey={t.key} />
-                  </button>
-                ))}
-              </span>
-            )}
+            {drawMode && <DrawTools tools={TOOLS} value={tool} onPick={pickTool} />}
           </span>
         )}
-        <span className="compare-modes" role="group" aria-label="Compare mode">
+        <SegmentedControl className="compare-modes" aria-label="Compare mode" value={mode} onValueChange={(next) => next && setMode(next as CompareMode)}>
           {modes.map((m) => (
-            <button key={m.mode} className={mode === m.mode ? "mode-on" : "mode-off"} aria-pressed={mode === m.mode} title={m.title} onClick={() => setMode(m.mode)}>
+            <SegmentedControlItem key={m.mode} value={m.mode} className={mode === m.mode ? "mode-on" : "mode-off"} title={m.title}>
               {m.label}
-            </button>
+            </SegmentedControlItem>
           ))}
-        </span>
+        </SegmentedControl>
       </div>
       {mode === "diff" ? (
         <div className="compare-diff" ref={body}>

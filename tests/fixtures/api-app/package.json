@@ -1,0 +1,9 @@
+{
+  "name": "tiny-orders-api",
+  "private": true,
+  "type": "module",
+  "main": "src/server.mjs",
+  "scripts": {
+    "start": "node src/server.mjs"
+  }
+}

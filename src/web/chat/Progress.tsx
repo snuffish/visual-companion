@@ -55,13 +55,13 @@ export function Working(props: { messages: readonly UIMessage[]; results: Map<st
   const phase = phaseOf(props.messages, props.results, now - lastChange);
   const secs = Math.max(0, Math.floor((now - props.since) / 1000));
   return (
-    <div className="working" role="status">
+    <div className="working">
       <span className="dots" aria-hidden="true">
         <i />
         <i />
         <i />
       </span>
-      <span>{phase}…</span>
+      <span role="status">{phase}…</span>
       {secs >= 2 && <span className="elapsed">{elapsed(secs)}</span>}
       <button className="stop" onClick={props.onStop} title="Stop this turn (Esc in the message box)">
         Stop

@@ -5,7 +5,7 @@ A browser app on the Claude Agent SDK. Chat on the left; screens, questions with
 ![Visual Companion showing three header options with a recommendation and a slider](docs/images/screen.png)
 
 - [User guide](docs/guide.md): screens, comparing versions, build contracts and decision records, questions, approvals and handing back to the CLI.
-- [Skills](docs/skills.md): the `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:suggest`, `/vc:debug`, `/vc:onboard` and `/vc:testgap` commands, step by step.
+- [Skills](docs/skills.md): the `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:suggest`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade`, `/vc:schema`, `/vc:perf` and `/vc:api` commands, step by step.
 - [Writing a vc skill](docs/writing-skills.md): the shared parts and record tools a new `/vc:` skill is built on.
 - [Architecture](docs/architecture.md): how the server, the web app and the screen frames fit together, and the security model.
 
@@ -35,6 +35,7 @@ vc decisions [--all]                # print this repo's decision log
 vc decisions --records              # list the decision records in docs/decisions
 vc why <path[:line] | NNNN>         # the decision records behind a file, a line, or a number
 vc check [--base <ref>] [--url <u>] # decision records against the code, for CI (no token needed)
+vc mcp [--dir <project>]            # experimental: vc's cards and skills in another MCP Apps host (Claude desktop, VS Code), over stdio; --no-inbox keeps cards out of a running vc
 ```
 
 `vc --fork` continues a CLI session in the browser. Stop using the original terminal session after that. `vc --continue` picks up the last vc session of the current folder in place (the same session id, its trust answer and its screens); when vc stops it prints that command. After **⟲ Back to CLI** the terminal may be using the session, so `--continue` forks it instead; add `--force` to resume in place once the terminal is closed. **⟲ Back to CLI** denies anything still waiting, stops the turn and shows the `claude --resume` command to continue in a terminal.

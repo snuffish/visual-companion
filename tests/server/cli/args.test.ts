@@ -23,6 +23,7 @@ describe("server/args.ts vc", () => {
       decisions: null,
       why: null,
       check: null,
+      mcp: null,
     });
     expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
   });
@@ -31,6 +32,16 @@ describe("server/args.ts vc", () => {
     expect(parseArgs(["--permission-mode=plan"]).permissionMode).toBe("plan");
     expect(() => parseArgs(["--permission-mode", "bypassPermissions"])).toThrow(/must be one of/);
     expect(() => parseArgs(["--permission-mode", "dontAsk"])).toThrow(UsageError);
+  });
+  it("mcp is a subcommand with an optional --dir", () => {
+    expect(parseArgs(["mcp"]).mcp).toEqual({ dir: null, inbox: true });
+    const dir = tempDir();
+    expect(parseArgs(["mcp", "--dir", dir]).mcp).toEqual({ dir, inbox: true });
+    expect(parseArgs(["mcp", "--no-inbox", "--dir", dir]).mcp).toEqual({ dir, inbox: false });
+    expect(() => parseArgs(["mcp", "--dir", dir, "--dir", dir])).toThrow(UsageError);
+    expect(() => parseArgs(["mcp", "--dir", join(dir, "missing")])).toThrow(/is not a folder/);
+    expect(() => parseArgs(["mcp", "--port", "1"])).toThrow(/only --dir <path> and --no-inbox/);
+    expect(() => parseArgs(["mcp", "--dir"])).toThrow(UsageError);
   });
   it("doctor is a subcommand with no arguments", () => {
     expect(parseArgs(["doctor"]).doctor).toBe(true);

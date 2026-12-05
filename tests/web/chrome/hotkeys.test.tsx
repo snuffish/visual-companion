@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { detectPlatform } from "@tanstack/react-hotkeys";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/web/App";
+import "../setup-ui-sdk";
 
 const mac = detectPlatform() === "mac";
 /** Mod is Cmd on macOS and Ctrl elsewhere. */
@@ -16,7 +17,10 @@ const pressQuestion = () => press("?", "Slash", { shiftKey: true });
 
 describe("keyboard shortcuts", () => {
   beforeEach(() => localStorage.clear());
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it("? opens the cheat sheet with every app shortcut, Escape closes it", () => {
     render(<App connect={false} />);
@@ -53,9 +57,23 @@ describe("keyboard shortcuts", () => {
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
   });
 
-  it("F maximizes the screen by hiding the chat, F or Escape restores", () => {
-    const { container } = render(<App connect={false} />);
+  it("F maximizes the screen by hiding the chat, F or Escape restores", async () => {
+    // A started session: while Claude Code starts, the connecting overlay holds the view keys.
+    let push: (m: unknown) => void = () => {};
+    const ws = vi.fn(function (this: Record<string, unknown>) {
+      this.readyState = 1;
+      this.send = () => {};
+      this.close = () => {};
+      push = (m) => (this.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(m) });
+    });
+    vi.stubGlobal("WebSocket", Object.assign(ws, { OPEN: 1 }));
+    const { container } = render(<App />);
     const body = container.querySelector(".body")!;
+    press("f", "KeyF");
+    expect(body.classList.contains("max")).toBe(false);
+    await act(async () =>
+      push({ type: "hello", context: { cwd: "/r", forkOf: null, sessionId: null }, auth: "subscription", threadId: "t1", messages: [], cards: [], openScreens: [], busy: false, handover: null, stopped: false }),
+    );
     expect(body.classList.contains("max")).toBe(false);
     press("f", "KeyF");
     expect(body.classList.contains("max")).toBe(true);
@@ -82,6 +100,20 @@ describe("keyboard shortcuts", () => {
     expect(document.activeElement).not.toBe(field);
   });
 
+  it("Escape while recording cancels the recording and the sheet stays open", () => {
+    render(<App connect={false} />);
+    pressQuestion();
+    const change = screen.getByRole("button", { name: "Change shortcut for Back to CLI" });
+    fireEvent.click(change);
+    expect(change.textContent).toBe("Press keys…");
+    press("Escape", "Escape");
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
+    expect(change.textContent).not.toBe("Press keys…");
+    // Nothing is recording now: the next Escape closes the sheet.
+    press("Escape", "Escape");
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+  });
+
   it("records a new binding, rejects one in use and saves the rebinding", () => {
     render(<App connect={false} />);
     pressQuestion();
@@ -92,7 +124,7 @@ describe("keyboard shortcuts", () => {
     expect(change.textContent).toBe("Press keys…");
     press("k", "KeyK", mod);
     press("Enter", "Enter");
-    expect(screen.getByRole("status").textContent).toContain("Focus the message box");
+    expect(screen.getAllByRole("status").map((s) => s.textContent).join("\n")).toContain("Focus the message box");
     expect(localStorage.getItem("vc.hotkeys")).toBeNull();
 
     // Backspace drops the rejected step; Mod+Shift+L is free.

@@ -6,6 +6,8 @@ import { initialState, reduce, type State } from "../../../src/web/state/state";
 import { age, askerTag } from "../../../src/web/panes/Inbox";
 import type { ScreenCard, ServerMsg } from "../../../src/shared/protocol";
 import { screenDraftKey } from "../../../src/web/state/screen-draft";
+import { settle } from "@ui-sdk/core/testing";
+import "../setup-ui-sdk";
 
 afterEach(() => {
   cleanup();
@@ -94,6 +96,7 @@ describe("Inbox in the pane (D4)", () => {
     expect(button.textContent).toContain("2");
     expect(button.querySelector(".kbd")?.textContent).toBe("I");
     fireEvent.click(button);
+    await act(settle);
     const rows = within(screen.getByRole("listbox")).getAllByRole("option");
     expect(rows.map((r) => r.textContent)).toEqual(["a.htmlMain2 min", "b.htmlExplore the headerjust now"]);
     sessionStorage.setItem(screenDraftKey("t1", "a.html"), JSON.stringify({ state: { choices: ["x"] }, note: "" }));

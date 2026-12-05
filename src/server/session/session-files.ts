@@ -1,6 +1,7 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { nextVersion } from "../../shared/screen-versions.js";
 import type { ScreenLogLine } from "../screens/screen-log.js";
 
 const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}\.html$/;
@@ -53,7 +54,10 @@ export class SessionFiles {
   newScreenPath(file: string): string {
     if (!SCREEN_NAME.test(file)) throw new Error(`file must look like "layout-v2.html" (letters, digits, - and _), got "${file}"`);
     const path = join(this.content, file);
-    if (existsSync(path)) throw new Error(`${file} already exists; screens are never overwritten, use a new name such as ${file.replace(/\.html$/, "-v2.html")}`);
+    if (existsSync(path)) {
+      const next = nextVersion(file, (name) => existsSync(join(this.content, name)));
+      throw new Error(`${file} already exists; screens are never overwritten, use a new name such as ${next}`);
+    }
     return path;
   }
 

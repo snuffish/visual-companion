@@ -1,8 +1,8 @@
-import { useHotkey } from "@tanstack/react-hotkeys";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Markdown } from "@tanstack/markdown/react";
 import { isValidElement, useRef, useState, type AnchorHTMLAttributes, type HTMLAttributes } from "react";
-import { createPortal } from "react-dom";
-import { Kbd, OverlayScope } from "../chrome/Hotkeys";
+import { Kbd } from "../chrome/Hotkeys";
+import { AppDialog } from "../ui/AppDialog";
 
 /** Links open outside the app, never in place of it. */
 export function ExternalLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
@@ -21,7 +21,9 @@ function fenceLang(children: unknown): string | null {
 export function CodeBlock(props: HTMLAttributes<HTMLPreElement>) {
   const ref = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
+  /** The text last previewed; kept after close so the dialog can run its close and return focus. */
   const [preview, setPreview] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   const lang = fenceLang(props.children);
   const text = () => ref.current?.textContent ?? "";
   const copy = () => {
@@ -34,20 +36,17 @@ export function CodeBlock(props: HTMLAttributes<HTMLPreElement>) {
     <div className="code-block">
       <pre ref={ref} {...props} />
       <div className="code-actions">
-        <button type="button" onClick={() => setPreview(text())}>
+        <button type="button" onClick={() => {
+            setPreview(text());
+            setOpen(true);
+          }}>
           Preview
         </button>
         <button type="button" onClick={copy}>
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      {preview !== null &&
-        createPortal(
-          <OverlayScope scope="code-preview">
-            <CodePreview text={preview} lang={lang} onClose={() => setPreview(null)} />
-          </OverlayScope>,
-          document.body,
-        )}
+      <CodePreview text={preview ?? ""} lang={lang} open={open} onClose={() => setOpen(false)} />
     </div>
   );
 }
@@ -64,48 +63,65 @@ type Mode = "preview" | "code";
  * The block in a large modal. Markdown (a `md` fence, or one with no language) can switch between
  * rendered Preview and raw Code; other languages show Code only.
  */
-export function CodePreview({ text, lang, onClose }: { text: string; lang: string | null; onClose: () => void }) {
+export function CodePreview({ text, lang, open = true, onClose }: { text: string; lang: string | null; open?: boolean; onClose: () => void }) {
   const renderable = lang === null || MARKDOWN_LANGS.has(lang);
-  const [mode, setMode] = useState<Mode>(lang !== null && renderable ? "preview" : "code");
+  const initialMode: Mode = lang !== null && renderable ? "preview" : "code";
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [copied, setCopied] = useState(false);
-  useHotkey("Escape", onClose);
+  // CodeBlock keeps this mounted between opens: each open starts on the default tab, not "Copied".
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setMode(initialMode);
+      setCopied(false);
+    }
+  }
   const copy = () => void navigator.clipboard?.writeText(text).then(() => setCopied(true));
   const { frontmatter, body } = splitFrontmatter(text);
-  return (
-    <div className="shade" role="dialog" aria-modal="true" aria-label="File preview" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog code-preview">
-        <div className="code-preview-bar">
-          <span className="code-preview-lang">{lang ?? "text"}</span>
-          {renderable && (
-            <div className="seg" role="tablist" aria-label="View">
-              {(["preview", "code"] as const).map((m) => (
-                <button key={m} type="button" role="tab" aria-selected={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
-                  {m === "preview" ? "Preview" : "Code"}
-                </button>
-              ))}
-            </div>
-          )}
-          <button type="button" className="btn-ghost" onClick={copy}>
-            {copied ? "Copied" : "Copy"}
-          </button>
-          <button type="button" className="btn-ghost" onClick={onClose} autoFocus>
-            Close
-            <Kbd hotkey="Escape" />
-          </button>
-        </div>
-        <div className="code-preview-body">
-          {mode === "code" ? (
-            <pre className="code-preview-src">{text}</pre>
-          ) : (
-            <div className="md">
-              {frontmatter !== null && <pre className="code-preview-front">{frontmatter}</pre>}
-              <Markdown frontmatter={false} headingIds={false} components={{ a: ExternalLink }}>
-                {body}
-              </Markdown>
-            </div>
-          )}
-        </div>
-      </div>
+  const code = <pre className="code-preview-src">{text}</pre>;
+  const rendered = (
+    <div className="md">
+      {frontmatter !== null && <pre className="code-preview-front">{frontmatter}</pre>}
+      <Markdown frontmatter={false} headingIds={false} components={{ a: ExternalLink }}>
+        {body}
+      </Markdown>
     </div>
+  );
+  const bar = (
+    <div className="code-preview-bar">
+      <span className="code-preview-lang">{lang ?? "text"}</span>
+      {renderable && (
+        <TabsList className="seg" aria-label="View">
+          <TabsTab value="preview">Preview</TabsTab>
+          <TabsTab value="code">Code</TabsTab>
+        </TabsList>
+      )}
+      <button type="button" className="btn-ghost" onClick={copy}>
+        {copied ? "Copied" : "Copy"}
+      </button>
+      <button type="button" className="btn-ghost" onClick={onClose} autoFocus>
+        Close
+        <Kbd hotkey="Escape" />
+      </button>
+    </div>
+  );
+  return (
+    <AppDialog scope="code-preview" label="File preview" open={open} onOpenChange={(next) => !next && onClose()} className="code-preview">
+      {renderable ? (
+        <Tabs className="code-preview-tabs" value={mode} onValueChange={(next) => next && setMode(next as Mode)}>
+          {bar}
+          <div className="code-preview-body">
+            <TabsPanel value="preview">{rendered}</TabsPanel>
+            <TabsPanel value="code">{code}</TabsPanel>
+          </div>
+        </Tabs>
+      ) : (
+        <>
+          {bar}
+          <div className="code-preview-body">{code}</div>
+        </>
+      )}
+    </AppDialog>
   );
 }

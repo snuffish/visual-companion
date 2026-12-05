@@ -1,8 +1,9 @@
 import { useChat } from "@tanstack/ai-react";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import type { Card, ClientMsg } from "../shared/protocol";
 import type { LiveAnnotation, ScreenState } from "../shared/frame-protocol";
-import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
+import { createToaster, Toast, ToastAction, ToastClose, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
+import { RailSplit, useRailSplit } from "./panes/Splitter";
 import { HotkeysProvider, matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
 import { AppHotkeysRoot, Kbd, ShortcutsDialog } from "./chrome/Hotkeys";
 import { toolResults, Working } from "./chat/Progress";
@@ -10,13 +11,14 @@ import { useAttachments, type Attachments } from "./chat/attachments";
 import { appendQuote, QuoteButton, quoteBlock, useChatSelection, type QuoteSelection } from "./chat/Quote";
 import type { ContentPart } from "@tanstack/ai";
 import { ApprovalCardView } from "./chat/ApprovalCard";
-import { ChatItem, partText } from "./chat/ChatItem";
+import { ChatItem, finalReplies, partText } from "./chat/ChatItem";
 import { Composer } from "./chat/Composer";
 import { SubagentBar, SubagentPanel } from "./chat/Subagents";
 import { TrustCardView } from "./chat/TrustCard";
 import { BackToCliDialog } from "./chrome/BackToCliDialog";
 import { HandoverPage } from "./chrome/HandoverPage";
 import { TopBar } from "./chrome/TopBar";
+import { ConnectingOverlay } from "./chrome/ConnectingOverlay";
 import { ChatConnection } from "./state/chat-connection";
 import { HistoryPanel } from "./panes/HistoryPanel";
 import { clearScreenDraft, screenDraftKey } from "./state/screen-draft";
@@ -25,8 +27,13 @@ import { Connection, type Dropped } from "./state/connection";
 import { QuestionPrompt } from "./panes/QuestionPane";
 import { ACCEPT_KEY, ScreenPane, type ScreenPaneHandle } from "./panes/ScreenPane";
 import { LIVE_KEY, LivePane } from "./panes/LivePane";
+import type { SurfaceStore } from "./surfaces/surface-store";
+import { LazySurfaces } from "./surfaces/lazy";
+
+// The A2UI renderer is a chunk of its own, loaded with the first surface.
+const SurfacePane = lazy(() => import("./panes/SurfacePane").then((m) => ({ default: m.SurfacePane })));
 import { askerTag, InboxButton, INBOX_KEY } from "./panes/Inbox";
-import { contextLine, diffKey, inboxOrder, initialState, reduce, type State } from "./state/state";
+import { connectingState, contextLine, diffKey, inboxOrder, initialState, reduce, type State } from "./state/state";
 import { useAttention } from "./state/attention";
 import { AlertsToggle } from "./chrome/AlertsToggle";
 import { ContractChip } from "./chrome/ContractChip";
@@ -53,6 +60,7 @@ function Rail(props: {
   const { messages, sendMessage } = useChat({ connection: props.chatConn, threadId: props.threadId, live: true });
   const chatEnd = useRef<HTMLDivElement>(null);
   const results = useMemo(() => toolResults(messages), [messages]);
+  const replies = useMemo(() => finalReplies(messages, state.busy), [messages, state.busy]);
   const [since, setSince] = useState(() => Date.now());
   useEffect(() => {
     if (state.busy) setSince(Date.now());
@@ -130,6 +138,7 @@ function Rail(props: {
             live={state.busy && i === messages.length - 1}
             onRewind={canRewind && m.role === "user" ? () => rewind(m) : undefined}
             onOpenAgent={openAgent}
+            replies={replies}
           />
         ))}
         {state.cards.map((card: Card) =>
@@ -183,6 +192,8 @@ export function App({ connect = true }: { connect?: boolean }) {
 }
 
 const RAIL_HOTKEY_STEP = 48;
+const ERROR_TOAST = "error";
+const ARRIVED_TOAST = "screen-arrived";
 
 const DRAFT_KEY = "vc.draft.";
 
@@ -214,13 +225,19 @@ function AppBody({ connect }: { connect: boolean }) {
   const [state, dispatch] = useReducer(reduce, initialState);
   const [draft, setDraft] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const [railWidth, setRailWidth] = useRailWidth();
+  const split = useRailSplit();
+  const [toaster] = useState(() => createToaster());
+  useEffect(() => () => toaster.dismiss(), [toaster]);
   const conn = useRef<Connection | null>(null);
   const pane = useRef<ScreenPaneHandle>(null);
   // One ChatConnection per thread: after a session switch the old Rail must not swallow the new snapshot.
   const newChat = useCallback((threadId: string) => ({ threadId, conn: new ChatConnection((m) => conn.current?.send(m)) }), []);
   const chatRef = useRef(newChat(""));
   const [chatConn, setChatConn] = useState(chatRef.current.conn);
+  // A2UI surfaces (experimental): one processor for the tab, loaded with the first surface; a Button's action goes to the server.
+  const [surfaceStore, setSurfaceStore] = useState<SurfaceStore | null>(null);
+  const lazySurfaces = useRef<LazySurfaces | null>(null);
+  const surfaces = useCallback(() => (lazySurfaces.current ??= new LazySurfaces((action) => conn.current?.send({ type: "surface-action", action }), setSurfaceStore)), []);
   // Alerts start after the first hello; each hello (reconnects too) reseeds what was already seen.
   useAttention(state, state.hellos > 0);
 
@@ -234,6 +251,8 @@ function AppBody({ connect }: { connect: boolean }) {
         }
         if (m.type === "session-export" && m.html && m.name) downloadFile(m.name, m.html, "text/html");
         if (m.type === "session-export" && m.error) dispatch({ type: "error", message: `Export failed: ${m.error}` });
+        // The A2UI state lives in the store (mutable models); the reducer keeps only the surface cards.
+        surfaces().handle(m);
         dispatch(m.type === "session-export" ? { ...m, html: undefined } : m);
         // useChat applies the transcript and the live chunks; a hello is a fresh snapshot of the transcript.
         if (m.type === "hello") chatRef.current.conn.push({ type: "MESSAGES_SNAPSHOT", messages: m.messages, timestamp: Date.now() });
@@ -245,7 +264,7 @@ function AppBody({ connect }: { connect: boolean }) {
     conn.current = c;
     c.open();
     return () => c.close();
-  }, [connect, newChat]);
+  }, [connect, newChat, surfaces]);
 
   // The composer's text survives a reload: kept per session in this tab's sessionStorage.
   const draftThread = useRef("");
@@ -270,7 +289,7 @@ function AppBody({ connect }: { connect: boolean }) {
   }, [state.inbox, state.threadId]);
 
   /** A screen that arrived while another was open: it opens unless the user is mid-edit; then a toast names it. */
-  const [arrivedToast, setArrivedToast] = useState<{ id: string; text: string } | null>(null);
+  const arrivedId = useRef<string | null>(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   useEffect(() => {
     const a = state.arrived;
@@ -281,15 +300,22 @@ function AppBody({ connect }: { connect: boolean }) {
       dispatch({ type: "view-screen", id: a.id });
       return;
     }
-    setArrivedToast({ id: a.id, text: `${card.file} from ${askerTag(card.asker)} waits in the Inbox.` });
+    arrivedId.current = a.id;
+    toaster.info(`${card.file} from ${askerTag(card.asker)} waits in the Inbox.`, {
+      id: ARRIVED_TOAST,
+      duration: 6000,
+      action: { label: "Open", onAction: () => dispatch({ type: "view-screen", id: a.id }) },
+      onDismiss: () => {
+        if (arrivedId.current === a.id) arrivedId.current = null;
+      },
+    });
     // Read state through the arrival only: a later inbox change must not re-run this.
   }, [state.arrived]);
+  // The toast goes when its screen is gone from the inbox or is already in view.
   useEffect(() => {
-    if (!arrivedToast) return;
-    if (!state.inbox.some((c) => c.id === arrivedToast.id) || state.screen?.id === arrivedToast.id) return setArrivedToast(null);
-    const t = setTimeout(() => setArrivedToast(null), 6000);
-    return () => clearTimeout(t);
-  }, [arrivedToast, state.inbox, state.screen?.id]);
+    const id = arrivedId.current;
+    if (id && (!state.inbox.some((c) => c.id === id) || state.screen?.id === id)) toaster.dismiss(ARRIVED_TOAST);
+  }, [state.inbox, state.screen?.id, toaster]);
   const inboxItems = useMemo(() => inboxOrder(state.inbox), [state.inbox]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -309,11 +335,11 @@ function AppBody({ connect }: { connect: boolean }) {
   // A switch (or a new session) arrives as a hello with a new thread id: that ends the panel's job.
   useEffect(() => setHistoryOpen(false), [state.threadId]);
 
+  // One error toast, replaced by id. It stays until the user closes it (or the error clears).
   useEffect(() => {
-    if (!state.error) return;
-    const t = setTimeout(() => dispatch({ type: "dismiss-error" }), 6000);
-    return () => clearTimeout(t);
-  }, [state.error]);
+    if (!state.error) return void toaster.dismiss(ERROR_TOAST);
+    toaster.error(state.error, { id: ERROR_TOAST, duration: Infinity, onDismiss: () => dispatch({ type: "dismiss-error" }) });
+  }, [state.error, toaster]);
 
   const [quote, setQuote] = useState<QuoteSelection | null>(null);
   /** The screen fills the window: the chat rail is hidden until restored. */
@@ -415,16 +441,39 @@ function AppBody({ connect }: { connect: boolean }) {
   const [comparing, setComparing] = useState<{ before: string; after: string } | null>(null);
   /** The Live pane is in view (the user's running app); the screen stays mounted underneath. */
   const [liveOpen, setLiveOpen] = useState(false);
+  /** The surfaces pane is in view (A2UI, experimental), and which surface; the screen stays mounted underneath. */
+  const [surfacesOpen, setSurfacesOpen] = useState(false);
+  const [surfacePick, setSurfacePick] = useState<string | null>(null);
   // A new screen from Claude takes the pane back.
   useEffect(() => {
     setViewing(null);
     setComparing(null);
     setLiveOpen(false);
+    setSurfacesOpen(false);
   }, [state.screen?.id]);
   // Claude opening an app (open_live) brings the Live pane up; a closed app leaves it as it is.
   useEffect(() => {
-    if (state.liveRaised) setLiveOpen(true);
+    if (state.liveRaised) {
+      setLiveOpen(true);
+      setSurfacesOpen(false);
+    }
   }, [state.liveRaised]);
+  // Claude showing a surface brings the surfaces pane up on it; the last one closing puts it away.
+  useEffect(() => {
+    if (!state.surfaceRaised) return;
+    setSurfacePick(state.surfaceRaised.id);
+    setSurfacesOpen(true);
+    setLiveOpen(false);
+  }, [state.surfaceRaised]);
+  useEffect(() => {
+    if (!state.surfaces.length) setSurfacesOpen(false);
+  }, [state.surfaces.length]);
+  const openSurfaces = state.surfaces.length
+    ? () => {
+        setSurfacesOpen(true);
+        setLiveOpen(false);
+      }
+    : undefined;
   const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
   const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
   const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
@@ -440,7 +489,8 @@ function AppBody({ connect }: { connect: boolean }) {
   const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
   const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
   const compareAfter = comparing ? state.screens.find((s) => s.id === comparing.after) : undefined;
-  const inCompare = Boolean(compareBefore && compareAfter) && !liveOpen;
+  const showSurfaces = surfacesOpen && !liveOpen && state.surfaces.length > 0 && surfaceStore !== null;
+  const inCompare = Boolean(compareBefore && compareAfter) && !liveOpen && !showSurfaces;
   const nav =
     shownIndex >= 0
       ? {
@@ -454,15 +504,14 @@ function AppBody({ connect }: { connect: boolean }) {
   // App shortcuts. Each overlay mounts an exclusive hotkey scope, which suspends these while it is open.
   const [showShortcuts, setShowShortcuts] = useState(false);
   const hotkeys = useAppHotkeys();
-  const inApp = !state.handover;
+  // While Claude Code starts (or did not), the overlay covers the body: it is inert, and its keys wait too.
+  const connecting = connectingState(state);
+  const inApp = !state.handover && !connecting;
   const scrollChat = (top: boolean) => {
     const chat = chatRoot();
     chat?.scrollTo?.({ top: top ? 0 : chat.scrollHeight });
   };
-  const resizeRail = (delta: number) => {
-    const total = document.querySelector(".body")?.clientWidth || window.innerWidth;
-    setRailWidth(clampRail(railWidth + delta, total));
-  };
+  const resizeRail = (delta: number) => split.nudge(delta);
   useHotkey(hotkeys["chat.focus"], focusChat, { enabled: inApp && live && Boolean(state.threadId) });
   useHotkey(hotkeys["chat.stop"], () => send({ type: "interrupt" }), { enabled: inApp && state.busy });
   useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
@@ -477,8 +526,8 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp });
-  useHotkey("Escape", () => setMaximized(false), { enabled: inApp && maximized });
-  useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: inApp && !state.stopped });
+  useHotkey("Escape", () => setMaximized(false), { enabled: inApp && maximized, preventDefault: false });
+  useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: !state.handover && !state.stopped });
   useHotkey(hotkeys["app.shortcuts"], () => setShowShortcuts(true));
   useHotkey(hotkeys["field.leave"], () => {
     const el = document.activeElement;
@@ -516,6 +565,7 @@ function AppBody({ connect }: { connect: boolean }) {
         auth={state.auth}
         stopped={state.stopped}
         handedOver={Boolean(state.handover)}
+        starting={Boolean(connecting)}
         connected={state.connected}
         unreachable={state.unreachable}
         backPressed={confirming}
@@ -544,28 +594,33 @@ function AppBody({ connect }: { connect: boolean }) {
       {state.handover ? (
         <HandoverPage handover={state.handover} />
       ) : (
-        <div className={maximized ? "body max" : "body"} style={{ "--rail-w": `${railWidth}px` } as CSSProperties}>
-          {state.threadId ? (
-            <Rail
-              key={state.threadId}
-              threadId={state.threadId}
-              chatConn={chatConn}
-              state={state}
-              draft={draft}
-              setDraft={setDraft}
-              live={live}
-              send={send}
-              sendScreen={sendScreen}
-              attachments={attachments}
-              focusSignal={focusSignal}
-            />
-          ) : (
-            <div className="rail">
-              <div className="chat" />
-              <Composer disabled value="" onChange={() => {}} onSend={() => {}} />
-            </div>
-          )}
-          <Splitter width={railWidth} onChange={setRailWidth} />
+        // inert: no clicks, focus or keys reach the chat, the composer or the pane until Claude Code is ready.
+        <div className={maximized ? "body max" : "body"} inert={Boolean(connecting)}>
+          <RailSplit
+            split={split}
+            rail={
+              state.threadId ? (
+                <Rail
+                  key={state.threadId}
+                  threadId={state.threadId}
+                  chatConn={chatConn}
+                  state={state}
+                  draft={draft}
+                  setDraft={setDraft}
+                  live={live}
+                  send={send}
+                  sendScreen={sendScreen}
+                  attachments={attachments}
+                  focusSignal={focusSignal}
+                />
+              ) : (
+                <div className="rail">
+                  <div className="chat" />
+                  <Composer disabled value="" onChange={() => {}} onSend={() => {}} />
+                </div>
+              )
+            }
+          >
           <HotkeysProvider scope="pane">
             <PaneHotkeys
               enabled={inApp && !state.stopped}
@@ -586,9 +641,10 @@ function AppBody({ connect }: { connect: boolean }) {
               onEvent={onScreenEvent}
               onSelection={onScreenSelection}
               nav={previewed ? undefined : nav}
-              hidden={previewed !== null || inCompare || liveOpen}
+              hidden={previewed !== null || inCompare || liveOpen || showSurfaces}
               onCompare={openCompare}
               onLive={() => setLiveOpen(true)}
+              onSurfaces={openSurfaces}
               onMaximize={() => setMaximized((m) => !m)}
               onFrameKey={onFrameKey}
               maximized={maximized}
@@ -639,7 +695,24 @@ function AppBody({ connect }: { connect: boolean }) {
               onOpenRecord={openRecord}
             />
           )}
-          {previewed && !inCompare && !liveOpen && (
+          {showSurfaces && (
+            <Suspense fallback={<div className="pane" />}>
+              <SurfacePane
+                store={surfaceStore}
+                surfaces={state.surfaces}
+                current={surfacePick}
+                onPick={setSurfacePick}
+                onClose={(id) => send({ type: "close-surface", id })}
+                onExit={() => setSurfacesOpen(false)}
+                exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Hide"}
+                sent={state.surfaceSent}
+                disabled={!live || !state.connected}
+                onMaximize={() => setMaximized((m) => !m)}
+                maximized={maximized}
+              />
+            </Suspense>
+          )}
+          {previewed && !inCompare && !liveOpen && !showSurfaces && (
             <ScreenPane
               key={previewed.id}
               onCompare={openCompare}
@@ -656,7 +729,7 @@ function AppBody({ connect }: { connect: boolean }) {
               preview={{ onExit: () => setViewing(null), exitLabel: active ? "Back to the current screen" : "Close" }}
             />
           )}
-          {!active && !previewed && !liveOpen && (
+          {!active && !previewed && !liveOpen && !showSurfaces && (
             <div className="pane">
               <div className="pane-empty">
                 {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
@@ -681,10 +754,26 @@ function AppBody({ connect }: { connect: boolean }) {
                     <Kbd hotkey={LIVE_KEY} />
                   </button>
                 )}
+                {openSurfaces && (
+                  <button className="btn-ghost step-back" title="The surfaces Claude showed (experimental)" onClick={openSurfaces}>
+                    ◧ Surfaces ({state.surfaces.length})
+                  </button>
+                )}
               </div>
             </div>
           )}
+          </RailSplit>
         </div>
+      )}
+      {connecting && (
+        <ConnectingOverlay
+          state={connecting}
+          context={contextLine(state.context, state.handover)}
+          connected={state.hellos > 0}
+          error={state.authError}
+          sessionKey={state.threadId}
+          onBack={() => setConfirming(true)}
+        />
       )}
       {quote && !state.handover && <QuoteButton at={quote} onQuote={insertQuote} onDismiss={dismissQuote} />}
       {confirming && !state.handover && (
@@ -714,24 +803,15 @@ function AppBody({ connect }: { connect: boolean }) {
           openRecord={historyRecord}
         />
       )}
-      {state.error && (
-        <div className="error-toast" role="alert" onClick={() => dispatch({ type: "dismiss-error" })}>
-          {state.error}
-        </div>
-      )}
-      {arrivedToast && !state.error && (
-        <div
-          className="info-toast"
-          role="status"
-          title="Open it now"
-          onClick={() => {
-            dispatch({ type: "view-screen", id: arrivedToast.id });
-            setArrivedToast(null);
-          }}
-        >
-          {arrivedToast.text}
-        </div>
-      )}
+      <ToastRegion toaster={toaster} side="bottom" align="end" aria-label="Notifications">
+        {(item) => (
+          <Toast>
+            <ToastTitle />
+            {item.action && <ToastAction data-variant="solid" />}
+            {item.type === "error" && <ToastClose aria-label="Dismiss" />}
+          </Toast>
+        )}
+      </ToastRegion>
     </div>
   );
 }

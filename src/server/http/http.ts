@@ -224,6 +224,9 @@ export class AppServer {
     if (path === "/api/vc" && this.opts.cliShow) return this.send(res, 200, plainHeaders("application/json; charset=utf-8"), JSON.stringify({ pid: this.opts.cliShow.pid }));
 
     if (path === "/") {
+      // Screen frames and the live port load from 127.0.0.1. Under a page on localhost the browser marks those
+      // loads cross-site and the live port refuses them (liveRequestAllowed), so the app moves to 127.0.0.1 too.
+      if (req.headers.host === `localhost:${this.port}`) return this.send(res, 308, { ...plainHeaders(), Location: `http://${HOST}:${this.port}${url}` }, "");
       const index = join(this.opts.webDist, "index.html");
       if (!existsSync(index)) return this.send(res, 500, plainHeaders(), "dist/web is missing: run `npm run build` in the visual-companion project.");
       return this.send(res, 200, this.appHeaders("text/html; charset=utf-8"), readFileSync(index));

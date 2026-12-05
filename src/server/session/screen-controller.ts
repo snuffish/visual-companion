@@ -59,7 +59,7 @@ export class ScreenController {
       const own = readResultsLog(files.dir).filter((l) => typeof l.session === "string" && sessions.has(l.session));
       const mix = pendingMix([...files.inherited, ...own]);
       if (!mix || !insideProject(target, context.cwd, [files.root])) return {};
-      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: mixGateReason(mix) } };
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: mixGateReason(mix, (name) => files.hasScreen(name)) } };
     } catch (e) {
       process.stderr.write(`vc: the mixed-pick check failed, so the edit goes through: ${(e as Error).message}\n`);
       return {};

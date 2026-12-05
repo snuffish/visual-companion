@@ -9,6 +9,7 @@ import { installComments } from "./comments";
 import { installDraw } from "./draw";
 import type { RuntimeCtx } from "./dom";
 import { describeElement } from "./live-element";
+import { installRouting } from "./live-route";
 
 export type LivePost = (m: LiveMsg) => void;
 
@@ -312,6 +313,10 @@ export function installLive(doc: Document, post: LivePost, load = Math.random().
 
 if (typeof window !== "undefined" && window.parent !== window && !(window as { __vcLive?: boolean }).__vcLive) {
   (window as { __vcLive?: boolean }).__vcLive = true;
+  // Now, while this script runs and before the app's own: calls to its other local servers go through
+  // the live port (data-app-origin, set by the live port, is the app's real origin).
+  const appOrigin = (document.currentScript as HTMLScriptElement | null)?.dataset.appOrigin;
+  if (appOrigin) installRouting(window, appOrigin);
   const start = () => installLive(document, (m) => window.parent.postMessage(m, "*"));
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

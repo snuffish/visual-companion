@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_USAGE, type SessionSummary } from "../../../src/shared/protocol";
+import "../setup-ui-sdk";
 import { ago, filterSessions, groupByFolder, groupByTime, HistoryPanel, talkOnly } from "../../../src/web/panes/HistoryPanel";
 import { AppHotkeysRoot } from "../../../src/web/chrome/Hotkeys";
 import { initialState, reduce, type Action } from "../../../src/web/state/state";
@@ -109,7 +110,7 @@ describe("HistoryPanel", () => {
 
   it("lists by time with a folder chip, blue for this folder; the folder menu narrows and hides the chips", () => {
     panel();
-    expect(screen.getByRole("button", { name: /Today/ })).toBeTruthy();
+    expect(header("Today").getAttribute("role")).toBe("treeitem");
     expect(titles()).toEqual(["Other project work", "This one"]);
     expect([...document.querySelectorAll(".history-list .history-chip.here")].map((e) => e.textContent)).toEqual(["here"]);
     expect(screen.getByText("this session")).toBeTruthy();
@@ -118,26 +119,27 @@ describe("HistoryPanel", () => {
     expect(document.querySelector(".history-list .history-chip")).toBeNull();
   });
 
-  it("New session calls back and names the folder; Escape closes", () => {
+  it("New session calls back and names the folder; Escape closes", async () => {
     const props = panel();
     const add = screen.getByRole("button", { name: "New session" });
     expect(add.getAttribute("title")).toBe("New session in here");
     fireEvent.click(add);
     expect(props.onNew).toHaveBeenCalled();
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
-    expect(props.onClose).toHaveBeenCalled();
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
   });
 
-  it("Escape in the search box clears typed words first, then closes", () => {
+  it("Escape in the search box clears typed words first, then closes", async () => {
     const props = panel({ matches: { query: "zzz", matches: [] } });
-    expect(document.activeElement).toBe(box());
+    await waitFor(() => expect(document.activeElement).toBe(box()));
     fireEvent.change(box(), { target: { value: "zzz" } });
     expect(screen.getByText(/No sessions match “zzz”/)).toBeTruthy();
     fireEvent.keyDown(box(), { key: "Escape", code: "Escape" });
     expect(props.onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "History" })).toBeTruthy();
     expect((box() as HTMLInputElement).value).toBe("");
     fireEvent.keyDown(box(), { key: "Escape", code: "Escape" });
-    expect(props.onClose).toHaveBeenCalled();
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
   });
 
   it("says when there are no sessions at all", () => {
@@ -167,15 +169,16 @@ describe("HistoryPanel", () => {
   it("folds and unfolds a time group; Older starts folded with its count", () => {
     const old: SessionSummary = { sessionId: C, title: "Ancient", cwd: "/p/here", lastModified: now - 60 * 86_400_000, gitBranch: null, screens: 0 };
     panel({ sessions: [...sessions, old] });
-    const older = screen.getByRole("button", { name: /Older/ });
+    const older = header("Older");
     expect(older.getAttribute("aria-expanded")).toBe("false");
     expect(older.textContent).toContain("1");
     expect(screen.queryByText("Ancient")).toBeNull();
-    const today = screen.getByRole("button", { name: /Today/ });
-    fireEvent.click(today);
+    const today = header("Today");
+    const label = (g: HTMLElement) => g.querySelector<HTMLElement>(".history-group-toggle")!;
+    fireEvent.click(label(today));
     expect(screen.queryByText("Other project work")).toBeNull();
     expect(today.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(today);
+    fireEvent.click(label(today));
     expect(screen.getByText("Other project work")).toBeTruthy();
   });
 
@@ -183,10 +186,11 @@ describe("HistoryPanel", () => {
   const down = (el: Element) => key(el, "ArrowDown");
   const up = (el: Element) => key(el, "ArrowUp");
   const itemOf = (id: string) => document.querySelector<HTMLElement>(`.history-item[data-session-id="${id}"]`)!;
-  const header = (name: string) => document.querySelector<HTMLElement>(`.history-group-toggle[data-group="${name}"]`)!;
+  const header = (name: string) => document.querySelector<HTMLElement>(`.history-group[data-group="${name}"]`)!;
 
   it("Up and Down walk headers and sessions from the search box and preview each session", () => {
     const props = panel();
+    box().focus();
     // From nothing Down picks the first session: Other project work (B), then This one (A).
     down(box());
     expect(props.onPreview).toHaveBeenLastCalledWith(B);
@@ -197,7 +201,7 @@ describe("HistoryPanel", () => {
     up(box());
     up(box());
     // Up from the first session lands on the Today header; the preview stays.
-    expect(header("Today").classList.contains("cursor")).toBe(true);
+    expect(header("Today").querySelector(".history-group-toggle")?.classList.contains("cursor")).toBe(true);
     expect(props.onPreview).toHaveBeenCalledTimes(3);
     expect(document.activeElement).toBe(box());
     expect(props.onContinue).not.toHaveBeenCalled();
@@ -212,18 +216,20 @@ describe("HistoryPanel", () => {
     expect(document.activeElement).toBe(itemOf(B));
   });
 
-  it("Left folds the picked session's group onto its header; Right unfolds it and picks its first session", () => {
+  it("in the tree, Left goes to the group header and folds it; Right unfolds it and enters its first session", () => {
     const props = panel();
     itemOf(A).focus();
     fireEvent.click(itemOf(A));
     key(itemOf(A), "ArrowLeft");
-    expect(titles()).toEqual([]);
     expect(document.activeElement).toBe(header("Today"));
+    key(header("Today"), "ArrowLeft");
+    expect(titles()).toEqual([]);
     expect(header("Today").getAttribute("aria-expanded")).toBe("false");
     key(header("Today"), "ArrowRight");
     expect(header("Today").getAttribute("aria-expanded")).toBe("true");
-    expect(props.onPreview).toHaveBeenLastCalledWith(B);
+    key(header("Today"), "ArrowRight");
     expect(document.activeElement).toBe(itemOf(B));
+    expect(props.onPreview).toHaveBeenLastCalledWith(B);
   });
 
   it("Left and Right leave the search box's caret alone while searching", () => {
@@ -249,6 +255,7 @@ describe("HistoryPanel", () => {
 
   it("Enter in the search box moves to the picked session, never continuing it", () => {
     const props = panel();
+    box().focus();
     down(box());
     enter(box());
     expect(props.onContinue).not.toHaveBeenCalled();
@@ -260,6 +267,7 @@ describe("HistoryPanel", () => {
 
   it("Enter in the search box with nothing picked picks the first match; the session it is in never continues", () => {
     const props = panel();
+    box().focus();
     fireEvent.change(box(), { target: { value: "this" } });
     enter(box());
     expect(props.onPreview).toHaveBeenLastCalledWith(A);
@@ -296,15 +304,16 @@ describe("HistoryPanel", () => {
   it("Talk only hides tool calls, says so when nothing is left, and is remembered", () => {
     panel({ preview: toolsOnly });
     fireEvent.click(screen.getByText("Other project work"));
-    expect(screen.getByRole("button", { name: "Talk only" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radiogroup", { name: "Show" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Talk only" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("Only tool calls in this session. Switch to All to see them.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(screen.getByRole("radio", { name: "All" }));
     expect(document.querySelector(".history-chat .msg-tool")).not.toBeNull();
     expect(localStorage.getItem("vc.history.talkOnly")).toBe("false");
     cleanup();
     panel({ preview: toolsOnly });
     fireEvent.click(screen.getByText("Other project work"));
-    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radio", { name: "All" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("shows a failed preview with Try again, which asks again", () => {

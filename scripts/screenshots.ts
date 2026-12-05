@@ -22,6 +22,12 @@ import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
 import * as testgap from "../tests/e2e/testgap-screens.js";
+import { CAUSES_REC, causesScreen, FACTORS, INCIDENT, TITLE, timelineEvents, timelineScreen } from "../tests/e2e/postmortem-screens.js";
+import { batches, CARD_INFO, packages, packagesPage, planScreen, type Outdated } from "../tests/e2e/upgrade-screens.js";
+import { CHANGES, CHANGES_WHY, changesScreen, LANES as SCHEMA_LANES, MAP_WHY as SCHEMA_WHY, mapScreen as schemaMap, TABLES } from "../tests/e2e/schema-screens.js";
+import { execFileSync } from "node:child_process";
+import { CHECK, IDEAS, IDEAS_WHY, ideasScreen } from "../tests/e2e/perf-screens.js";
+import { atPort, checkBoard, CHECKS, DESIGN_WHY, DESIGNS, FIRST_RUN, LABELS, optionsScreen, RESOURCE } from "../tests/e2e/api-screens.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "docs", "images");
@@ -338,6 +344,13 @@ async function startApp(): Promise<string> {
   await new Promise<void>((r) => appServer!.listen(0, "127.0.0.1", () => r()));
   return `http://localhost:${(appServer.address() as AddressInfo).port}/account`;
 }
+
+/** The /vc:upgrade fixture's outdated packages, as its e2e reads them. */
+const upgradePkgs = () => {
+  const fixture = join(root, "tests", "fixtures", "upgrade-repo");
+  const outdated = JSON.parse(readFileSync(join(fixture, "canned", "npm-outdated.json"), "utf8")) as Outdated;
+  return packages(outdated, (JSON.parse(readFileSync(join(fixture, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies);
+};
 
 const intro = (hub: Hub, brief: string, reply: string, tools: string[] = []) => {
   hub.setAuth("subscription");
@@ -858,6 +871,190 @@ const STAGES: Stage[] = [
     },
   },
   {
+    name: "skill-postmortem",
+    setup: (hub) => {
+      intro(hub, "/vc:postmortem checkout-prices", "The timeline is on screen: the commits, deploy tags, your log and the alert, by time in UTC. Correct anything in place with Edit.", [
+        "Bash git log --since=2026-11-20T13:09Z --until=2026-11-20T14:36Z",
+      ]);
+      void hub.screens.show(`postmortem-${INCIDENT}-timeline.html`, timelineScreen(TITLE, timelineEvents({ badSha: "d5c87f5", revertSha: "bab63fe", tag1: "deploy-2026-11-20.1", tag2: "deploy-2026-11-20.2" })));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await page.getByRole("button", { name: "✏ Edit", exact: true }).click();
+      await frame.locator("#t4-time").click();
+      await page.keyboard.press("End");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("2");
+      await page.keyboard.press("Enter");
+      await frame.locator("body").press("Escape");
+      await frame.locator('textarea[name="missing"]').fill("14:20 Support reported customers charged the old price");
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-postmortem-causes",
+    setup: (hub) => {
+      intro(hub, "/vc:postmortem checkout-prices", "The causes are on screen: the events above, three factors below with my weights. f1 looks like the root. Draw an arrow from a cause to what it caused.");
+      const events = timelineEvents({ badSha: "d5c87f5", revertSha: "bab63fe", tag1: "deploy-2026-11-20.1", tag2: "deploy-2026-11-20.2" })
+        .filter((e) => [1, 3, 4, 6, 7].includes(e.k))
+        .map((e) => (e.k === 4 ? { ...e, time: "14:12" } : e));
+      void hub.screens.show(`postmortem-${INCIDENT}-causes.html`, causesScreen(TITLE, events, FACTORS, CAUSES_REC));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="f1-root"]').click();
+      await frame.locator("#l-events").scrollIntoViewIfNeeded();
+      await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
+      await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
+      const from = (await frame.locator("#t1").boundingBox())!;
+      const to = (await frame.locator("#f1 > h3.wf-title").boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height - 8);
+      await page.mouse.down();
+      await page.mouse.move(to.x + 160, to.y + to.height / 2, { steps: 8 });
+      await page.mouse.up();
+      await frame.locator(".vc-box-note textarea").fill("this commit brought the cache");
+      await page.getByRole("button", { name: /Drawing/ }).click();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-upgrade",
+    setup: (hub) => {
+      intro(hub, "/vc:upgrade", "Four packages are outdated: one patch, two minor, one major. Their cards are on screen; express 5 breaks two lines here.", ["Bash npm outdated --json", "Bash gh api repos/expressjs/express/releases"]);
+      void hub.screens.show("upgrade-plan-p1.html", packagesPage(1, 1, upgradePkgs().map((p) => [p, CARD_INFO[p.name]!])));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="u1-batch"]').click();
+      await frame.locator('[data-choice="u2-upgrade"]').click();
+      await frame.locator("#u2").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-upgrade-plan",
+    setup: (hub) => {
+      intro(hub, "/vc:upgrade", "The plan is on screen: two batches with their exact commands. Send runs them as shown.");
+      const pkgs = upgradePkgs();
+      void hub.screens.show("upgrade-plan-run.html", planScreen(batches(pkgs, ["u1-batch", "u2-upgrade", "u3-pin", "u4-batch"]), ["npm test"]));
+    },
+  },
+  {
+    name: "skill-schema",
+    setup: (hub) => {
+      intro(hub, "/vc:schema", "The data model is on screen: one lane per schema, one box per table with its columns and keys, relations as lines. Comment on a column, or draw an arrow to move it.", [
+        "Bash git ls-files | rg '\\.prisma$|migrations/.+\\.sql$'",
+        "Read prisma/schema.prisma",
+        "Read migrations/001_reporting.sql",
+      ]);
+      void hub.screens.show("schema-all-map.html", schemaMap("The data model of tiny-shop-db", SCHEMA_LANES, TABLES, SCHEMA_WHY));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await frame.locator("#n-daily-sales--revenue-cents").click();
+      await frame.locator(".vc-comment textarea").fill("Can this overflow?");
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
+      await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
+      const from = (await frame.locator("#n-order--shipping-street").boundingBox())!;
+      const session = (await frame.locator("#n-session").boundingBox())!;
+      await page.mouse.move(from.x + 40, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(session.x + session.width / 2, session.y + session.height + 70, { steps: 8 });
+      await page.mouse.up();
+      await frame.locator(".vc-box-note textarea").fill("The address belongs with the user");
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-schema-changes",
+    setup: (hub) => {
+      intro(hub, "/vc:schema", "Three changes are on screen, each with its draft migration, the code that reads the columns and the risk. Nothing runs: the SQL goes in the record.");
+      void hub.screens.show("schema-all-changes.html", changesScreen(CHANGES_WHY, CHANGES));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="c1-do"]').click();
+      await frame.locator('[data-choice="c2-do"]').click();
+      await frame.locator('[data-choice="c3-drop"]').click();
+      await frame.locator('textarea[name="c3-note"]').fill("Revenue per day stays far below that");
+      await frame.locator("#c1 .wf-title").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-perf",
+    setup: (hub) => {
+      intro(hub, "/vc:perf npm run report", "The profile is on screen as a flame graph: each box a function, as wide as its share of the time. Comment on a box to ask about it.", [
+        "Bash mkdir -p /tmp/vc-perf-report/base && for i in $(seq 1 3); do node --cpu-prof --cpu-prof-dir=/tmp/vc-perf-report/base report.js; done",
+        "Bash node src/plugin/skills/perf/flame.mjs /tmp/vc-perf-report/base/*.cpuprofile --own . --title 'npm run report'",
+      ]);
+      // The skill's own helper on the fixture's checked-in profile.
+      const flame = join(root, "src", "plugin", "skills", "perf", "flame.mjs");
+      const profile = join(root, "tests", "fixtures", "perf-app", "report.cpuprofile");
+      void hub.screens.show("perf-report-flame.html", execFileSync(process.execPath, [flame, profile, "--own", "/work/sales-report", "--title", "npm run report"], { encoding: "utf8" }));
+    },
+    after: async (page) => {
+      await page.getByRole("button", { name: /Comment/ }).click();
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[title^="(garbage collector)"] > .wf-fl').click();
+      await frame.locator(".vc-comment textarea").fill("Expected: it is the rows we build");
+      await page.getByRole("button", { name: /Comment/ }).click();
+    },
+  },
+  {
+    name: "skill-perf-ideas",
+    setup: (hub) => {
+      intro(hub, "/vc:perf npm run report", "Two ideas are on screen, each with its diff and my guess at its gain and cost. Send applies the diffs you mark Try and profiles again.");
+      void hub.screens.show("perf-report-ideas.html", ideasScreen(IDEAS_WHY, IDEAS, CHECK));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="i1-try"]').click();
+      await frame.locator('[data-choice="i2-drop"]').click();
+      await frame.locator('textarea[name="i2-note"]').fill("The keys may get letters later");
+      await frame.locator("#i1 pre").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-api",
+    setup: (hub) => {
+      intro(hub, "/vc:api orders: page GET /orders, at most 50 per page", "Three designs are on screen, one block per endpoint. Take an endpoint from another design with its Use this button.", [
+        "Read openapi.json",
+        "Bash rg -l /orders --glob '!src/**' .",
+      ]);
+      void hub.screens.show("api-orders-options.html", optionsScreen(RESOURCE, LABELS, DESIGNS, DESIGN_WHY));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="a"] h3').first().click();
+      await frame.locator("#post-orders-b").hover();
+      await frame.locator("#post-orders-b .vc-part-use").click();
+      await frame.locator('[data-choice="a"]').scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-api-check",
+    setup: (hub) => {
+      intro(hub, "/vc:api orders: page GET /orders, at most 50 per page", "The check board is on screen: each request of the plan against the build on 127.0.0.1, one row per contract row. GET /orders?limit=51 should be a 400.", [
+        "Bash PORT=0 npm start",
+        "Bash curl -sS -X GET -w '\\n%{http_code}' http://127.0.0.1:41873/orders?limit=2",
+      ]);
+      const checks = atPort(CHECKS, "41873").map((c, i) => ({ ...c, got: FIRST_RUN[i] }));
+      void hub.screens.show("api-orders-check.html", checkBoard(RESOURCE, checks), undefined, { wait: false });
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="c1-fix"]').click();
+      await frame.locator('textarea[name="c1-note"]').fill("51 must be a 400");
+      await frame.locator("#c1").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
     name: "rank",
     setup: (hub) => {
       intro(hub, "Help me order the dashboard widgets", "On screen: the four widgets as a ranked list next to a live mockup.");
@@ -934,6 +1131,8 @@ async function main(): Promise<void> {
       server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "dist", "web"), runtimeDist: join(root, "dist", "runtime") });
       hub.configure({ frameCss: () => server!.frameCss() });
       await server.listen(0);
+      // A started session: until auth is "subscription" the connecting overlay covers the page.
+      hub.setAuth("subscription");
       await stage.setup(hub, server);
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
       await page.goto(server.url);
