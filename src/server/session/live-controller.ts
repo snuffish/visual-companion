@@ -2,7 +2,7 @@ import { CAPS, type ClientMsg, type ImageInput, type LiveCard, type LiveWhyRecor
 import { repoRoot } from "../decisions/decision-record.js";
 import { liveWhyBySource, liveWhyCandidates } from "../decisions/live-why.js";
 import { checkAnnotation, LIVE_MAX_ANNOTATIONS, type LiveAnnotation, type LiveDrawing } from "../../shared/live-protocol.js";
-import { checkLiveUrl, loopbackKey } from "../live/live-proxy.js";
+import { checkLiveUrl, loopbackKey, type RouteGate } from "../live/live-proxy.js";
 import { LIVE_MAX_CROPS, liveNotesText } from "../live/live-notes.js";
 import type { CroppedDrawings } from "../screens/drawings.js";
 import { checkImages } from "./caps.js";
@@ -11,11 +11,13 @@ import type { Client } from "./hub-types.js";
 
 /** What the Live pane needs from the live port and the app (wired in main once the server listens). */
 export type LiveDeps = {
-  proxy: { setTarget: (url: URL | null) => void; frameUrl: (url: URL) => string; readonly origin: string };
+  proxy: { setTarget: (url: URL | null) => void; frameUrl: (url: URL) => string; readonly origin: string; setRouteGate?: (gate: RouteGate | null) => void };
   /** vc's own ports: never opened. */
   reservedPorts: () => number[];
   /** Approval card for a new origin; true when the user allows it. */
   askOrigin: (origin: string) => Promise<boolean>;
+  /** Approval card for another local server the open app calls (its API); askOrigin when absent. */
+  askRoute?: (origin: string) => Promise<boolean>;
   /** Crops drawn areas out of a full-page shot of `url` (the app's own URL); absent: no images. */
   crop?: (url: string, shapes: LiveDrawing[]) => Promise<CroppedDrawings>;
 };
@@ -25,7 +27,9 @@ export type LiveOpened = { status: "opened"; url: string; origin: string; note: 
 /**
  * The Live pane: one local app at a time, served through the live port. Claude opens one with
  * open_live, the user by typing a URL. Each origin is approved once per run: on a card when Claude
- * asks, by the typing itself when the user does.
+ * asks, by the typing itself when the user does. Another local server the app calls (its API) is
+ * routed through the live port once the user allows its origin on a card; a refusal holds until the
+ * app is opened again, so a page that keeps calling does not ask again.
  */
 export class LiveController {
   private card: LiveCard | null = null;
@@ -33,11 +37,37 @@ export class LiveController {
   private deps: LiveDeps | null = null;
   /** Origins (localhost and 127.0.0.1 alike) the user allowed in this run. */
   private approved = new Set<string>();
+  /** Routed origins the user refused since the app was last opened. */
+  private refused = new Set<string>();
+  /** One card per routed origin, however many calls wait on it. */
+  private asking = new Map<string, Promise<boolean>>();
 
   constructor(private hub: HubCore) {}
 
   configure(deps: LiveDeps): void {
     this.deps = deps;
+    deps.proxy.setRouteGate?.((origin) => this.allowRoute(origin));
+  }
+
+  /** May the open app reach `origin` through the live port? Asks once per origin. */
+  private allowRoute(origin: URL): Promise<boolean> {
+    const deps = this.deps;
+    const key = loopbackKey(origin);
+    if (!deps || !this.card) return Promise.resolve(false);
+    if (this.approved.has(key)) return Promise.resolve(true);
+    if (this.refused.has(key)) return Promise.resolve(false);
+    let answer = this.asking.get(key);
+    if (!answer) {
+      answer = (deps.askRoute ?? deps.askOrigin)(origin.origin)
+        .catch(() => false)
+        .then((ok) => {
+          (ok ? this.approved : this.refused).add(key);
+          this.asking.delete(key);
+          return ok;
+        });
+      this.asking.set(key, answer);
+    }
+    return answer;
   }
 
   current(): LiveCard | null {
@@ -56,6 +86,7 @@ export class LiveController {
       this.approved.add(key);
     }
     deps.proxy.setTarget(url);
+    this.refused.clear();
     this.card = { url: deps.proxy.frameUrl(url), target: url.href, origin: url.origin, rev: ++this.rev, by };
     this.hub.broadcast({ type: "live", live: this.card });
     return {

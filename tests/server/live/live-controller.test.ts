@@ -5,6 +5,7 @@ import { AUTO_ALLOWED_TOOLS, OPEN_LIVE_TOOL } from "../../../src/server/agent/pe
 import { showScreenServer } from "../../../src/server/screens/show-screen.js";
 import type { ImageInput, ServerMsg } from "../../../src/shared/protocol.js";
 import type { LiveDeps } from "../../../src/server/session/live-controller.js";
+import type { RouteGate } from "../../../src/server/live/live-proxy.js";
 import { liveNotesText } from "../../../src/server/live/live-notes.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,15 +19,16 @@ function setup(ask: (origin: string) => Promise<boolean> = async () => true, cro
   hub.connect(client);
   const targets: (string | null)[] = [];
   const askOrigin = vi.fn(ask);
+  let gate: RouteGate | null = null;
   hub.live.configure({
-    proxy: { origin: "http://127.0.0.1:7000", setTarget: (u) => targets.push(u ? u.origin : null), frameUrl: (u) => `http://127.0.0.1:7000${u.pathname}${u.search}` },
+    proxy: { origin: "http://127.0.0.1:7000", setTarget: (u) => targets.push(u ? u.origin : null), frameUrl: (u) => `http://127.0.0.1:7000${u.pathname}${u.search}`, setRouteGate: (g) => (gate = g) },
     reservedPorts: () => [4000, 4001, 7000],
     askOrigin,
     ...(crop ? { crop } : {}),
   });
   const sends: { text: string; images: ImageInput[] }[] = [];
   hub.attachAgent({ sessionId: null, isClosed: false, send: (text: string, _r?: string, images: ImageInput[] = []) => sends.push({ text, images }), interrupt: async () => {}, close: () => {} } as never);
-  return { hub, got, client, targets, askOrigin, sends, files };
+  return { hub, got, client, targets, askOrigin, sends, files, gate: () => gate! };
 }
 
 describe("LiveController: open_live and the user's URL", () => {
@@ -89,6 +91,34 @@ describe("LiveController: open_live and the user's URL", () => {
 const EL = { selector: "body > main > h1", text: "Welcome", html: "<h1>Welcome</h1>", styles: { color: "rgb(0, 0, 0)" }, source: { file: "src/Home.tsx", line: 3, via: "data-source" } };
 const pick = (id: string, url = "http://127.0.0.1:7000/") => ({ kind: "pick", id, url, note: "", element: EL });
 const box = (id: string, url = "http://127.0.0.1:7000/") => ({ kind: "draw", id, url, note: "too tight", drawing: { x: 10, y: 20, w: 100, h: 40, width: 1280, note: "too tight", elements: [] }, elements: [EL] });
+
+describe("LiveController: the app's other local servers", () => {
+  it("routes nothing until an app is open, then asks once per origin, however many calls wait", async () => {
+    let answer!: (ok: boolean) => void;
+    const { hub, gate, askOrigin } = setup(() => new Promise<boolean>((r) => (answer = r)));
+    expect(await gate()(new URL("http://localhost:5033"))).toBe(false);
+    expect(askOrigin).not.toHaveBeenCalled();
+    await hub.live.open("http://localhost:5681/", "user");
+    const calls = [gate()(new URL("http://localhost:5033")), gate()(new URL("http://127.0.0.1:5033"))];
+    expect(askOrigin).toHaveBeenCalledTimes(1);
+    expect(askOrigin).toHaveBeenCalledWith("http://localhost:5033");
+    answer(true);
+    expect(await Promise.all(calls)).toEqual([true, true]);
+    expect(await gate()(new URL("http://localhost:5033"))).toBe(true);
+    expect(askOrigin).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refusal holds until the app is opened again", async () => {
+    const { hub, gate, askOrigin } = setup(async () => false);
+    await hub.live.open("http://localhost:5681/", "user");
+    expect(await gate()(new URL("http://localhost:5033"))).toBe(false);
+    expect(await gate()(new URL("http://localhost:5033"))).toBe(false);
+    expect(askOrigin).toHaveBeenCalledTimes(1);
+    await hub.live.open("http://localhost:5681/", "user");
+    expect(await gate()(new URL("http://localhost:5033"))).toBe(false);
+    expect(askOrigin).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("LiveController: Send from the Live pane", () => {
   it("checks every note again, maps it to the app's URL, crops drawings and sends one chat message", async () => {
