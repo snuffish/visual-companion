@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { TokenInfo } from "../../shared/frame-protocol";
+import { AppPopover } from "../ui/AppPopover";
 
 /** Font stacks the panel offers besides the screen's own: the frame loads no web fonts. */
 export const FONT_STACKS = ["system-ui, sans-serif", "Georgia, serif", "ui-monospace, monospace", "'Helvetica Neue', Arial, sans-serif"];
@@ -57,13 +59,23 @@ function TokenInput({ t, onSet }: { t: TokenInfo; onSet: (value: string | null) 
 }
 
 /**
- * The screen's design tokens: change one and the frame restyles live; the result carries the ones
- * changed. `onSet(name, null)` puts a token back to the screen's value.
+ * The screen's design tokens: the "Tokens" button in the pane's view bar and the popover it opens.
+ * Change one and the frame restyles live; the result carries the ones changed. `onSet(name, null)` puts
+ * a token back to the screen's value. Escape, a click elsewhere or focus leaving closes it.
  */
-export function TokensPanel({ tokens, onSet, onClose }: { tokens: TokenInfo[]; onSet: (name: string, value: string | null) => void; onClose: () => void }) {
+export function TokensPanel({ tokens, onSet }: { tokens: TokenInfo[]; onSet: (name: string, value: string | null) => void }) {
+  const [open, setOpen] = useState(false);
   const changed = tokens.filter((t) => t.value !== t.initial);
   return (
-    <div className="tokens-panel" role="dialog" aria-label="Design tokens">
+    <AppPopover
+      label={changed.length ? `Tokens, ${changed.length} changed` : "Tokens"}
+      popupLabel="Design tokens"
+      triggerClassName={open ? "mode-on" : "mode-off"}
+      className="tokens-pop"
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<>◆ Tokens{changed.length ? ` · ${changed.length}` : ""}</>}
+    >
       <div className="tokens-h">
         <b>Tokens</b>
         <span className="tokens-note">{changed.length ? `${changed.length} changed · Claude gets the new values` : "Change a value; the screen follows"}</span>
@@ -72,7 +84,7 @@ export function TokensPanel({ tokens, onSet, onClose }: { tokens: TokenInfo[]; o
             Reset all
           </button>
         )}
-        <button className="mode-off" aria-label="Close tokens" onClick={onClose}>
+        <button className="mode-off" aria-label="Close tokens" onClick={() => setOpen(false)}>
           ×
         </button>
       </div>
@@ -92,6 +104,6 @@ export function TokensPanel({ tokens, onSet, onClose }: { tokens: TokenInfo[]; o
           </div>
         ))}
       </div>
-    </div>
+    </AppPopover>
   );
 }

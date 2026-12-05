@@ -1,10 +1,14 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
+import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import type { Card } from "../../shared/protocol";
 import { Kbd, OverlayScope } from "./Hotkeys";
 
 type BackToCliProps = { cards: Card[]; screenFile: string | null; onStay: () => void; onGo: () => void };
 
-/** Its own exclusive hotkey scope: while it is open, Esc stays, Mod+Enter goes and the page's shortcuts wait. */
+/**
+ * An alert dialog in its own exclusive hotkey scope: while it is open, Esc stays (the dialog's own
+ * Escape), Mod+Enter goes and the page's shortcuts wait. Focus starts on Stay, the safe answer.
+ */
 export function BackToCliDialog(props: BackToCliProps) {
   return (
     <OverlayScope scope="back-to-cli">
@@ -14,37 +18,46 @@ export function BackToCliDialog(props: BackToCliProps) {
 }
 
 function BackToCliBody(props: BackToCliProps) {
-  useHotkey("Escape", props.onStay);
   useHotkey("Mod+Enter", props.onGo);
   const waiting = props.cards.filter((c) => c.kind !== "trust").length;
   return (
-    <div className="shade" role="dialog" aria-modal="true">
-      <div className="dialog">
-        <h4>Stop here and continue in the terminal?</h4>
-        <ul>
-          {waiting > 0 && (
-            <li>
-              {waiting} {waiting === 1 ? "approval" : "approvals"} waiting → <b>denied</b>
-            </li>
-          )}
-          {props.screenFile && (
-            <li>
-              Screen <i>{props.screenFile}</i> waiting → <b>cancelled</b> (your picks so far are saved)
-            </li>
-          )}
-          {waiting === 0 && !props.screenFile && <li>Nothing is waiting on you.</li>}
-        </ul>
+    <AlertDialog
+      open
+      onOpenChange={(next, details) => {
+        if (next) return;
+        if (details.returnValue === "confirm") props.onGo();
+        else props.onStay();
+      }}
+    >
+      <AlertDialogBackdrop className="shade" />
+      <AlertDialogContent className="dialog">
+        <AlertDialogTitle render={<h4 />}>Stop here and continue in the terminal?</AlertDialogTitle>
+        <AlertDialogDescription render={<div />}>
+          <ul>
+            {waiting > 0 && (
+              <li>
+                {waiting} {waiting === 1 ? "approval" : "approvals"} waiting → <b>denied</b>
+              </li>
+            )}
+            {props.screenFile && (
+              <li>
+                Screen <i>{props.screenFile}</i> waiting → <b>cancelled</b> (your picks so far are saved)
+              </li>
+            )}
+            {waiting === 0 && !props.screenFile && <li>Nothing is waiting on you.</li>}
+          </ul>
+        </AlertDialogDescription>
         <div className="row">
-          <button className="btn-ghost" onClick={props.onStay} autoFocus>
+          <AlertDialogClose className="btn-ghost">
             Stay
             <Kbd hotkey="Escape" />
-          </button>
-          <button className="btn-blue" onClick={props.onGo}>
+          </AlertDialogClose>
+          <AlertDialogClose className="btn-blue" value="confirm">
             Stop and hand over
             <Kbd hotkey="Mod+Enter" />
-          </button>
+          </AlertDialogClose>
         </div>
-      </div>
-    </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

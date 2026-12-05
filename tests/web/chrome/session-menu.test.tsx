@@ -2,30 +2,13 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { settle } from "@ui-sdk/core/testing";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { ClientMsg, SessionSettings } from "../../../src/shared/protocol";
 import { SessionMenu } from "../../../src/web/chrome/SessionMenu";
+import "../setup-ui-sdk";
 import { initialState, reduce, type Action } from "../../../src/web/state/state";
 
 afterEach(cleanup);
-
-// jsdom lacks what ui-sdk's popup needs (ui-sdk testing guide › jsdom).
-beforeAll(() => {
-  HTMLElement.prototype.showPopover = function () {};
-  HTMLElement.prototype.hidePopover = function () {};
-  Element.prototype.getAnimations = () => [];
-  Element.prototype.scrollIntoView = function () {};
-  Element.prototype.checkVisibility = () => true;
-  Element.prototype.getClientRects = () => [] as unknown as DOMRectList;
-  document.elementFromPoint = () => null;
-  document.elementsFromPoint = () => [];
-  globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  document.head.append(Object.assign(document.createElement("style"), { textContent: "[popover] { display: block !important }" }));
-});
 
 const MODELS: SessionSettings["models"] = [
   { value: "default", displayName: "Default (recommended)", description: "Opus", resolvedModel: "claude-opus-5-5", efforts: ["low", "medium", "high", "max"] },

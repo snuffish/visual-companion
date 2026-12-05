@@ -1,5 +1,5 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { RecordSummary, SkillRecordSummary } from "../../shared/protocol";
 import { ChatMarkdown } from "../chat/ChatMarkdown";
 import { Kbd } from "../chrome/Hotkeys";
@@ -11,8 +11,8 @@ export type DecisionsProps = {
   record: { id: string; md: string; mockupUrl: string | null } | null;
   onOpen: (id: string) => void;
   onClose: () => void;
-  /** The Sessions | Decisions switch, shown at the top of the list. */
-  tabs: ReactNode;
+  /** Focus the filter box when this tab opens: not after the tabs were used, so the arrow keys stay on the tab list. */
+  autoFocus?: boolean;
   /** The record to select first instead of the newest (the caller has asked for it already). */
   initial?: string;
 };
@@ -47,8 +47,20 @@ export function DecisionsBody(props: DecisionsProps) {
   const filterBox = useRef<HTMLInputElement>(null);
   const { onOpen } = props;
 
-  useHotkey("Escape", () => (query ? setQuery("") : props.onClose()), { ignoreInputs: false });
+  // Esc clears a typed filter first; with an empty box the dialog closes. A prevented Escape does not close it.
+  const clearFilterOnEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !query) return;
+    e.preventDefault();
+    setQuery("");
+  };
   useHotkey("/", () => filterBox.current?.focus());
+  // The dialog focuses its first tabbable (the tab list) as it opens; the filter box takes over after that.
+  const { autoFocus } = props;
+  useEffect(() => {
+    if (!autoFocus) return;
+    const t = requestAnimationFrame(() => filterBox.current?.focus());
+    return () => cancelAnimationFrame(t);
+  }, [autoFocus]);
 
   const shown = useMemo(() => filterRecords(props.records?.list ?? [], query), [props.records, query]);
   const skills = props.records?.skills ?? [];
@@ -82,15 +94,13 @@ export function DecisionsBody(props: DecisionsProps) {
   }, [selected]);
 
   return (
-    <div className="history" role="dialog" aria-modal="true" aria-label="Decision records">
+    <div className="history-body" onKeyDown={clearFilterOnEscape}>
       <div className="history-list">
         <div className="history-top">
-          {props.tabs}
           <div className="history-head">
             <input
               ref={filterBox}
               className="history-search"
-              autoFocus
               placeholder="Filter by file, topic, number or skill"
               aria-label="Filter decision records"
               value={query}
@@ -125,7 +135,7 @@ export function DecisionsBody(props: DecisionsProps) {
             ))}
           </div>
           {shownSkills.length > 0 && (
-            <div className="history-group" aria-label="Skill records">
+            <div className="history-group" role="group" aria-label="Skill records">
               <h5>Skill records in this session</h5>
               {shownSkills.map((r) => (
                 <button key={r.id} data-record-id={r.id} className={r.id === selected ? "history-item selected" : "history-item"} onClick={() => pick(r.id)}>

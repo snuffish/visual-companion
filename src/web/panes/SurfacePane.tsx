@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { A2uiSurface, MarkdownComponentContext } from "@a2ui/react";
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import type { SurfaceCard } from "../../shared/protocol";
 import { ChatMarkdown } from "../chat/ChatMarkdown";
 import { Kbd } from "../chrome/Hotkeys";
@@ -39,14 +40,22 @@ export function SurfacePane({ store, surfaces, current, onPick, onClose, onExit,
   return (
     <div className="pane surfaces">
       <div className="pane-h">
-        <span className="row sf-tabs" role="tablist" aria-label="Surfaces">
-          {surfaces.map((s) => (
-            <button key={s.id} role="tab" aria-selected={s.id === card?.id} className={s.id === card?.id ? "mode-on" : "mode-off"} title={s.id} onClick={() => onPick(s.id)}>
-              {s.title}
-            </button>
-          ))}
-          {!surfaces.length && <span className="pane-file">Surfaces</span>}
-        </span>
+        {surfaces.length ? (
+          // One tab per surface, one tab stop; the arrow keys move between them and open the surface.
+          <Tabs className="sf-tabs-root" value={card?.id ?? null} onValueChange={(next) => next && onPick(next)}>
+            <TabsList className="row sf-tabs" aria-label="Surfaces">
+              {surfaces.map((s) => (
+                <TabsTab key={s.id} value={s.id} className={(state) => (state.selected ? "mode-on" : "mode-off")} title={s.id}>
+                  {s.title}
+                </TabsTab>
+              ))}
+            </TabsList>
+          </Tabs>
+        ) : (
+          <span className="row sf-tabs">
+            <span className="pane-file">Surfaces</span>
+          </span>
+        )}
         <span className="row pane-actions" style={{ alignItems: "center", gap: 10 }}>
           <span className="sf-badge" title="A2UI surfaces are an experiment in this build">Experimental</span>
           {card && (

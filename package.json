@@ -15,7 +15,8 @@
     "build:web": "vite build && vite build --config vite.runtime.config.ts && vite build --config vite.mcp-app.config.ts && vite build --config vite.live.config.ts",
     "build": "npm run build:server && npm run build:web",
     "start": "node bin/vc",
-    "docs:screenshots": "tsx scripts/screenshots.ts"
+    "docs:screenshots": "tsx scripts/screenshots.ts",
+    "shots": "tsx scripts/shot-controls.ts"
   },
   "dependencies": {
     "@a2ui/web_core": "0.17.0",

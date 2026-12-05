@@ -3,6 +3,7 @@ import { detectPlatform } from "@tanstack/react-hotkeys";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../../../src/web/App";
+import "../setup-ui-sdk";
 
 const mac = detectPlatform() === "mac";
 /** Mod is Cmd on macOS and Ctrl elsewhere. */
@@ -80,6 +81,20 @@ describe("keyboard shortcuts", () => {
     expect(document.activeElement).toBe(field);
     esc();
     expect(document.activeElement).not.toBe(field);
+  });
+
+  it("Escape while recording cancels the recording and the sheet stays open", () => {
+    render(<App connect={false} />);
+    pressQuestion();
+    const change = screen.getByRole("button", { name: "Change shortcut for Back to CLI" });
+    fireEvent.click(change);
+    expect(change.textContent).toBe("Press keys…");
+    press("Escape", "Escape");
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
+    expect(change.textContent).not.toBe("Press keys…");
+    // Nothing is recording now: the next Escape closes the sheet.
+    press("Escape", "Escape");
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
   });
 
   it("records a new binding, rejects one in use and saves the rebinding", () => {

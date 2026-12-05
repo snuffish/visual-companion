@@ -1,5 +1,5 @@
-import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { PERMISSION_MODES, type ClientMsg, type EffortLevel, type SessionSettings } from "../../shared/protocol";
+import { AppPopover } from "../ui/AppPopover";
 
 const MODE_NAMES: Record<string, string> = {
   default: "Default: ask before tools",
@@ -29,13 +29,19 @@ export function SessionMenu({ settings, currentModel, disabled, send }: { settin
 
   return (
     <div className="meter session-menu">
-      <Popover>
-        <PopoverTrigger className="meter-btn" aria-label="Model, effort and mode">
-          <span className="meter-item">{modelName}</span>
-          <span className="meter-item dim">{settings.effort ?? "effort default"}</span>
-          <span className={mode === "acceptEdits" || mode === "auto" ? "meter-item warn" : "meter-item dim"}>{MODE_NAMES[mode]?.split(":")[0] ?? mode}</span>
-        </PopoverTrigger>
-        <PopoverContent className="meter-pop session-pop" aria-label="Session settings" side="bottom" align="end" sideOffset={5}>
+      <AppPopover
+        label="Model, effort and mode"
+        popupLabel="Session settings"
+        triggerClassName="meter-btn"
+        className="meter-pop session-pop"
+        trigger={
+          <>
+            <span className="meter-item">{modelName}</span>
+            <span className="meter-item dim">{settings.effort ?? "effort default"}</span>
+            <span className={mode === "acceptEdits" || mode === "auto" ? "meter-item warn" : "meter-item dim"}>{MODE_NAMES[mode]?.split(":")[0] ?? mode}</span>
+          </>
+        }
+      >
           <label className="menu-row">
             <span>Model</span>
             <select disabled={disabled} value={settings.model ?? ""} onChange={(e) => send({ type: "set-model", model: e.target.value || null })}>
@@ -75,8 +81,7 @@ export function SessionMenu({ settings, currentModel, disabled, send }: { settin
           </label>
           {note && <div className={mode === "plan" ? "meter-note" : "meter-note menu-warn"}>{note}</div>}
           <div className="meter-note">Changes apply from Claude's next response and carry over to a rewind, a fork or a new session.</div>
-        </PopoverContent>
-      </Popover>
+      </AppPopover>
     </div>
   );
 }
