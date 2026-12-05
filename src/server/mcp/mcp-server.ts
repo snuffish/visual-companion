@@ -10,6 +10,7 @@ import { appSessionDirs } from "../screens/screen-log.js";
 import { cardHash } from "../../shared/card-hash.js";
 import type { ScreenResult } from "../../shared/protocol.js";
 import { CARD_URI, MCP_APP_MIME } from "./card-document.js";
+import { listSkills, skillPrompt } from "./skills.js";
 
 /** The MCP Apps extension a host lists in its `capabilities.extensions` when it renders `ui://` resources. */
 export const UI_EXTENSION = "io.modelcontextprotocol/ui";
@@ -25,6 +26,10 @@ export type McpDeps = {
   /** The commit HEAD is at, for result and record lines; null outside git. */
   head?: () => Promise<string | null>;
   now?: () => number;
+  /** vc's plugin folder (`src/plugin`): its skills become prompts. Left out, the server offers none. */
+  pluginDir?: string;
+  /** The decision records behind a file (vc's `why`, for the project folder). Left out, no `why` tool. */
+  why?: (input: { path: string; line?: number }) => Promise<unknown>;
 };
 
 type Card = { file: string; html: string; answered: boolean };
@@ -164,6 +169,47 @@ export function createMcpServer(deps: McpDeps): McpServer {
       }
     },
   );
+
+  if (deps.why) {
+    const why = deps.why;
+    server.registerTool(
+      "why",
+      {
+        description: [
+          "Read-only: the active decision records (docs/decisions/*.json) that own a file, newest first, with what the user picked,",
+          "the recommendation, scores, comments and the contract rows that show up in the file. With line: only records whose build wrote that line (git blame).",
+          "Call it before you change a file a record may own.",
+        ].join(" "),
+        inputSchema: z.object({
+          path: z.string().describe("The file, relative to the project folder or absolute"),
+          line: z.number().int().min(1).optional().describe("A line of it: only records whose build wrote that line"),
+        }),
+        annotations: { readOnlyHint: true },
+      },
+      async (input) => {
+        try {
+          return text(await why(input));
+        } catch (e) {
+          return text((e as Error).message, true);
+        }
+      },
+    );
+  }
+
+  if (deps.pluginDir) {
+    const pluginDir = deps.pluginDir;
+    for (const skill of listSkills(pluginDir)) {
+      server.registerPrompt(
+        skill.name,
+        {
+          title: `/vc:${skill.name}${skill.host ? "" : " (vc only)"}`,
+          description: skill.host ? skill.description : `Runs only in vc's own app. ${skill.description}`,
+          argsSchema: z.object({ request: z.string().optional().describe(skill.argumentHint ? `What to work on: ${skill.argumentHint}` : "What to work on") }),
+        },
+        ({ request }) => ({ messages: [{ role: "user", content: { type: "text", text: skillPrompt(pluginDir, skill.name, request) } }] }),
+      );
+    }
+  }
 
   return server;
 }

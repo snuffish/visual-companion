@@ -1,6 +1,6 @@
 # vc phase E2: vc cards in other hosts (MCP Apps)
 
-**Status:** E2.1 and E2.2 built (this branch, `claude/vc-e2-spike`, draft #39, base main). E2.3 and E2.4 planned, not started. The real-host checks (`real-session-checks-e2-spike.md`) are not run yet; E2.5 says when they must be.
+**Status:** E2.1 and E2.2 built and merged (#39). E2.3 built on `claude/vc-e2-spike`. E2.4 planned, not started. The real-host checks (`real-session-checks-e2-spike.md`) are not run yet: the user chose to start E2.3 without them, so nothing of E2 is checked in Claude desktop or VS Code.
 **Inputs:** the E2 spike's Findings and E2 outline (`implementation_plan-vc-phase-e2-spike.md`, merged in #38); the spike's server and View, moved here and then deleted from `scripts/spike/`.
 
 ## Goal
@@ -37,11 +37,15 @@
 - **Drawings:** no crop image; the instructions say a drawing comes back as its box, note and `elements`. Rec: keep it so until a skill in a host needs the picture (rendering would need Chrome in `vc mcp`).
 - **Tests:** `tests/runtime/mcp-app.test.ts` (the variable mapping and what it refuses), a check that every mapped token exists in frame.css, and three e2e cases: Accept by button and by key, a dark host with its own variables turned light and back live, and the comment list's place. Screenshots of the light, dark and Accept cards looked at.
 
-## E2.3 Skills in hosts
+## E2.3 Skills in hosts (built)
 
-- The ten card skills (`api` cards, `debug`, `explain`, `onboard`, `perf`, `postmortem`, `schema`, `testgap`, `triage`, `upgrade`) learn the host's tool (`show_card`, not `mcp__vc__show_screen`) and that the answer arrives as the next user message.
-- How a host gets the skills (a plugin, or the server's prompts) is the first question of this step.
-- `redesign`, `suggest` and `api`'s contract stay vc-only and say so in a host.
+- **How a host gets them: MCP prompts.** `vc mcp` registers each skill of `src/plugin/skills/` as a prompt (`/vc:<name>`, one optional `request` argument). Claude desktop and VS Code both offer MCP prompts (an attachable prompt; `/mcp.vc.<name>`), so no plugin install is needed. A Claude Code plugin was the other option: hosts other than Claude Code do not load one.
+- **One source** (`src/server/mcp/skills.ts`): the prompt is built when the host asks for it, from the same `SKILL.md` and `_shared/` parts vc loads: a host preamble, the skill with `mcp__vc__*` mapped to `vc mcp`'s names (`show_screen` → `show_card`), the shared parts it names (and the parts those name) inlined once, another skill's or its own files named by their path on this machine, then the arguments. The skills themselves did not change.
+- **The preamble** maps what differs: a screen is a card and its answer is the user's next message; the prompt's italic sections are this server's instructions; no live boards (`update_screen`): progress goes in chat and the board's closing question becomes a card; records and `why` are this server's tools, and `decisions.md` is skipped; no edit gate after a mix, so the skill keeps the mix rule itself; commands and files go through the host's own tools, or the user runs them and pastes the output.
+- **`why`:** `vc mcp` now offers vc's `why` for the project folder (`--dir`): eight of the ten skills call it in their resume step.
+- **Which skills:** `debug`, `explain`, `onboard`, `perf`, `postmortem`, `schema`, `suggest`, `testgap`, `triage`, `upgrade`. A change from the outline: `suggest` is served (its option cards, scores and parts work in a card; only vc's edit gate after a mix is missing, which the preamble covers), and `api` is vc-only, since its build contract and check board are the skill's core. `redesign` stays vc-only. Their prompts say to run them in vc.
+- **Tests:** `tests/server/mcp/skills.test.ts`: every skill is classified; each host prompt has no `mcp__vc__` or `../` left, inlines each part it names once and ends with the arguments; the vc-only prompts; prompts over the protocol; the instructions name the served skills; `why` is offered only when wired.
+- **Not checked:** whether Claude in a host follows a skill this way (a real-session check, `real-session-checks-e2-spike.md`, Check 8), and hosts without file or command tools (Claude desktop on its own), where the skill asks the user to run commands.
 
 ## E2.4 Optional: the card in vc's inbox too
 
@@ -49,7 +53,7 @@ When vc is running for the project, `vc mcp` could also put the card in vc's inb
 
 ## E2.5 Real hosts
 
-Run `real-session-checks-e2-spike.md` before E2.3. Check 2 decides whether a host gets E2 at all (it must list `io.modelcontextprotocol/ui`); Check 4 decides whether `wait: true` stays.
+Run `real-session-checks-e2-spike.md` (E2.3 started without it, by the user's choice). Check 2 decides whether a host gets E2 at all (it must list `io.modelcontextprotocol/ui`); Check 4 decides whether `wait: true` stays.
 
 ## Security notes
 

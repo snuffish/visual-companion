@@ -131,7 +131,19 @@ async function main(): Promise<number> {
       return 1;
     }
     // Returns once connected; the stdio transport keeps the process alive until the host closes it.
-    await runMcp({ root: artifactRoot(dir), runtimeDist, head: () => headSha(dir) });
+    await runMcp({
+      root: artifactRoot(dir),
+      runtimeDist,
+      head: () => headSha(dir),
+      // vc's skills as the host's prompts, read from src/ like prompt.md.
+      pluginDir: join(root, "src", "plugin"),
+      why: async ({ path, line }) => {
+        const top = await repoRoot(dir);
+        const rel = repoPath(top, dir, path);
+        if (!rel) throw new Error(`${path} is not inside the repository at ${top}.`);
+        return why(top, rel, line ?? null);
+      },
+    });
     return 0;
   }
   if (args.decisions) {
