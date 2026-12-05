@@ -40,6 +40,7 @@ import { cropDrawings, type DrawingShape } from "../screens/drawings.js";
 import { findContracts, findDecisionLines, lineage } from "../session/session-history.js";
 import { writeDecisions } from "../decisions/decisions.js";
 import { gitCommonDir, headSha } from "../util/git.js";
+import { runMcp } from "./mcp.js";
 import { continueTarget, markHandedOver, readLastSession, resumeLine, writeLastSession, type ContinueTarget } from "../session/last-session.js";
 
 /** Project root: the nearest folder above this file with a package.json (works from src and dist). */
@@ -120,6 +121,17 @@ async function main(): Promise<number> {
     const r = await runShow(args.show, { root: artifactRoot(cwd), repo: gitCommonDir(cwd), signal: ac.signal, log: (line) => process.stderr.write(line + "\n") });
     process.stdout.write(r.stdout);
     process.exitCode = r.code;
+    return 0;
+  }
+  if (args.mcp) {
+    const dir = resolve(args.mcp.dir ?? process.cwd());
+    const runtimeDist = join(root, "dist", "runtime");
+    if (!existsSync(join(runtimeDist, "mcp-app.js"))) {
+      process.stderr.write(`vc mcp: the card runtime is not built.\nBuild it once:\n  npm --prefix ${root} ci\n  npm --prefix ${root} run build\n`);
+      return 1;
+    }
+    // Returns once connected; the stdio transport keeps the process alive until the host closes it.
+    await runMcp({ root: artifactRoot(dir), runtimeDist, head: () => headSha(dir) });
     return 0;
   }
   if (args.decisions) {

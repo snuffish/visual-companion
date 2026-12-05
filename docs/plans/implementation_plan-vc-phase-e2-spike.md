@@ -205,4 +205,4 @@ The exit criterion for go is met: S2 round-trips the hypotheses card in the refe
 
 ### Spike code
 
-`scripts/spike/` holds its own `package.json` (ext-apps 2.0.4, `@modelcontextprotocol/server` and `client` 2.4.0, `node` 2.1.2) and is excluded from the root `tsconfig.json`; `npx tsc -p scripts/spike/tsconfig.json` checks it. To rerun: `npm run build && (cd scripts/spike && npm install) && npx tsx scripts/spike/build.ts && scripts/spike/setup-host.sh && npx tsx scripts/spike/run-host.ts`. Per Rec 5 it is not for main: on go, step 1 of E2 moves it into `src/`.
+`scripts/spike/` held the spike's server, adapter, A2UI View, host setup and Playwright driver (merged in #38, `7a8f011`). E2 step 1 (`implementation_plan-vc-phase-e2.md`, E2.1) moved the server to `src/server/mcp/` and the adapter to `src/runtime/mcp-app.ts`, then deleted `scripts/spike/`; the reference-host run and the A2UI card are in git history only. The real-host checklist now runs `vc mcp`.

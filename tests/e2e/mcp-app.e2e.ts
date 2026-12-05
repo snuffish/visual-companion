@@ -1,0 +1,206 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import type { FrameLocator, Page } from "playwright-core";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { cardDocument, readCardParts, MCP_APP_MIME } from "../../src/server/mcp/card-document.js";
+import { createMcpServer, UI_EXTENSION, VIA_MCP } from "../../src/server/mcp/mcp-server.js";
+import { SessionFiles } from "../../src/server/session/session-files.js";
+import { tempDir } from "../server/helpers.js";
+import { HYPOTHESES } from "./debug-screens.js";
+import { browser, canRun, closeBrowser, ROOT } from "./harness.js";
+
+// `vc mcp` in a host: the real server and card resource, a minimal MCP Apps host page in headless
+// Chrome (the double-frame proxy of a web host left out: the card frame is sandboxed with
+// allow-scripts allow-same-origin, as the reference host's inner frame is). The host forwards the
+// View's tools/call to the server and records its ui/message, as a chat would.
+// VC_SHOTS_DIR=<dir> saves a screenshot of the card.
+
+const HOST = "http://vc-host.test";
+/** The frame's window inside `evaluate` (the e2e config has no DOM types). */
+type Win = { getComputedStyle(el: unknown): Record<string, string> };
+
+/** The host page: frames the card resource and speaks the View's JSON-RPC (spec 2026-01-26). */
+const HOST_PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#eee;font:14px system-ui">
+<div style="padding:12px">Host chat</div>
+<iframe id="card" sandbox="allow-scripts allow-same-origin allow-forms" style="width:900px;height:400px;border:1px solid #ccc;background:#fff"></iframe>
+<script>
+  const frame = document.getElementById("card");
+  let args = null;
+  const reply = (id, result) => frame.contentWindow.postMessage({ jsonrpc: "2.0", id, result }, "*");
+  window.addEventListener("message", async (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const m = e.data;
+    if (m.method === "ui/initialize") reply(m.id, { protocolVersion: "2026-01-26", hostInfo: { name: "test-host", version: "0" }, hostCapabilities: { serverTools: {} }, hostContext: { theme: "light", displayMode: "inline", containerDimensions: { maxHeight: 6000 }, ...window.hostContext } });
+    else if (m.method === "ui/notifications/initialized") frame.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: args } }, "*");
+    else if (m.method === "ui/notifications/size-changed") frame.style.height = m.params.height + "px";
+    else if (m.method === "tools/call") reply(m.id, await window.vcCallTool(m.params));
+    else if (m.method === "ui/message") { await window.vcChat(m.params); reply(m.id, {}); }
+  });
+  window.hostContext = {};
+  window.showCard = (html, toolArgs, ctx) => { args = toolArgs; window.hostContext = ctx || {}; frame.srcdoc = html; };
+  window.setHostContext = (ctx) => frame.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: ctx }, "*");
+</script></body></html>`;
+
+let page: Page | null = null;
+let client: Client | null = null;
+afterEach(async () => {
+  await page?.close();
+  await client?.close();
+  page = null;
+  client = null;
+});
+afterAll(closeBrowser);
+
+async function host() {
+  const files = new SessionFiles(tempDir("vc-e2e-mcp-"), "mcp-e2e");
+  const server = createMcpServer({ files, cardHtml: () => cardDocument(readCardParts(join(ROOT, "dist", "runtime"))) });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  client = new Client({ name: "test-host", version: "0" }, { capabilities: { extensions: { [UI_EXTENSION]: { mimeTypes: [MCP_APP_MIME] } } } });
+  await client.connect(b);
+  const c = client;
+  const chat: string[] = [];
+  page = await (await browser()).newPage({ viewport: { width: 960, height: 1400 } });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route(`${HOST}/**`, (r) => r.fulfill({ contentType: "text/html", body: HOST_PAGE }));
+  await page.exposeFunction("vcCallTool", (p: { name: string; arguments: Record<string, unknown> }) => c.callTool(p));
+  await page.exposeFunction("vcChat", (p: { content: { text: string }[] }) => void chat.push(p.content.map((x) => x.text).join("\n")));
+  await page.goto(`${HOST}/`);
+  const resource = (await c.readResource({ uri: "ui://vc/card" })).contents[0] as { text: string };
+  /** Puts the card in the host's frame with these tool arguments and, optionally, host context. */
+  const show = async (args: Record<string, unknown>, ctx: Record<string, unknown> = {}) => {
+    await page!.evaluate(([html, a, x]) => (globalThis as unknown as { showCard: (h: string, a: unknown, c: unknown) => void }).showCard(html as string, a, x), [resource.text, args, ctx] as const);
+    return page!.frameLocator("#card");
+  };
+  /** The host's `ui/notifications/host-context-changed`. */
+  const setContext = (ctx: Record<string, unknown>) => page!.evaluate((x) => (globalThis as unknown as { setHostContext: (c: unknown) => void }).setHostContext(x), ctx);
+  /** Shows a card the way a host does: show_card, then the frame with its arguments. */
+  const card = async (args: Record<string, unknown>, ctx?: Record<string, unknown>) => {
+    const out = c.callTool({ name: "show_card", arguments: args });
+    if (args.wait !== true) await out;
+    return { f: await show(args, ctx), out };
+  };
+  return { files, client: c, chat, errors, show, setContext, card, page };
+}
+
+/** debug.e2e.ts's clicks on the hypotheses card, and a comment on h3. */
+async function answer(f: FrameLocator): Promise<void> {
+  await f.locator('[data-choice="h1-probe"]').click();
+  await f.locator('[data-choice="h2-ruleout"]').click();
+  await f.locator('textarea[name="h2-note"]').fill("e3 is 0, not a string");
+  await f.locator('input[name="h3-likelihood"]').fill("2");
+  await f.getByRole("button", { name: /Comment/ }).click();
+  await f.locator("#h3 .wf-cause").click();
+  await f.locator(".vc-comment textarea").fill("Ask the user which cart they saw");
+  await f.getByRole("button", { name: /Comment/ }).click();
+}
+
+const expected = {
+  choices: ["h1-probe", "h2-ruleout"],
+  recommended: ["h1-probe"],
+  confidence: "high",
+  sliders: { "h1-likelihood": 5, "h1-cost": 1, "h3-likelihood": 2 },
+  fields: { "h2-note": "e3 is 0, not a string" },
+  comments: [{ selector: "#h3 > h3", note: "Ask the user which cart they saw" }],
+};
+
+describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
+  it("wait false: the hypotheses card answers in the chat, and the pick is logged in the vc folder", async () => {
+    const h = await host();
+    const shown = (await h.client.callTool({ name: "show_card", arguments: { file: "debug-cart-total-hypotheses.html", html: HYPOTHESES } })) as { content: { text: string }[] };
+    expect(JSON.parse(shown.content[0]!.text)).toMatchObject({ status: "shown" });
+    const f = await h.show({ file: "debug-cart-total-hypotheses.html", html: HYPOTHESES });
+    await expect.poll(() => f.locator(".wf-card[id]").count()).toBe(3);
+    await answer(f);
+    await f.locator(".vcx-note").fill("Probe h1 first");
+    await expect.poll(() => f.locator(".vcx-summary").innerText()).toBe("Picked: Probe, Rule out · 6 sliders · 1 comment");
+    if (process.env.VC_SHOTS_DIR) await h.page.screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card.png"), fullPage: true });
+    await f.getByRole("button", { name: "Send to Claude" }).click();
+
+    await expect.poll(() => h.chat.length).toBe(1);
+    // The comment list sits in the page above the bar, not pinned to the frame's top.
+    expect(await f.locator(".vc-comments").evaluate((el) => [(globalThis as unknown as Win).getComputedStyle(el).position, el.nextElementSibling?.className])).toEqual(["static", "vcx-bar"]);
+    // A card with sliders offers no Accept recommended (vc's rule: choices only).
+    expect(await f.getByRole("button", { name: /Accept recommended/ }).isHidden()).toBe(true);
+    expect(h.chat[0]).toMatch(/^My answer to the card debug-cart-total-hypotheses\.html:\n```json\n/);
+    const sent = JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1));
+    expect(sent).toMatchObject({ ...expected, message: "Probe h1 first" });
+    await expect.poll(() => f.locator(".vcx-status").innerText()).toBe("Sent to Claude.");
+
+    const line = JSON.parse(readFileSync(join(h.files.dir, "results.jsonl"), "utf8").trim());
+    expect(line).toMatchObject({ screen: "debug-cart-total-hypotheses.html", ...expected, followedRecommendation: false, via: VIA_MCP });
+    expect(readFileSync(join(h.files.dir, "decisions.md"), "utf8")).toContain("debug-cart-total-hypotheses.html");
+    expect(h.errors).toEqual([]);
+  });
+
+  it("wait true: Send answers the waiting call and nothing goes to the chat; Draw does not swallow Send", async () => {
+    const h = await host();
+    const args = { file: "probe.html", html: `<div id="target" style="width:200px;height:80px;background:#f33"></div>${HYPOTHESES}`, wait: true };
+    const call = h.client.callTool({ name: "show_card", arguments: args });
+    const f = await h.show(args);
+    await f.locator('[data-choice="h1-probe"]').click();
+    // In Draw mode the runtime takes every click on the document; the bar's buttons must still work.
+    await f.getByRole("button", { name: /Draw/ }).click();
+    const box = (await f.locator("#target").boundingBox())!;
+    await h.page.mouse.move(box.x - 5, box.y - 5);
+    await h.page.mouse.down();
+    await h.page.mouse.move(box.x + box.width + 5, box.y + box.height + 5, { steps: 4 });
+    await h.page.mouse.up();
+    await f.locator(".vc-box-note textarea").fill("calmer red");
+    await f.getByRole("button", { name: "Send to Claude" }).click();
+
+    const out = JSON.parse(((await call) as { content: { text: string }[] }).content[0]!.text);
+    expect(out).toMatchObject({ status: "sent", file: "probe.html", result: { choices: ["h1-probe"], drawings: [expect.objectContaining({ note: "calmer red", elements: ["#target"] })] } });
+    await expect.poll(() => f.locator(".vcx-status").innerText()).toBe("Sent to Claude.");
+    expect(h.chat).toEqual([]);
+    expect(h.errors).toEqual([]);
+  });
+
+  it("Accept recommended sends the recommendation as is, by button or Shift+R", async () => {
+    const h = await host();
+    const pick = `<div class="recommend"><b>My recommendation: B.</b> Smaller.</div><div class="options"><div class="option" data-choice="a"><h3>A</h3></div><div class="option" data-choice="b"><h3>B <span class="recommended" data-confidence="low">Recommended</span></h3></div></div>`;
+    const one = await h.card({ file: "pick.html", html: pick });
+    const accept = one.f.getByRole("button", { name: /Accept recommended/ });
+    await expect.poll(() => accept.isVisible()).toBe(true);
+    expect(await accept.locator("kbd").innerText()).toBe("Shift+R");
+    if (process.env.VC_SHOTS_DIR) await h.page.locator("#card").screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-accept.png") });
+    await accept.click();
+    await expect.poll(() => h.chat.length).toBe(1);
+    expect(JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1))).toMatchObject({ choices: ["b"], acceptedDefault: true, confidence: "low" });
+
+    const two = await h.card({ file: "pick-v2.html", html: pick.replace("Smaller.", "Still smaller."), wait: true });
+    await two.f.locator(".recommend").click();
+    await h.page.keyboard.press("Shift+R");
+    expect(JSON.parse(((await two.out) as { content: { text: string }[] }).content[0]!.text)).toMatchObject({ status: "sent", result: { choices: ["b"], acceptedDefault: true } });
+    expect(h.errors).toEqual([]);
+  });
+
+  it("a dark host gets a dark card with its own variables, live; the answer says theme dark", async () => {
+    const h = await host();
+    const ctx = { theme: "dark", styles: { variables: { "--color-background-primary": "rgb(23, 23, 23)", "--font-sans": "Georgia, serif" } } };
+    const { f } = await h.card({ file: "debug-cart-total-hypotheses.html", html: HYPOTHESES }, ctx);
+    await expect.poll(() => f.locator(".wf-card[id]").count()).toBe(3);
+    const look = () =>
+      f.locator("#h1").evaluate((el) => {
+        const html = el.ownerDocument.documentElement;
+        return { dark: html.classList.contains("vc-theme-dark"), scheme: (globalThis as unknown as Win).getComputedStyle(html).colorScheme, card: (globalThis as unknown as Win).getComputedStyle(el).backgroundColor, text: (globalThis as unknown as Win).getComputedStyle(el).color, font: (globalThis as unknown as Win).getComputedStyle(el).fontFamily };
+      });
+    // The host's primary background is the card's; vc's dark tokens fill in the text colour.
+    await expect.poll(look).toEqual({ dark: true, scheme: "dark", card: "rgb(23, 23, 23)", text: "rgb(245, 245, 247)", font: "Georgia, serif" });
+    await f.locator('[data-choice="h1-probe"]').click();
+    if (process.env.VC_SHOTS_DIR) await h.page.screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-dark.png"), fullPage: true });
+
+    // The host turns light: the card follows without a reload; the host's variables stay.
+    await h.setContext({ theme: "light" });
+    await expect.poll(look).toEqual({ dark: false, scheme: "light", card: "rgb(23, 23, 23)", text: "rgb(29, 29, 31)", font: "Georgia, serif" });
+    await h.setContext({ theme: "dark" });
+    await expect.poll(() => look().then((l) => l.dark)).toBe(true);
+    await f.getByRole("button", { name: "Send to Claude" }).click();
+    await expect.poll(() => h.chat.length).toBe(1);
+    expect(h.chat[0]).toContain('"theme": "dark"');
+    expect(h.errors).toEqual([]);
+  });
+});
