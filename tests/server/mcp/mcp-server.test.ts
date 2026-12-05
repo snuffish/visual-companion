@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { cardDocument, CARD_URI, MCP_APP_MIME, runtimeWithoutAutostart } from "../../../src/server/mcp/card-document.js";
-import { createMcpServer, readRepoRecord, UI_EXTENSION, VIA_MCP } from "../../../src/server/mcp/mcp-server.js";
+import { createMcpServer, readRepoRecord, UI_EXTENSION, VIA_MCP, type InboxFn } from "../../../src/server/mcp/mcp-server.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { cardHash } from "../../../src/shared/card-hash.js";
 import { HOST_TOKENS } from "../../../src/shared/host-tokens.js";
@@ -22,10 +22,10 @@ afterEach(async () => {
 });
 
 /** A server on `root` and a client that does (or does not) say it renders MCP Apps. */
-async function connect(root: string, apps = true, id = "mcp-test") {
+async function connect(root: string, apps = true, id = "mcp-test", inbox?: InboxFn) {
   const files = new SessionFiles(root, id);
   files.session = id;
-  const server = createMcpServer({ files, cardHtml: () => "<!DOCTYPE html><p>card</p>", head: async () => "abc123", now: () => 1_700_000_000_000 });
+  const server = createMcpServer({ files, cardHtml: () => "<!DOCTYPE html><p>card</p>", head: async () => "abc123", now: () => 1_700_000_000_000, ...(inbox ? { inbox } : {}) });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   const client = new Client({ name: "test-host", version: "0" }, { capabilities: apps ? { extensions: { [UI_EXTENSION]: { mimeTypes: [MCP_APP_MIME] } } } : {} });
@@ -41,7 +41,8 @@ describe("vc mcp server", () => {
     const show = tools.find((t) => t.name === "show_card")!;
     expect(show._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["model", "app"] } });
     expect(tools.find((t) => t.name === "submit_card")!._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["app"] } });
-    expect(tools.map((t) => t.name).sort()).toEqual(["read_skill_record", "save_skill_record", "show_card", "submit_card"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["card_status", "read_skill_record", "save_skill_record", "show_card", "submit_card"]);
+    expect(tools.find((t) => t.name === "card_status")!._meta).toEqual({ ui: { resourceUri: CARD_URI, visibility: ["app"] } });
     const res = (await client.readResource({ uri: CARD_URI })).contents[0] as { mimeType: string; text: string };
     expect(res.mimeType).toBe(MCP_APP_MIME);
     expect(res.text).toBe("<!DOCTYPE html><p>card</p>");
@@ -115,6 +116,76 @@ describe("vc mcp server", () => {
     saveSkillRecord(b, { skill: "triage", slug: "42", markdown: "new" }, null, 2_000);
     saveSkillRecord(a, { skill: "triage", slug: "42", markdown: "old" }, null, 1_000);
     expect(readRepoRecord(root, "triage", "42")).toMatchObject({ found: true, markdown: "new\n" });
+  });
+});
+
+/** A stand-in for the running vc's inbox: each card waits there until the test answers or vc refuses it. */
+function fakeVc() {
+  const held: { path: string; signal: AbortSignal; answer: (out: Awaited<ReturnType<InboxFn>>) => void }[] = [];
+  const inbox: InboxFn = (path, signal) => new Promise((answer) => held.push({ path, signal, answer }));
+  return { inbox, held };
+}
+
+describe("vc mcp with vc's inbox (E2.4)", () => {
+  const status = async (client: Client, file: string) => json(await client.callTool({ name: "card_status", arguments: { file, card: cardHash(CARD) } }));
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  it("a card goes to vc's inbox too; answered there, the card learns it once and logs nothing itself", async () => {
+    const vc = fakeVc();
+    const { client, files } = await connect(tempDir(), true, "mcp-vc", vc.inbox);
+    await client.callTool({ name: "show_card", arguments: { file: "pick.html", html: CARD } });
+    expect(vc.held.map((h) => h.path)).toEqual([join(files.content, "pick.html")]);
+    expect(await status(client, "pick.html")).toEqual({ answered: null, inVc: true });
+
+    vc.held[0]!.answer({ status: "sent", file: "pick.html", result: RESULT });
+    await settle();
+    // Nothing waits for it, so the first card to ask delivers it to the chat; then only the state.
+    expect(await status(client, "pick.html")).toEqual({ answered: "vc", inVc: false, deliver: true, result: RESULT });
+    expect(await status(client, "pick.html")).toEqual({ answered: "vc", inVc: false });
+    const late = (await client.callTool({ name: "submit_card", arguments: { file: "pick.html", card: cardHash(CARD), result: RESULT } })) as Text;
+    expect(late.isError).toBe(true);
+    expect(late.content[0]!.text).toContain("answered in vc");
+    // vc logged the pick in its own session; this run's folder has none.
+    expect(existsSync(join(files.dir, "results.jsonl"))).toBe(false);
+  });
+
+  it("answered in the host first: the copy in vc is withdrawn", async () => {
+    const vc = fakeVc();
+    const { client } = await connect(tempDir(), true, "mcp-vc", vc.inbox);
+    await client.callTool({ name: "show_card", arguments: { file: "pick.html", html: CARD } });
+    expect(vc.held[0]!.signal.aborted).toBe(false);
+    expect(json(await client.callTool({ name: "submit_card", arguments: { file: "pick.html", card: cardHash(CARD), result: RESULT } }))).toEqual({ ok: true, answered: false });
+    expect(vc.held[0]!.signal.aborted).toBe(true);
+    // vc answers the withdrawn copy as cancelled: the card stays answered here.
+    vc.held[0]!.answer({ status: "cancelled", file: "pick.html" });
+    await settle();
+    expect(await status(client, "pick.html")).toEqual({ answered: "here", inVc: false });
+  });
+
+  it("a waiting call takes an answer from vc, and the card does not send it again", async () => {
+    const vc = fakeVc();
+    const { client } = await connect(tempDir(), true, "mcp-vc", vc.inbox);
+    const call = client.callTool({ name: "show_card", arguments: { file: "wait.html", html: CARD, wait: true } });
+    for (let i = 0; i < 50 && !vc.held.length; i++) await settle();
+    vc.held[0]!.answer({ status: "sent", file: "wait.html", result: RESULT });
+    expect(json(await call)).toEqual({ status: "sent", file: "wait.html", result: RESULT, answeredIn: "vc" });
+    expect(await status(client, "wait.html")).toEqual({ answered: "vc", inVc: false });
+  });
+
+  it("no vc running (or vc refuses the card): the card stops asking", async () => {
+    const vc = fakeVc();
+    const { client } = await connect(tempDir(), true, "mcp-vc", vc.inbox);
+    await client.callTool({ name: "show_card", arguments: { file: "pick.html", html: CARD } });
+    vc.held[0]!.answer(null);
+    await settle();
+    expect(await status(client, "pick.html")).toEqual({ answered: null, inVc: false });
+  });
+
+  it("without an inbox, card_status says vc holds no copy", async () => {
+    const { client } = await connect(tempDir());
+    await client.callTool({ name: "show_card", arguments: { file: "pick.html", html: CARD } });
+    expect(await status(client, "pick.html")).toEqual({ answered: null, inVc: false });
+    expect(((await client.callTool({ name: "card_status", arguments: { file: "other.html", card: "x" } })) as Text).isError).toBe(true);
   });
 });
 

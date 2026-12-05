@@ -5,11 +5,12 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import type { FrameLocator, Page } from "playwright-core";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { cardDocument, readCardParts, MCP_APP_MIME } from "../../src/server/mcp/card-document.js";
-import { createMcpServer, UI_EXTENSION, VIA_MCP } from "../../src/server/mcp/mcp-server.js";
+import { runShow } from "../../src/server/cli/show.js";
+import { createMcpServer, UI_EXTENSION, VIA_MCP, type InboxFn } from "../../src/server/mcp/mcp-server.js";
 import { SessionFiles } from "../../src/server/session/session-files.js";
 import { tempDir } from "../server/helpers.js";
 import { HYPOTHESES } from "./debug-screens.js";
-import { browser, canRun, closeBrowser, ROOT } from "./harness.js";
+import { browser, canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.js";
 
 // `vc mcp` in a host: the real server and card resource, a minimal MCP Apps host page in headless
 // Chrome (the double-frame proxy of a web host left out: the card frame is sandboxed with
@@ -45,7 +46,10 @@ const HOST_PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#eee;fo
 
 let page: Page | null = null;
 let client: Client | null = null;
+let vc: App | null = null;
 afterEach(async () => {
+  await vc?.close();
+  vc = null;
   await page?.close();
   await client?.close();
   page = null;
@@ -53,9 +57,9 @@ afterEach(async () => {
 });
 afterAll(closeBrowser);
 
-async function host() {
+async function host(inbox?: InboxFn) {
   const files = new SessionFiles(tempDir("vc-e2e-mcp-"), "mcp-e2e");
-  const server = createMcpServer({ files, cardHtml: () => cardDocument(readCardParts(join(ROOT, "dist", "runtime"))) });
+  const server = createMcpServer({ files, cardHtml: () => cardDocument(readCardParts(join(ROOT, "dist", "runtime"))), ...(inbox ? { inbox } : {}) });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   client = new Client({ name: "test-host", version: "0" }, { capabilities: { extensions: { [UI_EXTENSION]: { mimeTypes: [MCP_APP_MIME] } } } });
@@ -201,6 +205,45 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     await f.getByRole("button", { name: "Send to Claude" }).click();
     await expect.poll(() => h.chat.length).toBe(1);
     expect(h.chat[0]).toContain('"theme": "dark"');
+    expect(h.errors).toEqual([]);
+  });
+
+  it("E2.4: with vc running, the card also waits in vc's inbox; the first answer, there or here, counts", async () => {
+    vc = await openApp({}, { cliToken: "e2e-token" });
+    const app = vc;
+    const dir = tempDir("vc-e2e-mcp-inbox-");
+    // vcInbox's route, pointed at the harness's vc instead of the run files.
+    const inbox: InboxFn = async (path, signal) => {
+      const run = { pid: process.pid, port: app.server.ports[0]!, token: "e2e-token", cwd: dir, repo: null, at: 1 };
+      const out = await runShow({ file: path, port: null, timeoutSec: null }, { root: dir, repo: null, list: () => [run], signal, log: () => {} });
+      return out.stdout.trim() ? JSON.parse(out.stdout) : null;
+    };
+    const h = await host(inbox);
+    const pick = (rec: string) => `<div class="options"><div class="option" data-choice="a"><h3>Plain</h3></div><div class="option" data-choice="b"><h3>Split${rec === "b" ? ' <span class="recommended">Recommended</span>' : ""}</h3></div></div>`;
+
+    // Answered in vc: the card in the host says so, and the answer reaches the host's chat once.
+    const one = await h.card({ file: "pick.html", html: pick("b") });
+    await expect.poll(() => app.page.locator(".pane-file").first().textContent()).toBe("pick.html");
+    await one.f.locator('[data-choice="b"]').waitFor();
+    await frame(app.page).getByText("Plain").click();
+    await app.page.getByRole("button", { name: /^Send to Claude/ }).click();
+    await expect.poll(() => one.f.locator(".vcx-status").innerText(), { timeout: 15_000 }).toBe("Answered in vc.");
+    await expect.poll(() => h.chat.length).toBe(1);
+    expect(h.chat[0]).toMatch(/^My answer to the card pick\.html:/);
+    expect(JSON.parse(h.chat[0]!.slice(h.chat[0]!.indexOf("{"), h.chat[0]!.lastIndexOf("}") + 1))).toMatchObject({ choices: ["a"] });
+    expect(await one.f.getByRole("button", { name: "Send to Claude" }).isHidden()).toBe(true);
+    if (process.env.VC_SHOTS_DIR) await h.page.locator("#card").screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-answered-in-vc.png") });
+    // vc logged it, as a `vc show` pick in its own session.
+    expect(readFileSync(join(app.files.dir, "results.jsonl"), "utf8")).toContain('"screen":"pick.html"');
+
+    // Answered here first: vc's copy is withdrawn from its inbox.
+    const two = await h.card({ file: "pick-v2.html", html: pick("a") });
+    await expect.poll(() => app.hub.screens.openScreens().map((c) => c.file)).toEqual(["pick-v2.html"]);
+    await two.f.locator('[data-choice="b"]').click();
+    await two.f.getByRole("button", { name: "Send to Claude" }).click();
+    await expect.poll(() => h.chat.length).toBe(2);
+    expect(h.chat[1]).toMatch(/^My answer to the card pick-v2\.html:/);
+    await expect.poll(() => app.hub.screens.openScreens().length).toBe(0);
     expect(h.errors).toEqual([]);
   });
 });

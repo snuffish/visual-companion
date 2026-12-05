@@ -15,7 +15,7 @@ html, body { background: var(--bg-primary); }
 .vcx-status.vcx-error { color: #c93400; }
 body.vcx-sent #vc-screen { opacity: .6; pointer-events: none; }
 .vcx-bar button.vcx-accept { border-color: #34c759; color: #1d7a35; }
-.vcx-bar button[hidden] { display: none; }
+.vcx-bar button[hidden], .vcx-note[hidden] { display: none; }
 
 /* The host's font (hostContext.styles.variables["--font-sans"]), else vc's. */
 body { font-family: var(--vcx-font, system-ui, -apple-system, BlinkMacSystemFont, sans-serif); }
