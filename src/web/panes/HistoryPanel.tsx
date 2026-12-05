@@ -1,9 +1,13 @@
 import type { UIMessage } from "@tanstack/ai";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { Tree, TreeGroup, TreeItem, TreeItemLabel } from "@ui-sdk/react/tree";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { SEARCH_MIN, type RecordSummary, type SkillRecordSummary, type SessionMatch, type SessionSummary } from "../../shared/protocol";
 import { ChatItem } from "../chat/ChatItem";
-import { Kbd, OverlayScope } from "../chrome/Hotkeys";
+import { Kbd } from "../chrome/Hotkeys";
+import { AppDialog } from "../ui/AppDialog";
 import { DecisionsBody } from "./DecisionsTab";
 
 export type HistoryProps = {
@@ -87,28 +91,33 @@ export function talkOnly(messages: UIMessage[]): UIMessage[] {
 export function HistoryPanel(props: HistoryProps) {
   const [tab, setTab] = useState<HistoryTab>(props.openRecord ? "decisions" : "sessions");
   const { onListRecords } = props;
+  // The search box takes focus when the dialog opens, not after the tabs were used.
+  const [tabsUsed, setTabsUsed] = useState(false);
   const show = (t: HistoryTab) => {
     setTab(t);
+    setTabsUsed(true);
     if (t === "decisions") onListRecords?.();
   };
-  const tabs = (
-    <div className="history-tabs" role="tablist" aria-label="History">
-      <button role="tab" aria-selected={tab === "sessions"} onClick={() => show("sessions")}>
-        Sessions
-      </button>
-      <button role="tab" aria-selected={tab === "decisions"} onClick={() => show("decisions")}>
-        Decisions
-      </button>
-    </div>
-  );
+  // App unmounts the panel when told it closed, so the dialog closes first and tells App once it has
+  // finished and returned focus to the History button.
+  const [open, setOpen] = useState(true);
+  const close = () => setOpen(false);
+  // The tab list sits above both bodies and stays mounted, so arrow keys keep focus on it while the body changes.
   return (
-    <OverlayScope scope="history">
-      {tab === "sessions" ? (
-        <HistoryBody {...props} tabs={tabs} />
-      ) : (
-        <DecisionsBody records={props.records ?? null} record={props.record ?? null} onOpen={(id) => props.onOpenRecord?.(id)} onClose={props.onClose} tabs={tabs} initial={props.openRecord ?? undefined} />
-      )}
-    </OverlayScope>
+    <AppDialog scope="history" label="History" open={open} onOpenChange={(next) => !next && setOpen(false)} onClosed={props.onClose} className="history-dialog">
+      <Tabs className="history" value={tab} onValueChange={(next) => next && show(next as HistoryTab)}>
+        <TabsList className="history-tabs" aria-label="History">
+          <TabsTab value="sessions">Sessions</TabsTab>
+          <TabsTab value="decisions">Decisions</TabsTab>
+        </TabsList>
+        <TabsPanel value="sessions" className="history-panel">
+          <HistoryBody {...props} onClose={close} autoFocus={!tabsUsed} />
+        </TabsPanel>
+        <TabsPanel value="decisions" className="history-panel">
+          <DecisionsBody autoFocus={!tabsUsed} records={props.records ?? null} record={props.record ?? null} onOpen={(id) => props.onOpenRecord?.(id)} onClose={close} initial={props.openRecord ?? undefined} />
+        </TabsPanel>
+      </Tabs>
+    </AppDialog>
   );
 }
 
@@ -117,7 +126,7 @@ function ScreensBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   const label = count === 1 ? "1 screen" : `${count} screens`;
   return (
-    <span className="history-screens" title={`${label}: Fork and continue brings them back`} aria-label={label}>
+    <span className="history-screens" title={`${label}: Fork and continue brings them back`} role="img" aria-label={label}>
       ▣ {count}
     </span>
   );
@@ -157,11 +166,15 @@ function useTalkOnly(): [boolean, (on: boolean) => void] {
 type Row = { kind: "group"; key: string } | { kind: "session"; id: string; group: string };
 
 const itemSelector = (id: string) => `.history-item[data-session-id="${id}"]`;
-const groupSelector = (key: string) => `.history-group-toggle[data-group="${key}"]`;
-/** Focus is on a session or a group header: arrow moves take it along. */
-const focusInList = () => document.activeElement instanceof HTMLElement && Boolean(document.activeElement.closest(".history-item, .history-group-toggle"));
+/** A group header's row; the group's own element holds its sessions, so scrolling goes to the row. */
+const groupSelector = (key: string) => `.history-group[data-group="${key}"] > .history-group-toggle`;
+/** The Tree's value for a group header: kept apart from the session ids. */
+const groupValue = (key: string) => `group:${key}`;
+const isGroupValue = (value: string) => value.startsWith("group:");
+/** Focus is inside the session tree, which then handles the arrows, Enter and folding itself. */
+const focusInTree = () => document.activeElement instanceof HTMLElement && Boolean(document.activeElement.closest('[role="tree"]'));
 
-function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
+function HistoryBody(props: HistoryProps & { autoFocus?: boolean }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   /** The group header the arrow keys are on; null while they are on the selected session. */
@@ -176,9 +189,20 @@ function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
   const chatBox = useRef<HTMLDivElement>(null);
 
   const q = query.trim();
-  // Esc clears a typed search first; with an empty box it closes.
-  useHotkey("Escape", () => (query ? setQuery("") : props.onClose()), { ignoreInputs: false });
+  // Esc clears a typed search first; with an empty box the dialog closes. A prevented Escape does not close it.
+  const clearSearchOnEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !query) return;
+    e.preventDefault();
+    setQuery("");
+  };
   useHotkey("/", () => searchBox.current?.focus());
+  // The dialog focuses its first tabbable (the tab list) as it opens; the search box takes over after that.
+  const { autoFocus } = props;
+  useEffect(() => {
+    if (!autoFocus) return;
+    const t = requestAnimationFrame(() => searchBox.current?.focus());
+    return () => cancelAnimationFrame(t);
+  }, [autoFocus]);
 
   const searchesContent = q.length >= SEARCH_MIN;
   const { onSearch } = props;
@@ -236,19 +260,20 @@ function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
   const rows: Row[] = groups.flatMap(([key, list]) => [{ kind: "group", key } as Row, ...(isOpen(key) ? list.map((s): Row => ({ kind: "session", id: s.sessionId, group: key })) : [])]);
   const sessionRows = rows.filter((r): r is Extract<Row, { kind: "session" }> => r.kind === "session");
 
-  const moveTo = (row: Row, focus = focusInList()) => {
+  const moveTo = (row: Row) => {
     if (row.kind === "group") {
       setCursorGroup(row.key);
-      setReveal({ selector: groupSelector(row.key), focus });
+      setReveal({ selector: groupSelector(row.key), focus: false });
     } else {
       setCursorGroup(null);
       if (row.id !== selected) pick(row.id);
-      setReveal({ selector: itemSelector(row.id), focus });
+      setReveal({ selector: itemSelector(row.id), focus: false });
     }
   };
   // Up and Down walk group headers and sessions, also while typing in the search box. From nothing they
-  // pick the first or last session. Focus stays where it is, unless it is in the list, which it then follows.
+  // pick the first or last session. Focus stays where it is. Inside the tree, the tree's own arrows do this.
   const step = (by: 1 | -1) => {
+    if (focusInTree()) return;
     const at = cursorGroup !== null ? rows.findIndex((r) => r.kind === "group" && r.key === cursorGroup) : rows.findIndex((r) => r.kind === "session" && r.id === selected);
     if (at < 0) {
       const first = by > 0 ? sessionRows[0] : sessionRows.at(-1);
@@ -264,6 +289,7 @@ function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
   // Right unfolds a header and moves to its first session. While searching every group is open, and
   // the arrows move the caret in the search box instead.
   const fold = () => {
+    if (focusInTree()) return;
     if (cursorGroup !== null) return setOpen(cursorGroup, false);
     const row = sessionRows.find((r) => r.id === selected);
     if (!row) return;
@@ -271,7 +297,7 @@ function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
     moveTo({ kind: "group", key: row.group });
   };
   const unfold = () => {
-    if (cursorGroup === null) return;
+    if (focusInTree() || cursorGroup === null) return;
     setOpen(cursorGroup, true);
     const first = groups.find(([key]) => key === cursorGroup)?.[1][0];
     if (first) moveTo({ kind: "session", id: first.sessionId, group: cursorGroup });
@@ -281,10 +307,11 @@ function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
 
   // Enter on the picked session continues it; on another session it picks that one. In the search box it
   // moves to the picked session (or picks the first), so a switch always takes a second, deliberate Enter.
-  // On a group header it folds or unfolds it. Other buttons keep their own Enter.
+  // On a group header it folds or unfolds it. Other buttons keep their own Enter. In the tree, `onAction` does it.
   useHotkey(
     "Enter",
     () => {
+      if (focusInTree()) return;
       const el = document.activeElement;
       if (el === searchBox.current) {
         const id = selected !== null && sessionRows.some((r) => r.id === selected) ? selected : sessionRows[0]?.id;
@@ -294,9 +321,7 @@ function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
         document.querySelector<HTMLElement>(itemSelector(id))?.focus();
         return;
       }
-      const item = el instanceof HTMLElement ? el.closest<HTMLElement>(".history-item") : null;
-      if (item?.dataset.sessionId && item.dataset.sessionId !== selected) return pick(item.dataset.sessionId);
-      if (el instanceof HTMLButtonElement && !item) return el.click();
+      if (el instanceof HTMLButtonElement) return el.click();
       if (el instanceof HTMLSelectElement) return;
       if (cursorGroup !== null) return setOpen(cursorGroup, !isOpen(cursorGroup));
       continueChosen();
@@ -314,15 +339,13 @@ function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
   const nothing = props.sessions !== null && groups.length === 0 && (!searchesContent || answered);
 
   return (
-    <div className="history" role="dialog" aria-modal="true" aria-label="Session history">
+    <div className="history-body" onKeyDown={clearSearchOnEscape}>
       <div className="history-list">
         <div className="history-top">
-          {props.tabs}
           <div className="history-head">
             <input
               ref={searchBox}
               className="history-search"
-              autoFocus
               placeholder="Search titles, folders, branches, chats"
               aria-label="Search sessions"
               value={query}
@@ -362,67 +385,84 @@ function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
             ) : (
               <div className="history-empty">No sessions in this folder.</div>
             ))}
-          {groups.map(([key, list]) => {
-            const open = isOpen(key);
-            return (
-              <section key={key} className="history-group">
-                <h5>
-                  <button
-                    className={cursorGroup === key ? "history-group-toggle cursor" : "history-group-toggle"}
-                    data-group={key}
-                    aria-expanded={open}
-                    disabled={Boolean(q)}
-                    onClick={() => {
-                      setCursorGroup(key);
-                      setOpen(key, !open);
-                    }}
-                  >
-                    <i aria-hidden="true">{open ? "▾" : "▸"}</i> {key}
-                    {!open && <em>{list.length}</em>}
-                  </button>
-                </h5>
-                {open &&
-                  list.map((s) => {
-                    const isCurrent = s.sessionId === props.current;
-                    return (
-                      <button
-                        key={s.sessionId}
-                        data-session-id={s.sessionId}
-                        className={s.sessionId === selected ? "history-item selected" : "history-item"}
-                        onClick={() => {
-                          setCursorGroup(null);
-                          pick(s.sessionId);
-                        }}
-                        aria-current={isCurrent ? "true" : undefined}
-                      >
-                        <span className="history-row">
-                          <span className="history-title">{s.title}</span>
-                          <ScreensBadge count={s.screens} />
-                          <span className="history-time">{ago(s.lastModified)}</span>
-                        </span>
-                        <span className="history-meta">
-                          {chip(s.cwd)}
-                          {[s.gitBranch, isCurrent && "this session"].filter(Boolean).map((part, i) => (
-                            <span key={i}>
-                              {i > 0 && " · "}
-                              {part === "this session" ? (
-                                <b className="history-this">
-                                  <i aria-hidden="true" />
-                                  this session
-                                </b>
-                              ) : (
-                                part
-                              )}
-                            </span>
-                          ))}
-                        </span>
-                        {snippets.has(s.sessionId) && <span className="history-snippet">{snippets.get(s.sessionId)}</span>}
-                      </button>
-                    );
-                  })}
-              </section>
-            );
-          })}
+          {groups.length > 0 && (
+            <Tree
+              className="history-tree"
+              aria-label="Sessions"
+              mode="single"
+              activation="automatic"
+              value={selected}
+              onValueChange={(value, details) => {
+                // Only a session is picked; a group header takes the cursor but keeps the picked session.
+                if (value === null) return details.cancel();
+                if (isGroupValue(value)) return details.cancel();
+                setCursorGroup(null);
+                pick(value);
+              }}
+              expanded={groups.filter(([key]) => isOpen(key)).map(([key]) => groupValue(key))}
+              onExpandedChange={(next, details) => {
+                // A search shows every match: the groups stay open.
+                if (q) return details.cancel();
+                const open = new Set(next);
+                setCollapsed((c) => {
+                  const kept = new Set([...c].filter((key) => !groups.some(([k]) => k === key)));
+                  for (const [key] of groups) if (!open.has(groupValue(key))) kept.add(key);
+                  return kept;
+                });
+              }}
+              onHighlight={(value) => setCursorGroup(isGroupValue(value) ? value.slice("group:".length) : null)}
+              // Enter continues the picked session; a click only picks it, and Enter on another one picks it first.
+              onAction={(value, details) => {
+                if (isGroupValue(value) || details.event?.type !== "keydown") return;
+                if (value === selected) continueChosen();
+              }}
+            >
+              {groups.map(([key, list]) => {
+                const open = isOpen(key);
+                return (
+                  <TreeItem key={key} value={groupValue(key)} label={key} className="history-group" data-group={key}>
+                    <TreeItemLabel className={cursorGroup === key ? "history-group-toggle cursor" : "history-group-toggle"}>
+                      <i aria-hidden="true">{open ? "▾" : "▸"}</i> {key}
+                      {!open && <em>{list.length}</em>}
+                    </TreeItemLabel>
+                    <TreeGroup>
+                      {list.map((s) => {
+                        const isCurrent = s.sessionId === props.current;
+                        return (
+                          <TreeItem key={s.sessionId} value={s.sessionId} label={s.title} className="history-item" data-session-id={s.sessionId} aria-current={isCurrent ? "true" : undefined}>
+                            <TreeItemLabel>
+                              <span className="history-row">
+                                <span className="history-title">{s.title}</span>
+                                <ScreensBadge count={s.screens} />
+                                <span className="history-time">{ago(s.lastModified)}</span>
+                              </span>
+                              <span className="history-meta">
+                                {chip(s.cwd)}
+                                {[s.gitBranch, isCurrent && "this session"].filter(Boolean).map((part, i) => (
+                                  <span key={i}>
+                                    {i > 0 && " · "}
+                                    {part === "this session" ? (
+                                      <b className="history-this">
+                                        <i aria-hidden="true" />
+                                        this session
+                                      </b>
+                                    ) : (
+                                      part
+                                    )}
+                                  </span>
+                                ))}
+                              </span>
+                              {snippets.has(s.sessionId) && <span className="history-snippet">{snippets.get(s.sessionId)}</span>}
+                            </TreeItemLabel>
+                          </TreeItem>
+                        );
+                      })}
+                    </TreeGroup>
+                  </TreeItem>
+                );
+              })}
+            </Tree>
+          )}
         </div>
         <div className="history-keys" aria-hidden="true">
           <span>
@@ -467,14 +507,10 @@ function HistoryBody(props: HistoryProps & { tabs?: ReactNode }) {
                 </div>
               </div>
               <div className="history-actions">
-                <div className="history-talk" role="group" aria-label="Show">
-                  <button className={talk ? "on" : ""} aria-pressed={talk} onClick={() => setTalk(true)}>
-                    Talk only
-                  </button>
-                  <button className={talk ? "" : "on"} aria-pressed={!talk} onClick={() => setTalk(false)}>
-                    All
-                  </button>
-                </div>
+                <SegmentedControl className="history-talk" aria-label="Show" value={talk ? "talk" : "all"} onValueChange={(next) => next && setTalk(next === "talk")}>
+                  <SegmentedControlItem value="talk">Talk only</SegmentedControlItem>
+                  <SegmentedControlItem value="all">All</SegmentedControlItem>
+                </SegmentedControl>
                 <button className="btn-blue history-fork" disabled={!canContinue} onClick={continueChosen}>
                   {switching ? "Forking…" : "Fork and continue"}
                   <Kbd hotkey="Enter" />

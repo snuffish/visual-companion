@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { settle } from "@ui-sdk/core/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import "../setup-ui-sdk";
 import { App } from "../../../src/web/App";
 import { lastUserImages } from "../../../src/web/state/chat-connection";
 import { ChatItem } from "../../../src/web/chat/ChatItem";
@@ -78,6 +80,7 @@ describe("usage meter", () => {
     expect(button.textContent).toContain("5h 41%");
     expect(button.textContent).toContain("≈$0.42");
     fireEvent.click(button);
+    await act(settle);
     const pop = screen.getByRole("dialog", { name: "Usage details" });
     expect(pop.textContent).toContain("46k / 200k tokens");
     expect(pop.textContent).toContain("Weekly limit");

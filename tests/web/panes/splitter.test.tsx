@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../../../src/web/App";
-import { clampRail, RAIL_DEFAULT, RAIL_MIN } from "../../../src/web/panes/Splitter";
+import "../setup-ui-sdk";
+import { clampRail, RAIL_DEFAULT, RAIL_MIN, savedRailWidth } from "../../../src/web/panes/Splitter";
 
 describe("chat rail splitter", () => {
   beforeEach(() => localStorage.clear());
@@ -14,27 +15,18 @@ describe("chat rail splitter", () => {
     expect(clampRail(1100, 1200)).toBe(880);
   });
 
-  it("arrow keys resize the rail, the width is remembered, double-click resets it", () => {
-    render(<App connect={false} />);
+  it("the divider is a named vertical separator that controls the chat rail", () => {
+    const { container } = render(<App connect={false} />);
     const handle = screen.getByRole("separator", { name: "Resize chat" });
-    const body = handle.parentElement!;
-    expect(body.style.getPropertyValue("--rail-w")).toBe(`${RAIL_DEFAULT}px`);
-
-    fireEvent.keyDown(handle, { key: "ArrowRight" });
-    expect(handle.getAttribute("aria-valuenow")).toBe(String(RAIL_DEFAULT + 16));
-    expect(body.style.getPropertyValue("--rail-w")).toBe(`${RAIL_DEFAULT + 16}px`);
-    expect(localStorage.getItem("vc.railWidth")).toBe(String(RAIL_DEFAULT + 16));
-
-    fireEvent.keyDown(handle, { key: "Home" });
-    expect(handle.getAttribute("aria-valuenow")).toBe(String(RAIL_MIN));
-
-    fireEvent.doubleClick(handle);
-    expect(handle.getAttribute("aria-valuenow")).toBe(String(RAIL_DEFAULT));
+    expect(handle.getAttribute("aria-orientation")).toBe("vertical");
+    expect(container.querySelector(".rail-panel")?.id).toBe("chat-rail");
+    // Not collapsible: Enter must not hide the chat.
+    expect(container.querySelector("[data-collapsed]")).toBeNull();
   });
 
-  it("starts from the saved width", () => {
+  it("reads the width as px: the default, or what was saved", () => {
+    expect(savedRailWidth()).toBe(RAIL_DEFAULT);
     localStorage.setItem("vc.railWidth", "520");
-    render(<App connect={false} />);
-    expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("520");
+    expect(savedRailWidth()).toBe(520);
   });
 });

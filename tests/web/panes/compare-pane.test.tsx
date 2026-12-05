@@ -95,13 +95,13 @@ describe("compare view", () => {
     expect(frames(container).filter((f) => f.hidden).map((f) => f.src)).toEqual([v2.url]);
     expect(screen.getByText("Comment or draw on layout-v2.html to send Claude notes")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Swipe" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Swipe" }));
     const slider = screen.getByLabelText("Where the swipe line sits");
     fireEvent.change(slider, { target: { value: "30" } });
     const top = container.querySelector(".compare-after") as HTMLIFrameElement;
     expect(top.style.clipPath).toMatch(/inset\(0(px)? 0(px)? 0(px)? 30%\)/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Onion skin" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Onion skin" }));
     expect((container.querySelector(".compare-after") as HTMLIFrameElement).style.opacity).toBe("0.3");
 
     fireEvent.change(screen.getByLabelText("Before"), { target: { value: other.id } });
@@ -117,7 +117,7 @@ describe("compare view", () => {
     const v2 = card(2, "layout-v2.html");
     await mount([v1, v2], v2);
     fireEvent.click(screen.getByText("⇆ Compare"));
-    fireEvent.click(screen.getByRole("button", { name: "Diff" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Diff" }));
     const asks = () => sent.filter((m) => m.type === "diff-screens");
     expect(asks()).toEqual([{ type: "diff-screens", before: "s1", after: "s2", width: 1280 }]);
     expect(screen.getByText("Screenshotting both screens…")).toBeTruthy();
@@ -126,8 +126,8 @@ describe("compare view", () => {
     expect(screen.getByRole("img").getAttribute("src")).toBe("data:image/png;base64,AA");
     expect(screen.getByText("80%").className).toBe("off");
     // Back to another mode and to Diff again: the result is kept, not asked for again.
-    fireEvent.click(screen.getByRole("button", { name: "Swipe" }));
-    fireEvent.click(screen.getByRole("button", { name: "Diff" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Swipe" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Diff" }));
     expect(asks()).toHaveLength(1);
   });
 
@@ -136,9 +136,10 @@ describe("compare view", () => {
     const v2 = card(2, "layout-v2.html");
     await mount([v1, v2], v2);
     fireEvent.click(screen.getByText("⇆ Compare"));
-    fireEvent.click(screen.getByRole("button", { name: "Diff" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Diff" }));
     await sock.push({ type: "screen-diff", before: "s1", after: "s2", error: "No Chrome or Chromium found." });
-    expect(screen.getByRole("alert").textContent).toBe("No Chrome or Chromium found.");
+    // ui-sdk's toast region adds its own (empty, hidden) role="alert" announcer to the page.
+    expect(screen.getAllByRole("alert").find((a) => !a.hasAttribute("data-ui-sdk-announcer"))?.textContent).toBe("No Chrome or Chromium found.");
   });
 });
 

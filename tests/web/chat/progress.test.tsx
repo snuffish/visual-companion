@@ -3,7 +3,8 @@ import type { UIMessage } from "@tanstack/ai";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/web/App";
-import { phaseOf, toolResults, toolStatus } from "../../../src/web/chat/Progress";
+import { AppHotkeysRoot } from "../../../src/web/chrome/Hotkeys";
+import { phaseOf, toolResults, toolStatus, Working } from "../../../src/web/chat/Progress";
 import { initialState, reduce } from "../../../src/web/state/state";
 
 afterEach(() => {
@@ -84,6 +85,20 @@ describe("status row and Stop", () => {
     await s.push({ type: "busy", busy: false });
     await tick();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+});
+
+describe("status row elapsed time", () => {
+  it("keeps the ticking elapsed time out of the status live region", () => {
+    render(
+      <AppHotkeysRoot>
+        <Working messages={[]} results={new Map()} since={Date.now() - 65_000} onStop={() => {}} />
+      </AppHotkeysRoot>,
+    );
+    // An earlier test's App leaves ui-sdk's page-wide announcer (also role="status") in the body.
+    const status = screen.getAllByRole("status").find((s) => !s.hasAttribute("data-ui-sdk-announcer"));
+    expect(status?.textContent).toBe("Starting…");
+    expect(screen.getByText(/^1m 0\ds$/).closest('[role="status"]')).toBeNull();
   });
 });
 

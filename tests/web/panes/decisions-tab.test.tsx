@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RecordSummary, SkillRecordSummary } from "../../../src/shared/protocol";
+import "../setup-ui-sdk";
 import { filterRecords, filterSkillRecords, withoutTitle } from "../../../src/web/panes/DecisionsTab";
 import { HistoryPanel } from "../../../src/web/panes/HistoryPanel";
 import { AppHotkeysRoot } from "../../../src/web/chrome/Hotkeys";
@@ -113,6 +114,33 @@ describe("History: Decisions tab", () => {
     fireEvent.change(screen.getByLabelText("Filter decision records"), { target: { value: "triage" } });
     expect(document.querySelector('.history-item[data-record-id="skill:explain/server"]')).toBeNull();
     expect(document.querySelector('.history-item[data-record-id="skill:triage/42"]')).toBeTruthy();
+  });
+
+  it("Escape clears a typed filter first, the dialog stays open; a second Escape closes it", async () => {
+    const { props } = panel();
+    fireEvent.click(screen.getByRole("tab", { name: "Decisions" }));
+    const filter = screen.getByLabelText("Filter decision records") as HTMLInputElement;
+    fireEvent.change(filter, { target: { value: "toolbar" } });
+    fireEvent.keyDown(filter, { key: "Escape", code: "Escape" });
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "History" })).toBeTruthy();
+    expect(filter.value).toBe("");
+    fireEvent.keyDown(filter, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  });
+
+  it("the tabs move with the arrow keys, and the tab list keeps focus", () => {
+    const { props } = panel();
+    const sessions = screen.getByRole("tab", { name: "Sessions" });
+    sessions.focus();
+    fireEvent.keyDown(sessions, { key: "ArrowRight", code: "ArrowRight" });
+    const decisions = screen.getByRole("tab", { name: "Decisions" });
+    expect(decisions.getAttribute("aria-selected")).toBe("true");
+    expect(props.onListRecords).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(decisions);
+    // The page's "/" still reaches the new body after the swap.
+    fireEvent.keyDown(document.body, { key: "/", code: "Slash" });
+    expect(document.activeElement).toBe(screen.getByLabelText("Filter decision records"));
   });
 
   it("says when the repository has no records", () => {

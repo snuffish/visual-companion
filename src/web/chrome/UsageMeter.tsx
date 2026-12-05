@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
 import type { RateLimit, UsageInfo } from "../../shared/protocol";
+import { AppPopover } from "../ui/AppPopover";
 
 const WINDOW_NAMES: Record<string, string> = {
   five_hour: "5-hour limit",
@@ -42,79 +42,70 @@ const tightest = (limits: RateLimit[]) =>
 
 /** Top-bar meter: context fill, the tightest plan limit and the cost estimate; click for details. */
 export function UsageMeter({ usage }: { usage: UsageInfo }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-
   const ctx = usage.context;
   const limit = tightest(usage.rateLimits);
   const t = usage.tokens;
   return (
-    <div className="meter" ref={root}>
-      <button className="meter-btn" aria-expanded={open} aria-label="Usage and context" onClick={() => setOpen((o) => !o)}>
-        <span className="meter-item">
-          Context {ctx ? `${ctx.percent}%` : "–"}
-          {ctx && <Bar pct={ctx.percent} />}
-        </span>
-        {limit && (
-          <span className="meter-item">
-            {limit.window === "five_hour" ? "5h" : "Limit"} {limit.utilization}%
-            <Bar pct={limit.utilization ?? 0} />
-          </span>
-        )}
-        {usage.turns > 0 && <span className="meter-item dim">≈${usage.costUsd.toFixed(2)}</span>}
-      </button>
-      {open && (
-        <div className="meter-pop" role="dialog" aria-label="Usage details">
-          <div className="meter-row head">{usage.model ?? "Model not known yet"}</div>
-          <div className="meter-row">
-            <span>Context</span>
-            <span>{ctx ? `${compact(ctx.tokens)} / ${compact(ctx.max)} tokens · ${ctx.percent}%` : "not measured yet"}</span>
-          </div>
-          {ctx && <Bar pct={ctx.percent} />}
-          {usage.rateLimits.map((r) => (
-            <div key={r.window}>
-              <div className="meter-row">
-                <span>{WINDOW_NAMES[r.window] ?? r.window}</span>
-                <span>
-                  {r.utilization === null ? r.status.replace("_", " ") : `${r.utilization}%`} {resetText(r.resetsAt) && `· ${resetText(r.resetsAt)}`}
-                </span>
-              </div>
-              {r.utilization !== null && <Bar pct={r.utilization} />}
-            </div>
-          ))}
-          <div className="meter-row">
-            <span>Turns</span>
-            <span>
-              {usage.turns}
-              {usage.lastTurnMs !== null && ` · last took ${(usage.lastTurnMs / 1000).toFixed(1)}s`}
+    <div className="meter">
+      <AppPopover
+        label="Usage and context"
+        popupLabel="Usage details"
+        triggerClassName="meter-btn"
+        className="meter-pop"
+        trigger={
+          <>
+            <span className="meter-item">
+              Context {ctx ? `${ctx.percent}%` : "–"}
+              {ctx && <Bar pct={ctx.percent} />}
             </span>
-          </div>
-          <div className="meter-row">
-            <span>Tokens</span>
-            <span>
-              {compact(t.input)} in · {compact(t.output)} out · {compact(t.cacheRead)} cache read · {compact(t.cacheWrite)} cache write
-            </span>
-          </div>
-          <div className="meter-row">
-            <span>Cost estimate</span>
-            <span>${usage.costUsd.toFixed(2)}</span>
-          </div>
-          <div className="meter-note">
-            The cost is what this session would cost at API prices. Your subscription is not billed per token. Plan limits update when Claude Code reports them.
-          </div>
+            {limit && (
+              <span className="meter-item">
+                {limit.window === "five_hour" ? "5h" : "Limit"} {limit.utilization}%
+                <Bar pct={limit.utilization ?? 0} />
+              </span>
+            )}
+            {usage.turns > 0 && <span className="meter-item dim">≈${usage.costUsd.toFixed(2)}</span>}
+          </>
+        }
+      >
+        <div className="meter-row head">{usage.model ?? "Model not known yet"}</div>
+        <div className="meter-row">
+          <span>Context</span>
+          <span>{ctx ? `${compact(ctx.tokens)} / ${compact(ctx.max)} tokens · ${ctx.percent}%` : "not measured yet"}</span>
         </div>
-      )}
+        {ctx && <Bar pct={ctx.percent} />}
+        {usage.rateLimits.map((r) => (
+          <div key={r.window}>
+            <div className="meter-row">
+              <span>{WINDOW_NAMES[r.window] ?? r.window}</span>
+              <span>
+                {r.utilization === null ? r.status.replace("_", " ") : `${r.utilization}%`} {resetText(r.resetsAt) && `· ${resetText(r.resetsAt)}`}
+              </span>
+            </div>
+            {r.utilization !== null && <Bar pct={r.utilization} />}
+          </div>
+        ))}
+        <div className="meter-row">
+          <span>Turns</span>
+          <span>
+            {usage.turns}
+            {usage.lastTurnMs !== null && ` · last took ${(usage.lastTurnMs / 1000).toFixed(1)}s`}
+          </span>
+        </div>
+        <div className="meter-row">
+          <span>Tokens</span>
+          <span>
+            {compact(t.input)} in · {compact(t.output)} out · {compact(t.cacheRead)} cache read · {compact(t.cacheWrite)} cache write
+          </span>
+        </div>
+        <div className="meter-row">
+          <span>Cost estimate</span>
+          <span>${usage.costUsd.toFixed(2)}</span>
+        </div>
+        <div className="meter-note">
+          The cost is what this session would cost at API prices. Your subscription is not billed per token. Plan limits update when Claude Code reports them.
+        </div>
+      </AppPopover>
     </div>
   );
 }

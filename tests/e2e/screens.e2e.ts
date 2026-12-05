@@ -201,9 +201,9 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await expect(page.getByText("↳ from headers.html").isVisible()).resolves.toBe(true);
 
     await page.getByRole("button", { name: "⇆ Compare" }).click();
-    for (const mode of ["Onion skin", "Swipe", "Side by side"]) await page.getByRole("button", { name: mode }).click();
+    for (const mode of ["Onion skin", "Swipe", "Side by side"]) await page.getByRole("radio", { name: mode }).click();
     await expect.poll(() => page.locator("iframe.compare-before, iframe.compare-after").count()).toBe(2);
-    await page.getByRole("button", { name: "Diff" }).click();
+    await page.getByRole("radio", { name: "Diff" }).click();
     await expect.poll(() => page.locator(".diff-summary").innerText(), { timeout: 30_000 }).toMatch(/% match\s+at \d+px/);
     await expect(page.locator("img.diff-image").getAttribute("src")).resolves.toMatch(/^data:image\/png;base64,/);
     await page.getByRole("button", { name: "Back to the current screen" }).click();

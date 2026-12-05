@@ -1,89 +1,96 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { createResizableController, Resizable, ResizableHandle, ResizablePanel, type ResizableController } from "@ui-sdk/react/resizable";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export const RAIL_DEFAULT = 380;
 export const RAIL_MIN = 260;
 const PANE_MIN = 320;
-const STEP = 16;
 const STORE_KEY = "vc.railWidth";
+const RAIL_ID = "chat-rail";
 
 /** Keep the chat rail between its minimum and the width that leaves the pane its minimum. */
 export function clampRail(width: number, total: number): number {
   return Math.round(Math.max(RAIL_MIN, Math.min(width, total - PANE_MIN)));
 }
 
-/** The chat rail's width, remembered across reloads. */
-export function useRailWidth(): [number, (w: number) => void] {
-  const [width, setWidth] = useState(() => {
-    try {
-      const saved = Number(localStorage.getItem(STORE_KEY));
-      return saved > 0 ? saved : RAIL_DEFAULT;
-    } catch {
-      return RAIL_DEFAULT;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORE_KEY, String(width));
-    } catch {
-      // Storage blocked: the width lasts for this page only.
-    }
-  }, [width]);
-  return [width, setWidth];
+/** The width the user left the chat rail at (in px), or the default. */
+export function savedRailWidth(): number {
+  try {
+    const saved = Number(localStorage.getItem(STORE_KEY));
+    return saved > 0 ? saved : RAIL_DEFAULT;
+  } catch {
+    return RAIL_DEFAULT;
+  }
 }
 
-/** Drag handle between the chat rail and the pane. Arrow keys, Home and End move it; double-click resets it. */
-export function Splitter(props: { width: number; onChange: (w: number) => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const total = () => ref.current?.parentElement?.clientWidth || window.innerWidth;
-  const set = (w: number) => props.onChange(clampRail(w, total()));
+function saveRailWidth(px: number): void {
+  try {
+    localStorage.setItem(STORE_KEY, String(Math.round(px)));
+  } catch {
+    // Storage blocked: the width lasts for this page only.
+  }
+}
 
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const el = e.currentTarget;
-    el.setPointerCapture?.(e.pointerId);
-    const startX = e.clientX;
-    const startWidth = props.width;
-    document.body.classList.add("resizing");
-    const move = (ev: PointerEvent) => set(startWidth + ev.clientX - startX);
-    const end = () => {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", end);
-      el.removeEventListener("pointercancel", end);
-      document.body.classList.remove("resizing");
-    };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", end);
-    el.addEventListener("pointercancel", end);
+/** The controller that moves the divider from outside (the layout hotkeys), and the group's element. */
+export function useRailSplit() {
+  const [controller] = useState<ResizableController>(createResizableController);
+  const group = useRef<HTMLDivElement>(null);
+  return {
+    controller,
+    group,
+    /** Moves the divider by `delta` px, from where it is now. */
+    nudge(delta: number) {
+      const total = group.current?.clientWidth || window.innerWidth;
+      const now = ((controller.getLayout()[0] ?? 0) / 100) * total;
+      controller.resize(RAIL_ID, `${clampRail(now + delta, total)}px`);
+    },
   };
+}
 
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.shiftKey ? STEP * 4 : STEP;
-    const next =
-      e.key === "ArrowLeft" ? props.width - step
-      : e.key === "ArrowRight" ? props.width + step
-      : e.key === "Home" ? RAIL_MIN
-      : e.key === "End" ? Infinity
-      : null;
-    if (next === null) return;
-    e.preventDefault();
-    set(next);
-  };
+/** Marks the page while the divider is dragged, so the screen frame does not swallow the pointer. */
+function DragFlag({ dragging }: { dragging: boolean }) {
+  useEffect(() => {
+    document.body.classList.toggle("resizing", dragging);
+    return () => document.body.classList.remove("resizing");
+  }, [dragging]);
+  return null;
+}
 
+/**
+ * The chat rail beside the pane, with a draggable divider between them. Arrow keys, Home and End move the
+ * divider; double-click resets the rail to its default. The width is remembered in px.
+ */
+export function RailSplit({ split, rail, children, className }: { split: ReturnType<typeof useRailSplit>; rail: ReactNode; children: ReactNode; className?: string }) {
+  const panel = useRef<HTMLDivElement>(null);
+  // Read once: the saved width is the starting size, after that the group owns it.
+  const [initial] = useState(() => clampRail(savedRailWidth(), window.innerWidth));
   return (
-    <div
-      ref={ref}
-      className="splitter"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize chat"
-      aria-valuenow={props.width}
-      aria-valuemin={RAIL_MIN}
-      tabIndex={0}
-      title="Drag to resize · double-click to reset"
-      onPointerDown={onPointerDown}
-      onKeyDown={onKeyDown}
-      onDoubleClick={() => set(RAIL_DEFAULT)}
-    />
+    <Resizable
+      ref={split.group}
+      className={className ? `split ${className}` : "split"}
+      controller={split.controller}
+      step={1}
+      largeStep={5}
+      onLayoutCommit={() => {
+        if (panel.current?.offsetWidth) saveRailWidth(panel.current.offsetWidth);
+      }}
+    >
+      <ResizablePanel ref={panel} id={RAIL_ID} className="rail-panel" defaultSize={`${initial}px`} minSize={`${RAIL_MIN}px`}>
+        {rail}
+      </ResizablePanel>
+      <ResizableHandle
+        className="splitter"
+        aria-label="Resize chat"
+        title="Drag to resize · double-click to reset"
+        onDoubleClick={() => {
+          split.controller.resize(RAIL_ID, `${RAIL_DEFAULT}px`);
+          saveRailWidth(RAIL_DEFAULT);
+        }}
+      >
+        {(state) => <DragFlag dragging={state.dragging} />}
+      </ResizableHandle>
+      <ResizablePanel className="pane-panel" minSize={`${PANE_MIN}px`}>
+        {children}
+      </ResizablePanel>
+    </Resizable>
   );
 }

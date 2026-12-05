@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { settle } from "@ui-sdk/core/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QuestionCard, ScreenCard } from "../../../src/shared/protocol";
 import { App } from "../../../src/web/App";
+import "../setup-ui-sdk";
 import { ApprovalCardView } from "../../../src/web/chat/ApprovalCard";
 import { BackToCliDialog } from "../../../src/web/chrome/BackToCliDialog";
 import { AppHotkeysRoot } from "../../../src/web/chrome/Hotkeys";
@@ -251,29 +254,66 @@ describe("web components per Build contract", () => {
     expect(onAnswer).toHaveBeenCalledWith({ answers: { "Which empty state?": "Checklist" } });
   });
 
-  it("question prompt: opens beside its stub, Esc folds it into the stub, the stub opens it again", () => {
-    const q: QuestionCard = {
-      id: "q",
-      kind: "question",
-      questions: [
-        { question: "First?", header: "One", multiSelect: false, options: [{ label: "A", description: "" }] },
-        { question: "Second?", header: "Two", multiSelect: false, options: [{ label: "B", description: "" }] },
-      ],
-    };
+  const TWO: QuestionCard = {
+    id: "q",
+    kind: "question",
+    questions: [
+      { question: "First?", header: "One", multiSelect: false, options: [{ label: "A", description: "" }, { label: "A2", description: "" }] },
+      { question: "Second?", header: "Two", multiSelect: false, options: [{ label: "B", description: "" }] },
+    ],
+  };
+
+  it("question prompt: opens beside its stub, Esc folds it into the stub, the stub opens it again", async () => {
+    const user = userEvent.setup();
     const onAnswer = vi.fn();
-    render(<QuestionPrompt card={q} onAnswer={onAnswer} />);
-    const dialog = screen.getByRole("dialog", { name: "Question" });
-    expect(dialog.parentElement).toBe(document.body);
+    render(<QuestionPrompt card={TWO} onAnswer={onAnswer} />);
+    expect(screen.getByRole("dialog", { name: "Question" })).toBeTruthy();
     expect(screen.getByRole("button", { expanded: true }).textContent).toBe("❓ Question 1 of 2 · answer beside →");
     fireEvent.click(screen.getByText("A"));
     fireEvent.click(screen.getByText("Answer"));
     expect(screen.getByRole("button", { expanded: true }).textContent).toBe("❓ Question 2 of 2 · answer beside →");
-    fireEvent.keyDown(screen.getByText("Second?"), { key: "Escape" });
+    await user.click(screen.getByText("B"));
+    await user.keyboard("{Escape}");
+    await act(settle);
     expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { expanded: false }));
-    fireEvent.click(screen.getByText("B"));
+    // Folded, not unmounted: the pick on question 2 and the answer to question 1 are still there.
+    await user.click(screen.getByRole("button", { expanded: false }));
+    await act(settle);
+    expect((screen.getByRole("button", { name: "Answer" }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByText("Answer"));
     expect(onAnswer).toHaveBeenCalledWith({ answers: { "First?": "A", "Second?": "B" } });
+  });
+
+  it("question prompt: a click or focus outside does not fold it (sticky); × does", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button>elsewhere</button>
+        <QuestionPrompt card={TWO} onAnswer={() => {}} />
+      </>,
+    );
+    await user.click(screen.getByText("A"));
+    await user.click(screen.getByRole("button", { name: "elsewhere" }));
+    await act(settle);
+    expect(screen.getByRole("dialog", { name: "Question" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Hide the question" }));
+    await act(settle);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("question options are one radio group: the arrow keys move between them and pick", async () => {
+    const user = userEvent.setup();
+    const onAnswer = vi.fn();
+    render(<QuestionPane card={{ ...TWO, questions: [TWO.questions[0]!] }} onAnswer={onAnswer} />);
+    const group = screen.getByRole("radiogroup", { name: "One" });
+    const radios = Array.from(group.querySelectorAll<HTMLElement>("[role=radio]"));
+    expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false"]);
+    radios[0]!.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(radios[1]);
+    expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    fireEvent.click(screen.getByText("Answer"));
+    expect(onAnswer).toHaveBeenCalledWith({ answers: { "First?": "A2" } });
   });
 
   it("Back to CLI confirm lists what gets denied and cancelled", () => {

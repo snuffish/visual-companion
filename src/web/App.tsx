@@ -2,7 +2,8 @@ import { useChat } from "@tanstack/ai-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import type { Card, ClientMsg } from "../shared/protocol";
 import type { LiveAnnotation, ScreenState } from "../shared/frame-protocol";
-import { clampRail, Splitter, useRailWidth } from "./panes/Splitter";
+import { createToaster, Toast, ToastAction, ToastClose, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
+import { RailSplit, useRailSplit } from "./panes/Splitter";
 import { HotkeysProvider, matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
 import { AppHotkeysRoot, Kbd, ShortcutsDialog } from "./chrome/Hotkeys";
 import { toolResults, Working } from "./chat/Progress";
@@ -190,6 +191,8 @@ export function App({ connect = true }: { connect?: boolean }) {
 }
 
 const RAIL_HOTKEY_STEP = 48;
+const ERROR_TOAST = "error";
+const ARRIVED_TOAST = "screen-arrived";
 
 const DRAFT_KEY = "vc.draft.";
 
@@ -221,7 +224,9 @@ function AppBody({ connect }: { connect: boolean }) {
   const [state, dispatch] = useReducer(reduce, initialState);
   const [draft, setDraft] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const [railWidth, setRailWidth] = useRailWidth();
+  const split = useRailSplit();
+  const [toaster] = useState(() => createToaster());
+  useEffect(() => () => toaster.dismiss(), [toaster]);
   const conn = useRef<Connection | null>(null);
   const pane = useRef<ScreenPaneHandle>(null);
   // One ChatConnection per thread: after a session switch the old Rail must not swallow the new snapshot.
@@ -283,7 +288,7 @@ function AppBody({ connect }: { connect: boolean }) {
   }, [state.inbox, state.threadId]);
 
   /** A screen that arrived while another was open: it opens unless the user is mid-edit; then a toast names it. */
-  const [arrivedToast, setArrivedToast] = useState<{ id: string; text: string } | null>(null);
+  const arrivedId = useRef<string | null>(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   useEffect(() => {
     const a = state.arrived;
@@ -294,15 +299,22 @@ function AppBody({ connect }: { connect: boolean }) {
       dispatch({ type: "view-screen", id: a.id });
       return;
     }
-    setArrivedToast({ id: a.id, text: `${card.file} from ${askerTag(card.asker)} waits in the Inbox.` });
+    arrivedId.current = a.id;
+    toaster.info(`${card.file} from ${askerTag(card.asker)} waits in the Inbox.`, {
+      id: ARRIVED_TOAST,
+      duration: 6000,
+      action: { label: "Open", onAction: () => dispatch({ type: "view-screen", id: a.id }) },
+      onDismiss: () => {
+        if (arrivedId.current === a.id) arrivedId.current = null;
+      },
+    });
     // Read state through the arrival only: a later inbox change must not re-run this.
   }, [state.arrived]);
+  // The toast goes when its screen is gone from the inbox or is already in view.
   useEffect(() => {
-    if (!arrivedToast) return;
-    if (!state.inbox.some((c) => c.id === arrivedToast.id) || state.screen?.id === arrivedToast.id) return setArrivedToast(null);
-    const t = setTimeout(() => setArrivedToast(null), 6000);
-    return () => clearTimeout(t);
-  }, [arrivedToast, state.inbox, state.screen?.id]);
+    const id = arrivedId.current;
+    if (id && (!state.inbox.some((c) => c.id === id) || state.screen?.id === id)) toaster.dismiss(ARRIVED_TOAST);
+  }, [state.inbox, state.screen?.id, toaster]);
   const inboxItems = useMemo(() => inboxOrder(state.inbox), [state.inbox]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -322,11 +334,11 @@ function AppBody({ connect }: { connect: boolean }) {
   // A switch (or a new session) arrives as a hello with a new thread id: that ends the panel's job.
   useEffect(() => setHistoryOpen(false), [state.threadId]);
 
+  // One error toast, replaced by id. It stays until the user closes it (or the error clears).
   useEffect(() => {
-    if (!state.error) return;
-    const t = setTimeout(() => dispatch({ type: "dismiss-error" }), 6000);
-    return () => clearTimeout(t);
-  }, [state.error]);
+    if (!state.error) return void toaster.dismiss(ERROR_TOAST);
+    toaster.error(state.error, { id: ERROR_TOAST, duration: Infinity, onDismiss: () => dispatch({ type: "dismiss-error" }) });
+  }, [state.error, toaster]);
 
   const [quote, setQuote] = useState<QuoteSelection | null>(null);
   /** The screen fills the window: the chat rail is hidden until restored. */
@@ -496,10 +508,7 @@ function AppBody({ connect }: { connect: boolean }) {
     const chat = chatRoot();
     chat?.scrollTo?.({ top: top ? 0 : chat.scrollHeight });
   };
-  const resizeRail = (delta: number) => {
-    const total = document.querySelector(".body")?.clientWidth || window.innerWidth;
-    setRailWidth(clampRail(railWidth + delta, total));
-  };
+  const resizeRail = (delta: number) => split.nudge(delta);
   useHotkey(hotkeys["chat.focus"], focusChat, { enabled: inApp && live && Boolean(state.threadId) });
   useHotkey(hotkeys["chat.stop"], () => send({ type: "interrupt" }), { enabled: inApp && state.busy });
   useHotkey(hotkeys["chat.top"], () => scrollChat(true), { enabled: inApp });
@@ -514,7 +523,7 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp });
   useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp });
-  useHotkey("Escape", () => setMaximized(false), { enabled: inApp && maximized });
+  useHotkey("Escape", () => setMaximized(false), { enabled: inApp && maximized, preventDefault: false });
   useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: inApp && !state.stopped });
   useHotkey(hotkeys["app.shortcuts"], () => setShowShortcuts(true));
   useHotkey(hotkeys["field.leave"], () => {
@@ -581,28 +590,32 @@ function AppBody({ connect }: { connect: boolean }) {
       {state.handover ? (
         <HandoverPage handover={state.handover} />
       ) : (
-        <div className={maximized ? "body max" : "body"} style={{ "--rail-w": `${railWidth}px` } as CSSProperties}>
-          {state.threadId ? (
-            <Rail
-              key={state.threadId}
-              threadId={state.threadId}
-              chatConn={chatConn}
-              state={state}
-              draft={draft}
-              setDraft={setDraft}
-              live={live}
-              send={send}
-              sendScreen={sendScreen}
-              attachments={attachments}
-              focusSignal={focusSignal}
-            />
-          ) : (
-            <div className="rail">
-              <div className="chat" />
-              <Composer disabled value="" onChange={() => {}} onSend={() => {}} />
-            </div>
-          )}
-          <Splitter width={railWidth} onChange={setRailWidth} />
+        <div className={maximized ? "body max" : "body"}>
+          <RailSplit
+            split={split}
+            rail={
+              state.threadId ? (
+                <Rail
+                  key={state.threadId}
+                  threadId={state.threadId}
+                  chatConn={chatConn}
+                  state={state}
+                  draft={draft}
+                  setDraft={setDraft}
+                  live={live}
+                  send={send}
+                  sendScreen={sendScreen}
+                  attachments={attachments}
+                  focusSignal={focusSignal}
+                />
+              ) : (
+                <div className="rail">
+                  <div className="chat" />
+                  <Composer disabled value="" onChange={() => {}} onSend={() => {}} />
+                </div>
+              )
+            }
+          >
           <HotkeysProvider scope="pane">
             <PaneHotkeys
               enabled={inApp && !state.stopped}
@@ -744,6 +757,7 @@ function AppBody({ connect }: { connect: boolean }) {
               </div>
             </div>
           )}
+          </RailSplit>
         </div>
       )}
       {quote && !state.handover && <QuoteButton at={quote} onQuote={insertQuote} onDismiss={dismissQuote} />}
@@ -774,24 +788,15 @@ function AppBody({ connect }: { connect: boolean }) {
           openRecord={historyRecord}
         />
       )}
-      {state.error && (
-        <div className="error-toast" role="alert" onClick={() => dispatch({ type: "dismiss-error" })}>
-          {state.error}
-        </div>
-      )}
-      {arrivedToast && !state.error && (
-        <div
-          className="info-toast"
-          role="status"
-          title="Open it now"
-          onClick={() => {
-            dispatch({ type: "view-screen", id: arrivedToast.id });
-            setArrivedToast(null);
-          }}
-        >
-          {arrivedToast.text}
-        </div>
-      )}
+      <ToastRegion toaster={toaster} side="bottom" align="end" aria-label="Notifications">
+        {(item) => (
+          <Toast>
+            <ToastTitle />
+            {item.action && <ToastAction data-variant="solid" />}
+            {item.type === "error" && <ToastClose aria-label="Dismiss" />}
+          </Toast>
+        )}
+      </ToastRegion>
     </div>
   );
 }

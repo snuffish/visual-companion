@@ -1,11 +1,13 @@
 import { useAppHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
+import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Kbd } from "../chrome/Hotkeys";
 import { CAPS, type LiveCard, type LiveWhyRecord } from "../../shared/protocol";
-import { LIVE_MAX_ANNOTATIONS, VIEWPORTS, frameKeyEvent, liveMessage, type DrawTool, type LiveAnnotation, type LiveMode, type LiveParentMsg } from "../../shared/frame-protocol";
+import { LIVE_MAX_ANNOTATIONS, frameKeyEvent, liveMessage, type DrawTool, type LiveAnnotation, type LiveMode, type LiveParentMsg } from "../../shared/frame-protocol";
 
 import { LIVE_KEY } from "../chrome/pane-keys";
-import { ZoomControl } from "./ZoomControl";
+import { DrawTools, type DrawToolSpec } from "./DrawTools";
+import { ViewWidths, ZoomControl } from "./ZoomControl";
 /** The pane's own key (src/web/chrome/pane-keys.ts). */
 export { LIVE_KEY };
 
@@ -119,7 +121,7 @@ const MODES: { mode: LiveMode; label: string; on: string; key: Hotkey; title: st
   { mode: "pick", label: "⌖ Pick", on: "⌖ Picking (Esc to stop)", key: "P", title: "Click elements to point Claude at them; Shift-click adds more" },
 ];
 // The frame handles these keys itself (src/runtime/live.ts), so they are labels here, not app hotkeys.
-const TOOLS: { tool: DrawTool; label: string; key: Hotkey }[] = [
+const TOOLS: DrawToolSpec[] = [
   { tool: "box", label: "▭ Box", key: "B" },
   { tool: "pen", label: "〰 Pen", key: "W" },
   { tool: "arrow", label: "↗ Arrow", key: "A" },
@@ -284,37 +286,22 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
         </span>
       </div>
       {live && (
-        <div className="pane-view" role="toolbar" aria-label="Notes and view">
+        <Toolbar className="pane-view" aria-label="Notes and view">
           <span className="row live-modes">
             {MODES.map((m) => (
-              <button key={m.mode} className={mode === m.mode ? "mode-on" : "mode-off"} aria-pressed={mode === m.mode} title={m.title} onClick={() => toggle(m.mode)}>
+              <ToolbarButton key={m.mode} className={mode === m.mode ? "mode-on" : "mode-off"} aria-pressed={mode === m.mode} title={m.title} onClick={() => toggle(m.mode)}>
                 {mode === m.mode ? m.on : m.label}
                 <Kbd hotkey={m.key} />
-              </button>
+              </ToolbarButton>
             ))}
-            {mode === "draw" && (
-              <span className="row draw-tools" role="radiogroup" aria-label="Drawing tool">
-                {TOOLS.map((t) => (
-                  <button key={t.tool} role="radio" aria-checked={tool === t.tool} className={tool === t.tool ? "mode-on" : "mode-off"} onClick={() => pickTool(t.tool)}>
-                    {t.label}
-                    <Kbd hotkey={t.key} />
-                  </button>
-                ))}
-              </span>
-            )}
+            {mode === "draw" && <DrawTools tools={TOOLS} value={tool} onPick={pickTool} />}
           </span>
-          <span className="row view-widths" role="radiogroup" aria-label="Viewport width">
-            {VIEWPORTS.map((w) => (
-              <button key={String(w)} role="radio" aria-checked={viewWidth === w} className={viewWidth === w ? "mode-on" : "mode-off"} title={w ? `Show the app ${w} px wide` : "Fit the app to the pane"} onClick={() => setViewWidth(w)}>
-                {w ? `${w}` : "Fit"}
-              </button>
-            ))}
-          </span>
+          <ViewWidths width={viewWidth} onWidth={setViewWidth} what="app" />
           <ZoomControl zoom={zoom} onZoom={setZoom} />
-          <button className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Ask the app for its dark theme (color-scheme, the dark class and data-theme on <html>)" onClick={() => setDark(!dark)}>
+          <ToolbarButton className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Ask the app for its dark theme (color-scheme, the dark class and data-theme on <html>)" onClick={() => setDark(!dark)}>
             ☾ Dark
-          </button>
-        </div>
+          </ToolbarButton>
+        </Toolbar>
       )}
       {live ? (
         <div className={viewWidth ? "frame-stage fixed" : "frame-stage"}>

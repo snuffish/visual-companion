@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import "../setup-ui-sdk";
 import { App } from "../../../src/web/App";
 import type { SubagentInfo } from "../../../src/shared/protocol";
 import { initialState, reduce } from "../../../src/web/state/state";
@@ -91,7 +92,7 @@ describe("subagent indicator and viewer", () => {
     expect(within(dialog).getByText("Searching the repo")).toBeTruthy();
     expect(within(dialog).getByText("▸ Grep · login").dataset.status).toBe("running");
 
-    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
     await tick();
     expect(screen.queryByRole("dialog", { name: "Subagents" })).toBeNull();
 

@@ -64,7 +64,7 @@ body.resizing iframe { pointer-events: none; }
 .meter-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 340px; background: #2d2d2f; border: 1px solid #48484a; border-radius: 8px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.45); white-space: normal; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
 .meter-pop .meter-bar { width: 100%; height: 6px; }
 /* ui-sdk's web.css caps a popover at 20rem and sets its own line height. */
-.session-pop { max-width: none; line-height: 1.4; }
+.app-pop { max-width: none; line-height: 1.4; }
 .meter-row { display: flex; justify-content: space-between; gap: 12px; color: #d1d1d6; }
 .meter-row > span:first-child { color: #8e8e93; flex-shrink: 0; }
 .meter-row > span:last-child { text-align: right; }
@@ -519,3 +519,79 @@ button .kbd { margin: 0; padding: 0 4px; border-color: currentColor; border-bott
 .sf-recommend { background: #fff8e6; border: 1px solid #ffd60a; border-radius: 8px; padding: 10px 12px; line-height: 1.45; }
 .sf-confidence { margin-left: 8px; font-size: 11px; color: #6e6e73; white-space: nowrap; }
 .sf-recommend[data-confidence="low"] .sf-confidence { color: #c93400; }
+
+/* Lane A (ui-sdk): resizable chat/pane split, toasts, popover sizes. */
+.body > .split { flex: 1; min-width: 0; min-height: 0; }
+.rail-panel, .pane-panel { padding: 0; border: 0; }
+.rail-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.rail-panel > .rail { flex: 1; min-height: 0; width: auto; min-width: 0; max-width: none; }
+.pane-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pane-panel > .pane { min-height: 0; }
+.body.max .rail-panel, .body.max .split > .splitter { display: none; }
+.body.max .pane-panel { flex: 1 1 100% !important; }
+.split > .splitter { flex: 0 0 4px; width: 4px; background: #424245; cursor: col-resize; }
+.split > .splitter:hover, .split > .splitter:focus-visible, .split > .splitter[data-dragging] { background: #0a84ff; outline: none; }
+[data-slot="toast-region"] { z-index: 70; }
+[data-slot="toast"] { display: flex; align-items: center; gap: 10px; background: #1c2a3a; color: #d6e8ff; border: 1px solid #0071e3; border-radius: 8px; padding: 8px 10px; font-size: 12px; max-width: 420px; }
+[data-slot="toast"][data-type="error"] { background: #3a1d1b; color: #ffb4ae; border-color: #ff6961; }
+[data-slot="toast"] [data-slot="toast-action"], [data-slot="toast"] [data-slot="toast-close"] { background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 6px; padding: 3px 8px; font-size: 12px; white-space: nowrap; }
+[data-slot="toast"] [data-slot="toast-close"] { margin-left: auto; padding: 1px 6px; }
+
+/* Lane D: chat dialogs and tabs on ui-sdk. */
+.code-preview-tabs { display: contents; }
+.seg [role="tab"] { background: transparent; color: #d1d1d6; border: none; padding: 3px 10px; font-size: 12px; }
+.seg [role="tab"] + [role="tab"] { border-left: 1px solid #636366; }
+.seg [role="tab"][data-selected] { background: #0a84ff; color: #fff; }
+.dialog.subagents-dialog { width: 100vw; max-width: none; height: 100vh; padding: 0; border: none; border-radius: 0; background: transparent; }
+
+/* Lane B (ui-sdk): the panes' popovers, radios, segmented controls, toolbar and tabs. ui-sdk's web.css is
+   layered, so these unlayered rules win; they undo its sizes and borders and keep the panes' mode-on / mode-off look. */
+.inbox-pop, .tokens-pop, .question-pop { display: block; white-space: normal; text-transform: none; letter-spacing: 0; text-align: left; background: #fff; color: #1d1d1f; border: 1px solid #d1d1d6; box-shadow: 0 8px 24px rgba(0,0,0,.18); font-size: 12px; font-weight: 400; }
+.inbox-pop { padding: 4px; border-radius: 8px; min-width: 300px; max-width: 420px; }
+.inbox-pop .inbox-list { position: static; margin: 0; padding: 0; min-width: 0; max-width: none; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.tokens-pop { width: min(440px, calc(100vw - 24px)); max-height: min(60vh, var(--available-height)); padding: 10px 12px; border-radius: 8px; overflow: auto; }
+.question-pop { width: min(760px, calc(100vw - 24px)); max-height: var(--available-height); padding: 14px; border-radius: 10px; background: #f5f5f7; border-color: #c7c7cc; box-shadow: 0 12px 40px rgba(0,0,0,.45); overflow: auto; }
+.question-pop .pane-h { text-transform: uppercase; letter-spacing: .04em; }
+.stub[data-slot="popover-trigger"] { font: inherit; }
+.q-opts[data-slot="radio-group"] { flex-direction: row; }
+.q-opts [data-slot="radio"].q-opt { display: block; width: auto; height: auto; font: inherit; color: #1d1d1f; }
+.q-opt:focus-visible { outline: 2px solid #0071e3; outline-offset: 1px; }
+.pane-view[data-slot="toolbar"], .pane-h .view-widths, .compare-modes[data-slot="segmented-control"] { padding: 0; border: 0; border-radius: 0; background: transparent; max-width: none; }
+.pane-view[data-slot="toolbar"] { display: flex; }
+.pane-view [data-slot="toolbar-button"], .pane-view [data-slot="radio"], [data-slot="segmented-control-item"].mode-on, [data-slot="segmented-control-item"].mode-off { height: auto; min-width: 0; width: auto; }
+[data-slot="segmented-control-item"].mode-off, .pane-view [data-slot="toolbar-button"].mode-off, .draw-tools [data-slot="radio"].mode-off { font-weight: 400; color: #6e6e73; }
+.view-widths[data-slot="segmented-control"] { padding: 0; border: 0; border-radius: 0; background: transparent; gap: 2px; }
+.pane-view .view-widths [data-slot="segmented-control-item"] { min-width: 38px; }
+.compare-modes[data-slot="segmented-control"] { gap: 4px; display: inline-flex; }
+.draw-tools .draw-radios[data-slot="radio-group"] { flex-direction: row; gap: 4px; align-items: center; }
+.draw-tools [data-slot="radio"] { display: inline-flex; align-items: center; justify-content: center; width: auto; height: auto; min-width: 0; font: inherit; font-size: 11px; }
+.pane-view [data-slot="popover-trigger"] { height: auto; min-width: 0; font: inherit; font-size: 11px; line-height: inherit; }
+.view-zoom[data-slot="toolbar-group"] { gap: 2px; }
+.sf-tabs-root { min-width: 0; }
+.pane.surfaces [data-slot="tabs-list"].sf-tabs { border: 0; }
+.pane.surfaces .sf-tabs [data-slot="tabs-tab"] { height: auto; margin: 0; font: inherit; font-size: 11px; font-weight: 400; }
+.pane.surfaces .sf-tabs [data-slot="tabs-tab"].mode-on { font-weight: 700; }
+
+/* Lane C: History on ui-sdk (dialog, tabs, session tree, segmented control). */
+.dialog.history-dialog { inset: 40px 0 0 0; z-index: 51; width: 100vw; max-width: none; height: calc(100vh - 40px); max-height: none; margin: 0; padding: 0; border: none; border-radius: 0; background: #1c1c1e; overflow: hidden; }
+.dialog.history-dialog .history { position: static; inset: auto; z-index: auto; width: 100%; height: 100%; display: grid; grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.history-panel, .history-body { display: contents; }
+.history-tabs { grid-column: 1; grid-row: 1; border-right: 1px solid #3a3a3c; }
+.history-tabs [role="tab"] { flex: 1; background: none; border: 1px solid #3a3a3c; color: #a1a1a6; font-size: 12px; padding: 4px 8px; border-radius: 6px; }
+.history-tabs [role="tab"][data-selected] { background: #3a3a3c; color: #fff; border-color: #48484a; }
+.dialog.history-dialog .history-list { grid-column: 1; grid-row: 2; width: auto; min-height: 0; }
+.dialog.history-dialog .history-preview { grid-column: 2; grid-row: 1 / span 2; min-height: 0; }
+.history-tree { display: block; max-width: none; width: auto; color: inherit; font-size: inherit; }
+.history-tree [data-slot="tree-group"] { display: block; margin: 0; }
+.history-tree [data-slot="tree-label"] { display: block; height: auto; padding: 0; border-radius: 0; background: none; font-weight: inherit; white-space: normal; outline: none; }
+.history-group-toggle { padding: 2px 4px; margin: 8px 4px 4px; border-radius: 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #8e8e93; white-space: nowrap; }
+.history-tree .history-group-toggle { width: auto; padding: 2px 4px; text-align: left; }
+.dialog.history-dialog { text-align: left; }
+.history-group:focus-visible > .history-group-toggle { outline: 1px solid #0a84ff; }
+.history-item > [data-slot="tree-label"] { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; }
+.history-item:focus-visible { outline: 1px solid #0a84ff; }
+.history-item[data-selected] { background: #0a84ff26; border-color: #0a84ff80; }
+.history-talk { gap: 0; padding: 0; background: none; border: 1px solid #48484a; border-radius: 6px; overflow: hidden; }
+.history-talk [role="radio"] { flex: none; height: auto; padding: 4px 8px; border-radius: 0; background: none; color: #d1d1d6; font-size: 11px; font-weight: 400; }
+.history-talk [role="radio"][data-checked] { background: #3a3a3c; color: #fff; }
+.history-talk [role="radio"]:focus-visible { outline: 1px solid #0a84ff; outline-offset: -1px; }

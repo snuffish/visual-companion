@@ -4,7 +4,6 @@ import {
   useAppHotkeyList,
   useCustomHotkeys,
   useFormatForDisplay,
-  useHotkey,
   useHotkeyRecorder,
   type AppHotkey,
   type AppHotkeyId,
@@ -14,6 +13,7 @@ import {
 } from "@tanstack/react-hotkeys";
 import { useState, type ReactNode } from "react";
 import { DOUBLE_ESC_MS } from "../../shared/frame-protocol";
+import { AppDialog } from "../ui/AppDialog";
 import { PANE_KEYS } from "./pane-keys";
 
 /**
@@ -112,11 +112,7 @@ const REJECTIONS: Record<RecorderRejection["reason"], string> = {
 
 /** The cheat sheet: every app shortcut with its status, and a recorder to rebind it. */
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
-  return (
-    <OverlayScope scope="shortcuts">
-      <ShortcutsBody onClose={onClose} />
-    </OverlayScope>
-  );
+  return <ShortcutsBody onClose={onClose} />;
 }
 
 function ShortcutsBody({ onClose }: { onClose: () => void }) {
@@ -163,9 +159,6 @@ function ShortcutsBody({ onClose }: { onClose: () => void }) {
     recorder.startRecording();
   };
 
-  // Escape cancels a recording, so it closes the dialog only while nothing is being recorded.
-  useHotkey("Escape", onClose, { enabled: !recorder.isRecording });
-
   const groups = new Map<string, typeof items>();
   for (const item of items) {
     const group = item.appHotkey.meta?.group ?? "Other";
@@ -173,8 +166,8 @@ function ShortcutsBody({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="shade" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
-      <div className="dialog shortcuts">
+    // Escape cancels a recording, so the dialog is not dismissible while one is running.
+    <AppDialog scope="shortcuts" label="Keyboard shortcuts" className="shortcuts" open onOpenChange={(open) => !open && onClose()} dismissible={!recorder.isRecording}>
         <h4>Keyboard shortcuts</h4>
         {[...groups].map(([group, rows]) => (
           <section key={group}>
@@ -243,7 +236,6 @@ function ShortcutsBody({ onClose }: { onClose: () => void }) {
             <Kbd hotkey="Escape" />
           </button>
         </div>
-      </div>
-    </div>
+    </AppDialog>
   );
 }
