@@ -211,6 +211,23 @@ describe("server/hub.ts Back to CLI", () => {
     expect(handover.originalId).toBe("11111111-2222-3333-4444-555555555555");
   });
 
+  it("is handing over while Claude Code closes, so its exit prints no resume hint", async () => {
+    const { hub } = setup();
+    let during: boolean | null = null;
+    hub.attachAgent({
+      sessionId: "99999999-8888-7777-6666-555555555555",
+      send: () => {},
+      interrupt: async () => {},
+      close: () => {
+        during = hub.isHandingOver;
+      },
+    });
+    expect(hub.isHandingOver).toBe(false);
+    await hub.backToCli();
+    expect(during).toBe(true);
+    expect(hub.isHandingOver).toBe(true);
+  });
+
   it("before any turn, hands back the original session", async () => {
     const { hub } = setup();
     hub.attachAgent({ sessionId: null, send: vi.fn(), interrupt: vi.fn(async () => {}), close: vi.fn() });

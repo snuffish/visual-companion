@@ -44,7 +44,14 @@ export class Hub {
   private status: AgentStatus;
   private busy = false;
   private handover: Handover | null = null;
+  /** True from the start of Back: Claude Code's exit then must not print the resume hint, the hand-over message does. */
+  private handingOver = false;
   private stopped = false;
+
+  /** Back is closing Claude Code, or already did; its exit is no stop to print a resume line for. */
+  get isHandingOver(): boolean {
+    return this.handingOver;
+  }
 
   /** Claude Code stopped or the app is stopping: no screen can be answered until a resume. */
   get isStopped(): boolean {
@@ -365,6 +372,7 @@ export class Hub {
    */
   async backToCli(): Promise<Handover> {
     if (this.handover) return this.handover;
+    this.handingOver = true;
     const denied = this.cards.cancelAll("The user went back before answering.");
     const cancelled = this.screens.cancel("back-to-cli");
     if (this.agent) await this.agent.interrupt();

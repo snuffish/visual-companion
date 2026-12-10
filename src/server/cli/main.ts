@@ -523,6 +523,8 @@ async function main(): Promise<number> {
           if (!live()) return;
           hub.notice(e ? `Claude Code stopped: ${e.message}` : "Claude Code stopped.");
           hub.stop();
+          // Back closes Claude Code first; the hand-over message already names the command.
+          if (hub.isHandingOver) return;
           printResume(a.sessionId ?? hub.context.sessionId, target.cwd);
         },
       },
