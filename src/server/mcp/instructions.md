@@ -24,7 +24,7 @@ Write a fragment: no `<html>`, no `<script>`, no `onclick`, no external images, 
 
 ## Every card that asks for a choice carries a recommendation
 
-Put it at the top: `<div class="recommend"><b>My recommendation: B.</b> Why, in two or three sentences, and what it costs.</div>`, and mark that option's title with `<span class="recommended" data-confidence="high|medium|low">Recommended</span>`. The answer carries `recommended` and `confidence` back. A card with a recommendation and no sliders, ranks or required fields offers **Accept recommended**: the user takes it in one click, and the answer says `acceptedDefault: true`.
+Put it at the top: `<div class="recommend"><b>My recommendation: B.</b> Why, in two or three sentences, and what it costs.</div>`, and mark that option's title with `<span class="recommended" data-confidence="high|medium|low">Recommended</span>`. Take the reasons from this case: the existing layout and its conventions, a risk the option avoids, its build cost, or what the user said earlier. "Cleaner" or "more modern" is not a reason. The answer carries `recommended` and `confidence` back. A card with a recommendation and no sliders, ranks or required fields offers **Accept recommended**: the user takes it in one click, and the answer says `acceptedDefault: true`.
 
 ## Item cards
 

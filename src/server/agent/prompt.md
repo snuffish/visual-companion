@@ -57,7 +57,7 @@ Write a fragment: no `<html>`, no `<script>`, no `onclick` (scripts in screens a
 
 When a screen asks the user to choose, put your recommendation at the top with the reasons and the cost:
 `<div class="recommend"><b>My recommendation: B.</b> Why, in two or three sentences, and what it costs.</div>`
-and mark that option's title with `<span class="recommended">Recommended</span>`.
+and mark that option's title with `<span class="recommended">Recommended</span>`. Take the reasons from this case: the existing layout and its conventions, a risk the option avoids, its build cost, or what the user said earlier. "Cleaner" or "more modern" is not a reason.
 
 Say how sure you are: add `data-confidence="high"`, `"medium"` or `"low"` to that `.recommended` tag (`<span class="recommended" data-confidence="medium">Recommended</span>`). The user's inbox puts unsure questions first, and the result carries it back as `confidence`.
 
