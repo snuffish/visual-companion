@@ -235,6 +235,52 @@ describe("server/hub.ts Back to CLI", () => {
     expect(await pending).toMatchObject({ behavior: "deny" });
   });
 
+  it("started from the Claude app: opens its resume link after Claude Code closed, and keeps the terminal command", async () => {
+    const files = new SessionFiles(tempDir(), "s1");
+    const order: string[] = [];
+    const openApp = vi.fn(async (url: string) => {
+      order.push(`open ${url}`);
+      return true;
+    });
+    const hub = new Hub({
+      files,
+      context: { cwd: "/home/u/r", forkOf: "11111111-2222-3333-4444-555555555555", sessionId: null, returnTo: "desktop" },
+      screenUrl: (id) => `/cap/c/${id}`,
+      openApp,
+    });
+    const a = tab();
+    hub.connect(a);
+    hub.attachAgent({ sessionId: "99999999-8888-7777-6666-555555555555", send: vi.fn(), interrupt: vi.fn(async () => {}), close: () => order.push("close") });
+    const h = await hub.backToCli();
+    expect(order).toEqual(["close", "open claude://resume?session=99999999-8888-7777-6666-555555555555"]);
+    expect(h).toMatchObject({ returnTo: "desktop", appUrl: "claude://resume?session=99999999-8888-7777-6666-555555555555", openedApp: true });
+    expect(h.command).toBe("cd /home/u/r && claude --resume 99999999-8888-7777-6666-555555555555");
+    expect(a.got.at(-1)).toMatchObject({ type: "handover", handover: { openedApp: true } });
+  });
+
+  it("started from the Claude app: a failed open still hands over, with openedApp false", async () => {
+    const hub = new Hub({
+      files: new SessionFiles(tempDir(), "s1"),
+      context: { cwd: "/r", forkOf: "11111111-2222-3333-4444-555555555555", sessionId: null, returnTo: "desktop" },
+      screenUrl: (id) => `/cap/c/${id}`,
+      openApp: async () => {
+        throw new Error("no xdg-open");
+      },
+    });
+    hub.attachAgent({ sessionId: null, send: vi.fn(), interrupt: vi.fn(async () => {}), close: vi.fn() });
+    const h = await hub.backToCli();
+    expect(h).toMatchObject({ returnTo: "desktop", appUrl: "claude://resume?session=11111111-2222-3333-4444-555555555555", openedApp: false });
+  });
+
+  it("started from a terminal: never opens the app", async () => {
+    const openApp = vi.fn(async () => true);
+    const hub = new Hub({ files: new SessionFiles(tempDir(), "s1"), context: { cwd: "/r", forkOf: "11111111-2222-3333-4444-555555555555", sessionId: null }, screenUrl: (id) => `/cap/c/${id}`, openApp });
+    hub.attachAgent({ sessionId: null, send: vi.fn(), interrupt: vi.fn(async () => {}), close: vi.fn() });
+    const h = await hub.backToCli();
+    expect(openApp).not.toHaveBeenCalled();
+    expect(h).toMatchObject({ returnTo: "cli", openedApp: false });
+  });
+
   it("after hand-over, messages are refused", async () => {
     const { hub } = setup();
     const a = tab();

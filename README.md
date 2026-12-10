@@ -40,6 +40,8 @@ vc mcp [--dir <project>]            # experimental: vc's cards and skills in ano
 
 `vc --fork` continues a CLI session in the browser. Stop using the original terminal session after that. `vc --continue` picks up the last vc session of the current folder in place (the same session id, its trust answer and its screens); when vc stops it prints that command. After **⟲ Back to CLI** the terminal may be using the session, so `--continue` forks it instead; add `--force` to resume in place once the terminal is closed. **⟲ Back to CLI** denies anything still waiting, stops the turn and shows the `claude --resume` command to continue in a terminal.
 
+Started from a Claude desktop app session (it runs commands with `CLAUDE_CODE_ENTRYPOINT=claude-desktop`), the button reads **⟲ Back to Claude app**: once Claude Code has closed, vc opens `claude://resume?session=<id>`, which makes the desktop app import the session and open it. The hand-over page links it again and keeps the `claude --resume` command as a fallback. `--return-to cli|desktop` overrides the detection.
+
 The menu in the top bar switches the model, the effort level and the permission mode mid-session (`default`, `acceptEdits`, `plan` or `auto`; `bypassPermissions` is never offered). The choice carries over to a rewind, a fork, a new session and a resume.
 
 While Claude's subagents run, a bar above the message box shows them; **View ›** there or on an Agent line in the chat opens a viewer with each subagent's tool calls, notes and result (see the [guide](docs/guide.md#subagents)).

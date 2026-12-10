@@ -48,6 +48,11 @@ export type HubOptions = {
   onClientsChanged?: (n: number) => void;
   onBusyChanged?: (busy: boolean) => void;
   onHandover?: (h: Handover) => void;
+  /**
+   * Opens the Claude desktop app's `claude://resume` link on a hand-over to the app; resolves whether
+   * the OS took it. Absent: the page offers the link and the terminal command only.
+   */
+  openApp?: (url: string) => Promise<boolean>;
   /** Past sessions for the History panel. */
   history?: {
     list: () => Promise<SessionSummary[]>;

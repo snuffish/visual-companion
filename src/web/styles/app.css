@@ -343,6 +343,8 @@ body.resizing iframe { pointer-events: none; }
 .handover-done { padding: 18px 22px; }
 .handover-done h3 { margin: 0 0 4px; font-size: 16px; color: #fff; font-weight: 700; }
 .handover-done p { margin: 0 0 4px; font-size: 12px; color: #a1a1a6; }
+.handover-done .handover-open { margin: 8px 0 12px; }
+.handover-done .handover-open a { display: inline-block; text-decoration: none; }
 .cmd { display: flex; align-items: center; gap: 8px; font-family: ui-monospace, monospace; font-size: 12px; background: #111; color: #e5e5e7; padding: 8px 10px; border-radius: 6px; margin: 8px 0; max-width: 760px; }
 .cmd span { overflow-wrap: anywhere; }
 .copy { margin-left: auto; flex-shrink: 0; font-family: -apple-system, system-ui, sans-serif; background: #0a84ff; color: #fff; border: none; border-radius: 5px; padding: 3px 8px; font-size: 11px; font-weight: 600; }

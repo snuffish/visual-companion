@@ -569,6 +569,7 @@ function AppBody({ connect }: { connect: boolean }) {
         connected={state.connected}
         unreachable={state.unreachable}
         backPressed={confirming}
+        returnTo={state.context?.returnTo}
         onBack={() => setConfirming(true)}
         onShortcuts={() => setShowShortcuts(true)}
         onHistory={state.threadId ? openHistory : undefined}
@@ -772,12 +773,19 @@ function AppBody({ connect }: { connect: boolean }) {
           connected={state.hellos > 0}
           error={state.authError}
           sessionKey={state.threadId}
+          returnTo={state.context?.returnTo}
           onBack={() => setConfirming(true)}
         />
       )}
       {quote && !state.handover && <QuoteButton at={quote} onQuote={insertQuote} onDismiss={dismissQuote} />}
       {confirming && !state.handover && (
-        <BackToCliDialog cards={state.cards} screenFile={state.screen?.file ?? null} onStay={() => setConfirming(false)} onGo={() => void goBack()} />
+        <BackToCliDialog
+          cards={state.cards}
+          screenFile={state.screen?.file ?? null}
+          returnTo={state.context?.returnTo}
+          onStay={() => setConfirming(false)}
+          onGo={() => void goBack()}
+        />
       )}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {historyOpen && !state.handover && (

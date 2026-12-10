@@ -1,5 +1,5 @@
 import type { UIMessage } from "@tanstack/ai";
-import type { ClientMsg, Handover, SessionContext } from "../../shared/protocol.js";
+import { appResumeUrl, type ClientMsg, type Handover, type SessionContext } from "../../shared/protocol.js";
 import { shellQuote } from "../util/shell-quote.js";
 import type { ScreenBroker } from "../screens/show-screen.js";
 import { promptText, SESSION_ID } from "./history.js";
@@ -11,12 +11,24 @@ export const HISTORY_TYPES = new Set(["list-sessions", "preview-session", "searc
 /** The Decisions tab's messages: read-only, answered while stopped too. */
 export const RECORD_TYPES = new Set(["list-records", "open-record"]);
 
-/** Back to the terminal: the command that resumes the session there, or starts Claude Code in the folder. */
+/**
+ * Back to where vc was started: the command that resumes the session in a terminal (or starts Claude
+ * Code in the folder), and the link that opens it in the Claude desktop app. `openedApp` is set by the hub.
+ */
 export function handoverFor(context: SessionContext, agentSession: string | null, resultPath: string): Handover {
   const { cwd, forkOf } = context;
   const sessionId = agentSession ?? forkOf ?? "";
   const command = sessionId ? `cd ${shellQuote(cwd)} && claude --resume ${sessionId}` : `cd ${shellQuote(cwd)} && claude`;
-  return { command, cwd, sessionId, resultPath, originalId: sessionId && sessionId !== forkOf ? forkOf : null };
+  return {
+    command,
+    cwd,
+    sessionId,
+    resultPath,
+    originalId: sessionId && sessionId !== forkOf ? forkOf : null,
+    returnTo: context.returnTo ?? "cli",
+    appUrl: sessionId ? appResumeUrl(sessionId) : null,
+    openedApp: false,
+  };
 }
 
 /** History, Resume, fork, new session and rewind, and which session this run's files belong to. */

@@ -128,21 +128,45 @@ export type RecordSummary = {
   error?: string;
 };
 
+/**
+ * Where Back hands the session over: a terminal (`claude --resume`) or the Claude desktop app, which
+ * imports a session's transcript from a `claude://resume?session=<id>` link.
+ */
+export type ReturnTarget = "cli" | "desktop";
+
 export type SessionContext = {
   cwd: string;
   forkOf: string | null;
   sessionId: string | null;
   /** The session goes on in place (vc --continue or Resume), not as a fork. */
   resumed?: boolean;
+  /** Where vc was started from, so Back returns there. Absent: the terminal. */
+  returnTo?: ReturnTarget;
 };
 
 export type Handover = {
+  /** The terminal command; also the fallback when the app does not open. */
   command: string;
   cwd: string;
   sessionId: string;
   resultPath: string;
   originalId: string | null;
+  returnTo: ReturnTarget;
+  /** `claude://resume?session=<id>`: opens the session in the Claude desktop app; null with no session yet. */
+  appUrl: string | null;
+  /** vc asked the OS to open appUrl (returnTo desktop); false when it could not. */
+  openedApp: boolean;
 };
+
+/** The desktop app's deep link that imports a Claude Code session by id and opens it. */
+export function appResumeUrl(sessionId: string): string {
+  return `claude://resume?session=${encodeURIComponent(sessionId)}`;
+}
+
+/** The button and dialog wording for a return target. */
+export function returnLabel(to: ReturnTarget | undefined): string {
+  return to === "desktop" ? "Claude app" : "CLI";
+}
 
 /**
  * A decision record behind an element picked in the Live pane (D7): what was picked and recommended,

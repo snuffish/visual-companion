@@ -358,15 +358,22 @@ export class Hub {
     }
   }
 
-  /** Deny and cancel what is pending, interrupt the turn, then hand over to the terminal. */
+  /**
+   * Deny and cancel what is pending, interrupt the turn, then hand over to where vc was started: the
+   * terminal, or the Claude desktop app, whose link is opened only after Claude Code has closed, since
+   * the app will not import a session another process is still writing.
+   */
   async backToCli(): Promise<Handover> {
     if (this.handover) return this.handover;
-    const denied = this.cards.cancelAll("The user went back to the terminal before answering.");
+    const denied = this.cards.cancelAll("The user went back before answering.");
     const cancelled = this.screens.cancel("back-to-cli");
     if (this.agent) await this.agent.interrupt();
     this.agent?.close();
     const handover = handoverFor(this.opts.context, this.agent?.sessionId ?? null, this.opts.files.resultPath);
     this.handover = handover;
+    if (handover.returnTo === "desktop" && handover.appUrl && this.opts.openApp) {
+      handover.openedApp = await this.opts.openApp(handover.appUrl).catch(() => false);
+    }
     this.stopped = true;
     this.setBusy(false);
     this.broadcast({ type: "handover", handover });

@@ -1,9 +1,9 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
-import type { Card } from "../../shared/protocol";
+import type { Card, ReturnTarget } from "../../shared/protocol";
 import { Kbd, OverlayScope } from "./Hotkeys";
 
-type BackToCliProps = { cards: Card[]; screenFile: string | null; onStay: () => void; onGo: () => void };
+type BackToCliProps = { cards: Card[]; screenFile: string | null; returnTo?: ReturnTarget; onStay: () => void; onGo: () => void };
 
 /**
  * An alert dialog in its own exclusive hotkey scope: while it is open, Esc stays (the dialog's own
@@ -31,7 +31,7 @@ function BackToCliBody(props: BackToCliProps) {
     >
       <AlertDialogBackdrop className="shade" />
       <AlertDialogContent className="dialog">
-        <AlertDialogTitle render={<h4 />}>Stop here and continue in the terminal?</AlertDialogTitle>
+        <AlertDialogTitle render={<h4 />}>{props.returnTo === "desktop" ? "Stop here and continue in the Claude app?" : "Stop here and continue in the terminal?"}</AlertDialogTitle>
         <AlertDialogDescription render={<div />}>
           <ul>
             {waiting > 0 && (

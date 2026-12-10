@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CAPS, PERMISSION_MODES, type VcPermissionMode } from "../../shared/protocol.js";
+import { CAPS, PERMISSION_MODES, type ReturnTarget, type VcPermissionMode } from "../../shared/protocol.js";
 
 export class UsageError extends Error {}
 
@@ -20,6 +20,8 @@ export type VcArgs = {
   /** `vc doctor`: check this machine's setup and exit. */
   doctor: boolean;
   permissionMode: VcPermissionMode | null;
+  /** `--return-to`: where Back hands the session over; null: detected from how vc was started (returnTargetOf). */
+  returnTo: ReturnTarget | null;
   /** `--dev`: rebuild src/web and src/runtime on save and reload the open pages. */
   dev: boolean;
   /** `vc show <file>`: send one screen to the running vc and print the answer. */
@@ -44,7 +46,7 @@ export type CheckArgs = {
   json: boolean;
 };
 
-export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>] [--dev]
+export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>] [--return-to cli|desktop] [--dev]
        vc show <file.html> [--port <n>] [--timeout <seconds>]
        vc decisions [--all | --records]
        vc decisions revoke <NNNN> --reason <text>
@@ -85,13 +87,16 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
   --permission-mode <mode>
                   ${PERMISSION_MODES.join(" | ")}; default: your settings' defaultMode.
                   "default" asks before every tool your rules don't allow.
-  --dev           For working on vc itself: rebuilds the app and the screen runtime on save and reloads
+  --return-to <x> Where ⟲ Back hands the session over: cli (a claude --resume command) or desktop (opens it
+                  in the Claude desktop app). Default: desktop when vc is started from a desktop-app session
+                  (CLAUDE_CODE_ENTRYPOINT=claude-desktop), else cli.
+  --dev          For working on vc itself: rebuilds the app and the screen runtime on save and reloads
                   the open page. Changes under src/server/ still need a restart.
 
 vc always binds 127.0.0.1; there is no --host.`;
 
 export function parseArgs(argv: string[]): VcArgs {
-  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, dev: false, show: null, decisions: null, why: null, check: null, mcp: null };
+  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, returnTo: null, dev: false, show: null, decisions: null, why: null, check: null, mcp: null };
   if (argv[0] === "mcp") {
     out.mcp = parseMcp(argv.slice(1));
     return out;
@@ -157,6 +162,12 @@ export function parseArgs(argv: string[]): VcArgs {
         const m = take();
         if (!(PERMISSION_MODES as readonly string[]).includes(m)) throw new UsageError(`--permission-mode must be one of: ${PERMISSION_MODES.join(", ")}`);
         out.permissionMode = m as VcPermissionMode;
+        break;
+      }
+      case "--return-to": {
+        const t = take();
+        if (t !== "cli" && t !== "desktop") throw new UsageError("--return-to must be cli or desktop");
+        out.returnTo = t;
         break;
       }
       case "--no-open":
@@ -298,6 +309,14 @@ function parseRevoke(argv: string[]): { id: string; reason: string } {
   if (!/^\d{1,4}$/.test(id)) throw new UsageError("vc decisions revoke needs a record number, e.g. vc decisions revoke 0003 --reason \"…\"");
   if (!reason?.trim()) throw new UsageError("vc decisions revoke needs --reason \"why\"");
   return { id: id.padStart(4, "0"), reason: reason.replace(/\s+/g, " ").trim().slice(0, 500) };
+}
+
+/**
+ * Where Back returns to: `--return-to`, else the desktop app when vc was started from one of its
+ * sessions (it sets CLAUDE_CODE_ENTRYPOINT=claude-desktop for the commands it runs), else the terminal.
+ */
+export function returnTargetOf(flag: ReturnTarget | null, env: NodeJS.ProcessEnv = process.env): ReturnTarget {
+  return flag ?? (env.CLAUDE_CODE_ENTRYPOINT === "claude-desktop" ? "desktop" : "cli");
 }
 
 /** `--brief` is a file when such a file exists, else the text itself. */

@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { UsageError, missingBuild, parseArgs, readBrief } from "../../../src/server/cli/args.js";
+import { UsageError, missingBuild, parseArgs, readBrief, returnTargetOf } from "../../../src/server/cli/args.js";
 import { tempDir } from "../helpers.js";
 
 const ID = "3f21c524-468e-4cbf-aa17-2f754f1e0709";
@@ -18,6 +18,7 @@ describe("server/args.ts vc", () => {
       help: false,
       doctor: false,
       permissionMode: null,
+      returnTo: null,
       dev: false,
       show: null,
       decisions: null,
@@ -27,6 +28,17 @@ describe("server/args.ts vc", () => {
     });
     expect(parseArgs([])).toMatchObject({ fork: null, brief: null, open: true, port: 0 });
   });
+  it("--return-to takes cli or desktop; without it a desktop-app start returns to the app", () => {
+    expect(parseArgs([]).returnTo).toBeNull();
+    expect(parseArgs(["--return-to", "desktop"]).returnTo).toBe("desktop");
+    expect(parseArgs(["--return-to=cli"]).returnTo).toBe("cli");
+    expect(() => parseArgs(["--return-to", "app"])).toThrow(/cli or desktop/);
+    expect(returnTargetOf(null, { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" })).toBe("desktop");
+    expect(returnTargetOf(null, { CLAUDE_CODE_ENTRYPOINT: "cli" })).toBe("cli");
+    expect(returnTargetOf(null, {})).toBe("cli");
+    expect(returnTargetOf("cli", { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" })).toBe("cli");
+  });
+
   it("--permission-mode takes the four safe modes and refuses bypassPermissions", () => {
     expect(parseArgs(["--permission-mode", "default"]).permissionMode).toBe("default");
     expect(parseArgs(["--permission-mode=plan"]).permissionMode).toBe("plan");

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
+import { returnLabel, type ReturnTarget } from "../../shared/protocol";
 import { Kbd } from "./Hotkeys";
 
 /** "4s", then "1m 4s". */
@@ -22,10 +23,13 @@ export function ConnectingOverlay(props: {
   error: string | null;
   /** The session's thread id: a new one starts the count again. */
   sessionKey: string;
+  /** Where Back hands over: the CLI or the Claude app. */
+  returnTo?: ReturnTarget;
   onBack: () => void;
 }) {
   const hotkeys = useAppHotkeys();
   const failed = props.state === "failed";
+  const back = `⟲ Back to ${returnLabel(props.returnTo)}`;
   const [since, setSince] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
   const lastKey = useRef(props.sessionKey);
@@ -79,13 +83,13 @@ export function ConnectingOverlay(props: {
         {failed && props.error && <p className="connecting-error">{props.error}</p>}
         <p className="connecting-note">
           {failed
-            ? "Fix it and run vc again, or go back to the CLI."
-            : "The chat and screens open when Claude Code is ready. Stuck? ⟲ Back to CLI ends this start."}
+            ? `Fix it and run vc again, or go back to the ${returnLabel(props.returnTo)}.`
+            : `The chat and screens open when Claude Code is ready. Stuck? ${back} ends this start.`}
         </p>
         {failed && (
           <div className="connecting-foot">
             <button className="btn-ghost" onClick={props.onBack}>
-              ⟲ Back to CLI
+              {back}
               <Kbd hotkey={hotkeys["app.back"]} />
             </button>
           </div>

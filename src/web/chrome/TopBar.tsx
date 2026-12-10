@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useAppHotkeys, useFormatForDisplay } from "@tanstack/react-hotkeys";
-import type { AuthState, UsageInfo } from "../../shared/protocol";
+import { returnLabel, type AuthState, type ReturnTarget, type UsageInfo } from "../../shared/protocol";
 import { Kbd } from "./Hotkeys";
 import { UsageMeter } from "./UsageMeter";
 
@@ -14,6 +14,8 @@ export function TopBar(props: {
   connected: boolean;
   unreachable?: boolean;
   backPressed: boolean;
+  /** Where Back hands over; names the button "Back to CLI" or "Back to Claude app". */
+  returnTo?: ReturnTarget;
   onBack: () => void;
   onShortcuts?: () => void;
   onHistory?: () => void;
@@ -87,7 +89,7 @@ export function TopBar(props: {
       )}
       {!props.handedOver && (
         <button className={props.backPressed ? "btn-ghost pressed" : "btn-ghost"} onClick={props.onBack} disabled={props.stopped}>
-          ⟲ Back to CLI
+          ⟲ Back to {returnLabel(props.returnTo)}
           <Kbd hotkey={hotkeys["app.back"]} />
         </button>
       )}

@@ -346,7 +346,9 @@ describe("web components per Build contract", () => {
 
   it("hand-over page has the command, Copy, result path, the warning and no composer", () => {
     const { container } = render(
-      <HandoverPage handover={{ command: "cd /r && claude --resume 7f2c91ab", cwd: "/r", sessionId: "7f2c91ab", resultPath: "/a/result.json", originalId: "3439c035-x" }} />,
+      <HandoverPage
+        handover={{ command: "cd /r && claude --resume 7f2c91ab", cwd: "/r", sessionId: "7f2c91ab", resultPath: "/a/result.json", originalId: "3439c035-x", returnTo: "cli", appUrl: "claude://resume?session=7f2c91ab", openedApp: false }}
+      />,
     );
     expect(screen.getByText("Continue in your terminal")).toBeTruthy();
     expect(screen.getByText("cd /r && claude --resume 7f2c91ab")).toBeTruthy();

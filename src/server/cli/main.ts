@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent, editTarget, hasPluginCommands } from "../agent/agent.js";
-import { USAGE, UsageError, missingBuild, parseArgs, readBrief } from "./args.js";
+import { USAGE, UsageError, missingBuild, parseArgs, readBrief, returnTargetOf } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
 import { allDecisions, listRecords, latestDecisions, revokeRecord, runWhy } from "./decisions.js";
@@ -27,7 +27,7 @@ import { historyMessages, listHistory, rewindPoint, searchHistory, storedMessage
 import { Hub, type SwitchTarget } from "../session/hub.js";
 import { IdleWatch, installStopHandlers } from "./lifecycle.js";
 import { lockFork } from "./lock.js";
-import { openBrowser } from "./open.js";
+import { openAppLink, openBrowser } from "./open.js";
 import { findScreens, screenCounts } from "../screens/screen-log.js";
 import { SessionFiles } from "../session/session-files.js";
 import { MAIN_ASKER, showScreenServer } from "../screens/show-screen.js";
@@ -234,15 +234,23 @@ async function main(): Promise<number> {
 
   /** Which subagent made each vc tool call (D4's inbox tags). */
   const askers = new AskerIndex();
+  /** Where ⟲ Back hands over; it stays the same across session switches in this run. */
+  const returnTo = returnTargetOf(args.returnTo);
   const hub = new Hub({
     files,
-    context: { cwd, forkOf: startFork, sessionId: startResume, ...(startResume ? { resumed: true } : {}) },
+    context: { cwd, forkOf: startFork, sessionId: startResume, returnTo, ...(startResume ? { resumed: true } : {}) },
     settings: { mode: args.permissionMode },
     screenUrl: (id) => server!.screenUrl(id),
     onClientsChanged: (n) => idle.setClients(n),
     onBusyChanged: (b) => idle.setBusy(b),
+    openApp: (url) => openAppLink(url),
     onHandover: (h) => {
-      process.stdout.write(`\nHanded over. Continue in your terminal:\n  ${h.command}\n`);
+      if (h.returnTo === "desktop" && h.appUrl) {
+        const how = h.openedApp ? "Opened it in the Claude app" : "Open it in the Claude app";
+        process.stdout.write(`\nHanded over. ${how}:\n  ${h.appUrl}\nor continue in a terminal:\n  ${h.command}\n`);
+      } else {
+        process.stdout.write(`\nHanded over. Continue in your terminal:\n  ${h.command}\n`);
+      }
       try {
         if (h.sessionId) markHandedOver(artifactRoot(h.cwd), h.sessionId);
       } catch {
@@ -604,7 +612,7 @@ async function main(): Promise<number> {
         lockedId = next.lockOn ?? null;
       }
       const resumeId = next.resume && !next.resume.fork ? next.resume.id : null;
-      hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: resumeId, ...(resumeId ? { resumed: true } : {}) }, next.history);
+      hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: resumeId, returnTo, ...(resumeId ? { resumed: true } : {}) }, next.history);
       // A fork from History may be another repo's session: vc show from there finds this app.
       runFile?.move(artifactRoot(next.cwd), next.cwd, gitCommonDir(next.cwd));
       // A fork or an in-place Resume continues that session: its screens come back, a waiting one waits again.
