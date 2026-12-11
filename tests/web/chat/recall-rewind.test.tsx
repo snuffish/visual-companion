@@ -134,6 +134,9 @@ describe("rewind and ! in the app", () => {
   });
 });
 
+/** The step count in the pane in view: topics, `02 / 03`. */
+const at = () => document.querySelector(".pane:not([hidden]) .steps-count")?.textContent;
+
 describe("stepping back through screens", () => {
   it("the reducer keeps every screen shown", () => {
     let s = reduce(initialState, { ...hello({ screens: [card(1)] }), type: "hello" } as never);
@@ -148,15 +151,15 @@ describe("stepping back through screens", () => {
     await tick();
     await s.push(hello({ screens: [card(1), card(2), card(3)], openScreens: [card(3)], busy: true }));
     await tick();
-    expect(screen.getByText("screen 3 of 3")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Previous screen" }));
-    expect(screen.getByText("screen 2 of 3")).toBeTruthy();
+    expect(at()).toBe("03 / 03");
+    fireEvent.click(screen.getByRole("button", { name: "Previous topic" }));
+    expect(at()).toBe("02 / 03");
     expect(screen.getByTitle("screen-2.html")).toBeTruthy();
     // The waiting screen stays loaded, out of view.
     expect(screen.getByTitle("screen-3.html").closest(".pane")!.hasAttribute("hidden")).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Previous screen" }));
-    expect(screen.getByText("screen 1 of 3")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Previous screen" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Previous topic" }));
+    expect(at()).toBe("01 / 03");
+    expect((screen.getByRole("button", { name: "Previous topic" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Back to the current screen" }));
     expect(screen.queryByTitle("screen-1.html")).toBeNull();
     expect(screen.getByTitle("screen-3.html").closest(".pane")!.hasAttribute("hidden")).toBe(false);
@@ -170,11 +173,11 @@ describe("stepping back through screens", () => {
     await tick();
     const alt = (key: string, code: string) => fireEvent.keyDown(document.body, { key, code, altKey: true });
     alt("ArrowLeft", "ArrowLeft");
-    expect(screen.getByText("screen 2 of 3")).toBeTruthy();
+    expect(at()).toBe("02 / 03");
     alt("[", "BracketLeft");
-    expect(screen.getByText("screen 1 of 3")).toBeTruthy();
+    expect(at()).toBe("01 / 03");
     alt("ArrowRight", "ArrowRight");
-    expect(screen.getByText("screen 2 of 3")).toBeTruthy();
+    expect(at()).toBe("02 / 03");
   });
 
   it("with no screen open, steps back to the last one and closes again", async () => {
@@ -184,7 +187,7 @@ describe("stepping back through screens", () => {
     await s.push(hello({ screens: [card(1), card(2)] }));
     await tick();
     fireEvent.click(screen.getByRole("button", { name: /Step back to the last screen/ }));
-    expect(screen.getByText("screen 2 of 2")).toBeTruthy();
+    expect(at()).toBe("02 / 02");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByText("Screens Claude shows appear here.")).toBeTruthy();
   });

@@ -339,8 +339,8 @@ describe("web components per Build contract", () => {
     expect(key("✎ Comment")).toBe("C");
     expect(key("▭ Draw")).toBe("D");
     expect(key("⤢ Maximize")).toBe("F");
-    expect(key("Previous screen")).toMatch(/←/);
-    expect(key("Next screen")).toMatch(/→/);
+    expect(key("Previous topic")).toMatch(/←/);
+    expect(key("Next topic")).toMatch(/→/);
     expect(key("Send to Claude")).toMatch(/↵|Enter/);
     fireEvent.click(screen.getByRole("button", { name: "▭ Draw" }));
     expect(key("▭ Box")).toBe("B");

@@ -36,6 +36,8 @@ describe("keyboard shortcuts", () => {
       "Show or hide the Live pane",
       "Open the inbox list (two or more screens waiting)",
       "Accept the recommendation and send (when the screen offers it)",
+      "Grow the screen strip into the sheet, or back",
+      "Go to a screen by name or number",
     ]);
     expect(pane.querySelectorAll("button")).toHaveLength(0);
     press("Escape", "Escape");

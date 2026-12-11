@@ -19,6 +19,7 @@ import { Hub, type HubOptions } from "../src/server/session/hub.js";
 import type { DecisionRecord } from "../src/server/decisions/records.js";
 import { SessionFiles } from "../src/server/session/session-files.js";
 import { saveSkillRecord } from "../src/server/decisions/skill-records.js";
+import { screenNavSession } from "./screen-nav-data.js";
 import { evidenceScreen, HYPOTHESES } from "../tests/e2e/debug-screens.js";
 import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../tests/e2e/onboard-screens.js";
 import * as testgap from "../tests/e2e/testgap-screens.js";
@@ -329,6 +330,12 @@ const headersSession = (hub: Hub) => {
     "Read web/src/components/Toolbar.tsx",
   ]);
   void hub.screens.show("headers.html", HEADERS);
+};
+
+/** The screen-navigation stages' session: nine screens in five topics, the last one waiting. */
+const screenNav = async (hub: Hub) => {
+  intro(hub, "Mock the settings page pieces", "Nine screens so far in five topics; header styles is on its third version.");
+  await screenNavSession(hub);
 };
 
 /** A stand-in for the user's running app (a dev server on localhost) for the Live pane stage. */
@@ -1089,6 +1096,69 @@ const STAGES: Stage[] = [
     after: async (page) => {
       await page.getByRole("tab", { name: /Screen/ }).click();
       await page.frameLocator("iframe").first().locator('[data-choice="b"]').click();
+    },
+  },
+  {
+    name: "screen-strip",
+    setup: screenNav,
+    after: async (page) => {
+      await page.getByRole("button", { name: /show the strip/ }).click();
+    },
+  },
+  {
+    name: "screen-fan",
+    setup: screenNav,
+    after: async (page) => {
+      await page.getByRole("button", { name: /show the strip/ }).click();
+      await page.getByRole("button", { name: /^01 header-styles/ }).click();
+    },
+  },
+  {
+    name: "screen-sheet",
+    setup: screenNav,
+    after: async (page) => {
+      await page.getByRole("button", { name: /show the strip/ }).click();
+      await page.getByRole("button", { name: /Sheet/ }).click();
+    },
+  },
+  {
+    name: "screen-finder",
+    setup: screenNav,
+    after: async (page) => {
+      await page.getByRole("button", { name: /Go to/ }).click();
+      await page.getByRole("combobox", { name: "Name or number" }).fill("nav");
+    },
+  },
+  {
+    name: "phone-strip",
+    viewport: { width: 375, height: 812 },
+    query: "?pointer=coarse",
+    setup: screenNav,
+    after: async (page) => {
+      await page.getByRole("tab", { name: /Screen/ }).click();
+      await page.getByRole("button", { name: /show the strip/ }).click();
+    },
+  },
+  {
+    name: "phone-sheet",
+    viewport: { width: 375, height: 812 },
+    query: "?pointer=coarse",
+    setup: screenNav,
+    after: async (page) => {
+      await page.getByRole("tab", { name: /Screen/ }).click();
+      await page.getByRole("button", { name: /show the strip/ }).click();
+      await page.getByRole("button", { name: /Sheet/ }).click();
+    },
+  },
+  {
+    name: "phone-finder",
+    viewport: { width: 375, height: 812 },
+    query: "?pointer=coarse",
+    setup: screenNav,
+    after: async (page) => {
+      await page.getByRole("tab", { name: /Screen/ }).click();
+      await page.getByRole("button", { name: /Go to/ }).click();
+      await page.getByRole("combobox", { name: "Name or number" }).fill("nav");
     },
   },
   {

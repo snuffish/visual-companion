@@ -8,7 +8,7 @@ import { checkScreenResult } from "../session/caps.js";
 import { followedRecommendation, VIA_VC_SHOW, writeDecisions } from "../decisions/decisions.js";
 import { readSkillRecord, saveSkillRecord } from "../decisions/skill-records.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
-import { CAPS, type Asker, type ImageInput, type ScreenCard, type ScreenResult, type ScreenStatus } from "../../shared/protocol.js";
+import { CAPS, OUTCOME_CHOICE_LEN, OUTCOME_CHOICES, type Asker, type ImageInput, type ScreenCard, type ScreenCardOutcome, type ScreenResult, type ScreenStatus } from "../../shared/protocol.js";
 import { carriedFields, lowestConfidence, type Confidence } from "../../shared/result-fields.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { earlierVersion } from "../../shared/screen-versions.js";
@@ -31,7 +31,14 @@ export type BlockingOutcome = Exclude<ScreenOutcome, { status: "shown" }>;
 /** `layout-v2.html` → `layout-v2-combined.html`: the combined view of a mixed pick on that screen. */
 export const combinedName = (file: string) => file.replace(/\.html$/, "") + "-combined.html";
 
-export type ScreenEvents = { onScreen: (card: ScreenCard) => void; onClosed: (id: string, status: ScreenStatus) => void };
+export type ScreenEvents = { onScreen: (card: ScreenCard) => void; onClosed: (id: string, status: ScreenStatus, outcome: ScreenCardOutcome) => void };
+
+/** The card's outcome: the picks capped, since a screen chooses its choice values and `hello` replays every card. */
+export function cardOutcome(status: ScreenStatus, result?: ScreenResult): ScreenCardOutcome {
+  if (status !== "sent" || !result) return { status, choices: [], commentCount: 0 };
+  const choices = result.choices.slice(0, OUTCOME_CHOICES).map((c) => String(c).slice(0, OUTCOME_CHOICE_LEN));
+  return { status, choices, commentCount: result.comments.length };
+}
 
 /** A screen waiting for the user. `detached`: no tool call waits for it (`wait: false`, or brought back after a restart). */
 type OpenScreen = { card: ScreenCard; resolve: (o: BlockingOutcome) => void; detached: boolean };
@@ -340,7 +347,11 @@ export class ScreenBroker {
     this.open.delete(id);
     this.files.appendScreenLog({ t: "closed", id, status, ...(reason ? { reason } : {}), at: Date.now() });
     w.resolve(status === "sent" ? { status, file: w.card.file, result: result!, ...(images.length ? { images } : {}), ...(combined ? { combined } : {}) } : { status, file: w.card.file });
-    this.events.onClosed(id, status);
+    const outcome = cardOutcome(status, result);
+    // A copy, as update() does: history() (and so hello) then carries the outcome.
+    const i = this.shown.findIndex((c) => c.id === id);
+    if (i >= 0) this.shown[i] = { ...this.shown[i]!, outcome };
+    this.events.onClosed(id, status, outcome);
     return true;
   }
 }

@@ -11,6 +11,11 @@ import { DRAW_TOOLS, QUOTE_MAX, type TokenInfo, frameKeyEvent, screenMessage, sc
 import type { QuoteSelection } from "../chat/Quote";
 import { loadScreenDraft, saveScreenDraft } from "../state/screen-draft";
 import { PHONE_QUERY, useMediaQuery } from "../state/useMediaQuery";
+import { topicOf } from "../state/screen-topics";
+import { SHEET_KEY } from "../chrome/pane-keys";
+import { ContactStrip, pad, type ScreenBrowse } from "./ContactStrip";
+import { ContactSheet, sheetTitle } from "./ContactSheet";
+import { ScreenFinder } from "./ScreenFinder";
 
 /** What Send collects: the picks, and the combined markup when the user looked at a mixed pick combined. */
 export type Collected = ScreenState & { combined?: string };
@@ -79,34 +84,67 @@ type Props = {
   onAccept?: () => void;
 };
 
-export type ScreenNav = { index: number; total: number; onBack?: () => void; onForward?: () => void };
+export type ScreenNav = {
+  /** The shown screen's topic, from 1, among `total` topics: what ‹ › step through. */
+  index: number;
+  total: number;
+  onBack?: () => void;
+  onForward?: () => void;
+  /** Topics and the strip, sheet and finder state; absent where they are not offered. */
+  browse?: ScreenBrowse;
+};
 
-/** ‹ screen 2 of 5 › */
+/** ‹ 01 / 05 › (‹ 01/05 › on the phone): steps topics, not screens. */
 export function ScreenSteps({ nav }: { nav: ScreenNav }) {
   const hotkeys = useAppHotkeys();
+  const phone = useMediaQuery(PHONE_QUERY);
   return (
     <span className="steps">
-      <button aria-label="Previous screen" title="Step back to the previous screen" disabled={!nav.onBack} onClick={nav.onBack}>
+      <button aria-label="Previous topic" title="Step back to the previous topic" disabled={!nav.onBack} onClick={nav.onBack}>
         ‹
         <Kbd hotkey={hotkeys["screen.back.arrow"]} />
       </button>
-      <span>
-        screen {nav.index} of {nav.total}
+      <span className="steps-count" title={`Topic ${nav.index} of ${nav.total}`}>
+        {pad(nav.index)}
+        {phone ? "/" : " / "}
+        {pad(nav.total)}
       </span>
-      <button aria-label="Next screen" title="Step forward to the next screen" disabled={!nav.onForward} onClick={nav.onForward}>
+      <button aria-label="Next topic" title="Step forward to the next topic" disabled={!nav.onForward} onClick={nav.onForward}>
         <Kbd hotkey={hotkeys["screen.forward.arrow"]} />›
       </button>
     </span>
   );
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** The frame's number on the stage edge, `03 / 07`: the same index the step arrows move through. */
-export function FrameNumber({ index, total }: { index: number; total: number }) {
+/**
+ * The caption on the stage's top edge: `01 / 05 ▴ · header-styles · v3 of 3`. The number is the
+ * topic's, as in the steps, strip and finder; with `strip` it is a button that opens and closes the strip.
+ * `carried` names the earlier version whose picks came back (`↳ from header-styles-v2.html`).
+ */
+export function FrameCaption({ index, total, name, version, versions, strip, carried }: { index: number; total: number; name?: string; version?: number; versions?: number; strip?: { open: boolean; onToggle: () => void }; carried?: string }) {
+  const no = `${pad(index)} / ${pad(total)}`;
   return (
-    <span className="frame-no" title={`Screen ${index} of ${total}`}>
-      {pad(index)} / {pad(total)}
+    <span className="frame-cap">
+      {strip ? (
+        <button className="frame-no" aria-expanded={strip.open} aria-label={`Topic ${index} of ${total}: ${strip.open ? "hide" : "show"} the strip`} title={strip.open ? "Hide the strip" : "Show every topic in a strip"} onClick={strip.onToggle}>
+          {no} {strip.open ? "▴" : "▾"}
+        </button>
+      ) : (
+        <span className="frame-no" title={`Topic ${index} of ${total}`}>
+          {no}
+        </span>
+      )}
+      {name && (
+        <span className="frame-topic">
+          · {name}
+          {versions && versions > 1 ? ` · v${version} of ${versions}` : ""}
+        </span>
+      )}
+      {carried && (
+        <span className="carried" title="Your picks and comments on the earlier version were put back here; change or remove what no longer applies">
+          ↳ from {carried}
+        </span>
+      )}
     </span>
   );
 }
@@ -335,12 +373,39 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
       ☾ Dark
     </button>
   );
+  const maximizeButton = onMaximize && (
+    <button
+      className={maximized ? "mode-on" : "mode-off"}
+      aria-pressed={Boolean(maximized)}
+      title={maximized ? "Bring the chat back (F or Esc)" : "Hide the chat so the screen fills the window"}
+      onClick={onMaximize}
+    >
+      {maximized ? "⤡ Restore" : "⤢ Maximize"}
+      <Kbd hotkey={hotkeys["layout.maximize"]} />
+    </button>
+  );
+  const browse = nav?.browse;
+  const found = browse ? topicOf(browse.topics, screen.id) : null;
+  const sheet = browse?.sheetOpen === true;
+  // One finder: a pane kept mounted out of view (a screen previewed over it) leaves it to the pane in view.
+  const goTo = browse && !hidden ? <ScreenFinder browse={browse} /> : null;
+  const paneClass = [preview ? "pane preview" : sent ? "pane sent" : "pane", sheet ? "sheet-open" : ""].filter(Boolean).join(" ");
 
   return (
-    <div className={preview ? "pane preview" : sent ? "pane sent" : "pane"} hidden={hidden}>
+    <div className={paneClass} hidden={hidden}>
       <div className="pane-h">
-        <span className="pane-file">{screen.file}</span>
-        {phone && steps}
+        <span className="pane-file">{sheet && browse ? sheetTitle(browse, phone) : screen.file}</span>
+        {phone && !sheet && steps}
+        {sheet && browse ? (
+          <span className="row pane-actions">
+            {goTo}
+            <button className="mode-on" aria-pressed="true" title="Shrink the sheet back to the strip" onClick={() => browse.onSheet(false)}>
+              ⊟ Strip
+              <Kbd hotkey={SHEET_KEY} />
+            </button>
+            {maximizeButton}
+          </span>
+        ) : (
         <span className="row pane-actions">
           {!sent && !preview && (
             <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
@@ -369,16 +434,13 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             </button>
           )}
           {!preview && inbox}
-          {carriedFrom && !preview && !sent && (
-            <span className="carried" title="Your picks and comments on the earlier version were put back here; change or remove what no longer applies">
-              ↳ from {carriedFrom}
-            </span>
-          )}
+          {phone && goTo}
           {onCompare && (
             <button className="mode-off" title="Compare this screen with an earlier one" onClick={onCompare}>
               ⇆ Compare
             </button>
           )}
+          {!phone && goTo}
           {onLive && (
             <button className="mode-off" title="Your running app, to use and leave notes on" onClick={onLive}>
               ● Live
@@ -390,21 +452,14 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               ◧ Surfaces
             </button>
           )}
-          {onMaximize && (
-            <button
-              className={maximized ? "mode-on" : "mode-off"}
-              aria-pressed={Boolean(maximized)}
-              title={maximized ? "Bring the chat back (F or Esc)" : "Hide the chat so the screen fills the window"}
-              onClick={onMaximize}
-            >
-              {maximized ? "⤡ Restore" : "⤢ Maximize"}
-              <Kbd hotkey={hotkeys["layout.maximize"]} />
-            </button>
-          )}
+          {maximizeButton}
           {phone && !preview && darkButton}
           {!phone && steps}
         </span>
+        )}
       </div>
+      {browse?.stripOpen && !sheet && <ContactStrip browse={browse} current={screen.id} />}
+      {sheet && browse && <ContactSheet browse={browse} current={screen.id} />}
       {!preview && (!phone || (drawMode && !sent)) && (
         <Toolbar className="pane-view" aria-label="View">
           {!sent && drawMode && (
@@ -426,7 +481,15 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         </Toolbar>
       )}
       <div className={viewWidth ? "frame-stage fixed" : "frame-stage"}>
-        <FrameNumber index={nav?.index ?? screen.index} total={nav?.total ?? screen.total} />
+        <FrameCaption
+          index={nav?.index ?? screen.index}
+          total={nav?.total ?? screen.total}
+          name={found?.topic.name}
+          version={found?.version}
+          versions={found?.topic.versions.length}
+          strip={browse ? { open: browse.stripOpen, onToggle: () => browse.onStrip(!browse.stripOpen) } : undefined}
+          carried={carriedFrom && !preview && !sent ? carriedFrom : undefined}
+        />
         <iframe
           ref={frame}
           key={`${screen.id}:${rev}`}

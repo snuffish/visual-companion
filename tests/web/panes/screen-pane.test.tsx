@@ -18,12 +18,12 @@ const pane = (extra: Partial<Parameters<typeof ScreenPane>[0]> = {}) =>
   );
 
 describe("the frame number on the stage", () => {
-  it("counts from the step arrows' index, zero-padded, top-left of the stage", () => {
+  it("counts topics like the steps, zero-padded, top-left of the stage", () => {
     const { container } = pane({ nav: { index: 3, total: 7 } });
-    const no = container.querySelector(".frame-stage > .frame-no");
+    const no = container.querySelector(".frame-stage > .frame-cap > .frame-no");
     expect(no?.textContent).toBe("03 / 07");
-    // The header keeps its own wording, so the two never match the same text.
-    expect(screen.getByText("screen 3 of 7")).toBeTruthy();
+    expect(container.querySelector(".steps-count")?.textContent).toBe("03 / 07");
+    expect(screen.getByRole("button", { name: "Previous topic" })).toBeTruthy();
   });
 
   it("falls back to the screen's own index while previewing (no nav)", () => {

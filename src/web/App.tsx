@@ -28,7 +28,10 @@ import { clearScreenDraft, screenDraftKey } from "./state/screen-draft";
 import { ComparePane, previousVersion } from "./panes/ComparePane";
 import { Connection, type Dropped } from "./state/connection";
 import { QuestionPrompt } from "./panes/QuestionPane";
-import { ACCEPT_KEY, ScreenPane, type ScreenPaneHandle } from "./panes/ScreenPane";
+import { ACCEPT_KEY, ScreenPane, type ScreenNav, type ScreenPaneHandle } from "./panes/ScreenPane";
+import type { ScreenBrowse } from "./panes/ContactStrip";
+import { FINDER_KEY, FINDER_TIMEOUT, SHEET_KEY } from "./chrome/pane-keys";
+import { openTarget, topicOf, topicsOf } from "./state/screen-topics";
 import { LIVE_KEY, LivePane } from "./panes/LivePane";
 import type { SurfaceStore } from "./surfaces/surface-store";
 import { LazySurfaces } from "./surfaces/lazy";
@@ -467,6 +470,8 @@ function AppBody({ connect }: { connect: boolean }) {
     setComparing(null);
     setLiveOpen(false);
     setSurfacesOpen(false);
+    setSheetOpen(false);
+    setFinderOpen(false);
   }, [state.screen?.id]);
   // Claude opening an app (open_live) brings the Live pane up; a closed app leaves it as it is.
   useEffect(() => {
@@ -493,30 +498,68 @@ function AppBody({ connect }: { connect: boolean }) {
     : undefined;
   const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
   const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
-  const activeIndex = active ? state.screens.findIndex((s) => s.id === active.id) : -1;
-  const shownIndex = previewed ? viewIndex : activeIndex;
-  const stepScreen = (d: -1 | 1) => {
-    // From the empty pane, back goes to the last screen.
-    const to = (shownIndex >= 0 ? shownIndex : state.screens.length) + d;
-    if (to < 0 || to >= state.screens.length) return;
-    setViewing(to === activeIndex ? null : state.screens[to]!.id);
-  };
   const shown = previewed ?? active;
+  const topics = useMemo(() => topicsOf(state.screens), [state.screens]);
+  const shownTopic = topicOf(topics, shown?.id);
+  /** Opens a screen from the steps, strip, sheet or finder: one in the inbox to answer, any other read-only. */
+  const openScreen = (id: string) => {
+    if (state.inbox.some((c) => c.id === id)) dispatch({ type: "view-screen", id });
+    setViewing(id === active?.id || state.inbox.some((c) => c.id === id) ? null : id);
+  };
+  const stepScreen = (d: -1 | 1) => {
+    // From the empty pane, back goes to the last topic.
+    const to = (shownTopic ? shownTopic.topic.number - 1 : topics.length) + d;
+    if (to < 0 || to >= topics.length) return;
+    openScreen(openTarget(topics[to]!, state.inbox).id);
+  };
+  /** The strip, the sheet and the finder: closed when a session starts, and in the app so both panes share them. */
+  const [stripOpen, setStripOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [finderOpen, setFinderOpen] = useState(false);
+  useEffect(() => {
+    setStripOpen(false);
+    setSheetOpen(false);
+    setFinderOpen(false);
+  }, [state.threadId]);
+  const toggleSheet = () => {
+    setStripOpen(true);
+    setSheetOpen((o) => !o);
+  };
   const compareFrom = shown ? previousVersion(state.screens, shown) : null;
   const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
   const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
   const compareAfter = comparing ? state.screens.find((s) => s.id === comparing.after) : undefined;
   const showSurfaces = surfacesOpen && !liveOpen && state.surfaces.length > 0 && surfaceStore !== null;
   const inCompare = Boolean(compareBefore && compareAfter) && !liveOpen && !showSurfaces;
-  const nav =
-    shownIndex >= 0
-      ? {
-          index: shownIndex + 1,
-          total: state.screens.length,
-          onBack: shownIndex > 0 ? () => stepScreen(-1) : undefined,
-          onForward: shownIndex < state.screens.length - 1 ? () => stepScreen(1) : undefined,
-        }
-      : undefined;
+  const browse: ScreenBrowse = {
+    topics,
+    inbox: state.inbox,
+    stripOpen,
+    sheetOpen,
+    finderOpen,
+    onStrip: setStripOpen,
+    onSheet: (open) => {
+      setStripOpen(true);
+      setSheetOpen(open);
+    },
+    onFinder: setFinderOpen,
+    onOpen: (id) => {
+      openScreen(id);
+      setSheetOpen(false);
+      setFinderOpen(false);
+    },
+  };
+  const nav: ScreenNav | undefined = shownTopic
+    ? {
+        index: shownTopic.topic.number,
+        total: topics.length,
+        onBack: shownTopic.topic.number > 1 ? () => stepScreen(-1) : undefined,
+        onForward: shownTopic.topic.number < topics.length ? () => stepScreen(1) : undefined,
+        browse,
+      }
+    : undefined;
+  /** The screen view is up (not Live, Compare or the surfaces): the strip, sheet and finder keys work. */
+  const screenView = Boolean(shown) && !liveOpen && !inCompare && !showSurfaces;
 
   // App shortcuts. Each overlay mounts an exclusive hotkey scope, which suspends these while it is open.
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -543,7 +586,16 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp && !phone });
   useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp && !phone });
   useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp && !phone });
-  useHotkey("Escape", () => setMaximized(false), { enabled: inApp && maximized, preventDefault: false });
+  // Escape closes what is on top: a popup (the finder, the version fan) closes itself, then the sheet, then maximize.
+  useHotkey(
+    "Escape",
+    (e) => {
+      if (e.target instanceof Element && e.target.closest("[popover]")) return;
+      if (sheetOpen && screenView) setSheetOpen(false);
+      else setMaximized(false);
+    },
+    { enabled: inApp && (maximized || (sheetOpen && screenView)), preventDefault: false },
+  );
   useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: !state.handover && !state.stopped });
   useHotkey(hotkeys["app.shortcuts"], () => setShowShortcuts(true));
   useHotkey(hotkeys["field.leave"], () => {
@@ -569,6 +621,7 @@ function AppBody({ connect }: { connect: boolean }) {
     // The pane's own keys: Live on and off, from the screen frame or the live frame alike; the inbox list.
     if (matchesKeyboardEvent(e, LIVE_KEY)) return setLiveOpen((o) => !o);
     if (state.inbox.length >= 2 && !liveOpen && matchesKeyboardEvent(e, INBOX_KEY)) return setInboxOpen((o) => !o);
+    if (screenView && matchesKeyboardEvent(e, SHEET_KEY)) return toggleSheet();
     for (const [h, run, on] of views) {
       // Sequences (G G) are left out: a chord at a time is all the frame passes.
       if (on && typeof h.hotkey === "string" && matchesKeyboardEvent(e, h.hotkey)) return run();
@@ -664,6 +717,8 @@ function AppBody({ connect }: { connect: boolean }) {
               onLive={() => setLiveOpen((o) => !o)}
               onAccept={state.screen && live && !liveOpen && !inCompare && !previewed ? () => void acceptScreen() : undefined}
               onInbox={state.inbox.length >= 2 && !liveOpen && !inCompare && !previewed ? () => setInboxOpen((o) => !o) : undefined}
+              onSheet={screenView && nav ? toggleSheet : undefined}
+              onFinder={screenView && nav ? () => setFinderOpen((o) => !o) : undefined}
             />
           </HotkeysProvider>
           {active && (
@@ -859,12 +914,18 @@ function AppBody({ connect }: { connect: boolean }) {
   );
 }
 
-/** The pane's own keys, in its hotkey scope (not app hotkeys): L shows or hides the Live pane, I the inbox list. */
-function PaneHotkeys({ enabled, onLive, onInbox, onAccept }: { enabled: boolean; onLive: () => void; onInbox?: () => void; onAccept?: () => void }) {
+/**
+ * The pane's own keys, in its hotkey scope (not app hotkeys): L shows or hides the Live pane, I the inbox
+ * list; in the screen view S grows the strip into the sheet and back, and G S opens the Go to finder.
+ */
+function PaneHotkeys(props: { enabled: boolean; onLive: () => void; onInbox?: () => void; onAccept?: () => void; onSheet?: () => void; onFinder?: () => void }) {
+  const { enabled, onLive, onInbox, onAccept, onSheet, onFinder } = props;
   useHotkey(LIVE_KEY, onLive, { enabled });
   // Accept recommended asks the frame first: a screen that offers none ignores it.
   useHotkey(ACCEPT_KEY, () => onAccept?.(), { enabled: enabled && Boolean(onAccept) });
   useHotkey(INBOX_KEY, () => onInbox?.(), { enabled: enabled && Boolean(onInbox) });
+  useHotkey(SHEET_KEY, () => onSheet?.(), { enabled: enabled && Boolean(onSheet) });
+  useHotkey(FINDER_KEY, () => onFinder?.(), { enabled: enabled && Boolean(onFinder), timeout: FINDER_TIMEOUT });
   return null;
 }
 

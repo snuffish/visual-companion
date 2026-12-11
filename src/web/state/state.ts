@@ -223,10 +223,14 @@ export function reduce(s: State, a: Action): State {
     case "screen-closed": {
       const inbox = s.inbox.filter((x) => x.id !== a.id);
       const arrived = s.arrived?.id === a.id ? null : s.arrived;
-      if (s.screen?.id !== a.id) return { ...s, inbox, arrived };
+      // The outcome goes on the card first, whichever screen closed: the strip shows it for every screen.
+      const outcome = a.outcome;
+      const screens = outcome ? s.screens.map((x) => (x.id === a.id ? { ...x, outcome } : x)) : s.screens;
+      if (s.screen?.id !== a.id) return { ...s, inbox, arrived, screens };
       // A superseded screen's new version arrives next and takes its place; after Send or a cancel, the next in the inbox.
       const next = a.status === "superseded" ? null : (inboxOrder(inbox)[0] ?? null);
-      return { ...s, inbox, arrived, screen: next, sentScreen: a.status === "sent" && !next ? s.screen : null };
+      const closed = screens.find((x) => x.id === a.id) ?? s.screen;
+      return { ...s, inbox, arrived, screens, screen: next, sentScreen: a.status === "sent" && !next ? closed : null };
     }
     case "auth":
       return { ...s, auth: a.auth, authError: a.error ?? null, started: s.started || a.auth === "subscription" };

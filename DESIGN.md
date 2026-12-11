@@ -2,12 +2,12 @@
 
 vc's chrome is a **contact sheet**: a dark film-edge frame (bar, chat rail, dialogs) around a light table where the screen under review sits. Grease-pencil vermilion marks what matters: picks, focus, the live turn and Send. Everything else is warm neutral grey. The theme words are *exacting, candid, contact sheet*.
 
-Agreed in Visual Companion on 2026-12-11 (desktop and phone mockups and build contracts) and built in `dae6f22`. Every token below is defined in `src/web/styles/app.css` (`:root`, lines 6-48; the stage scope just below it). Read this before you change the look of `src/web`.
+Agreed in Visual Companion on 2026-12-11 (desktop and phone mockups and build contracts) and built in `dae6f22`. Every token below is defined in `src/web/styles/app.css` (`:root`, lines 6-49; the stage scope just below it). Read this before you change the look of `src/web`.
 
 ## Rules
 
 1. **Use role tokens in rules, never primitives or hex.** Write `var(--fg-2)`, `var(--surface-raised)`, `var(--accent)`. Don't write `var(--neutral-300)` or `#c2bfba`. Primitives (`--neutral-*`, `--brand-*`) exist only to define roles.
-2. **Chrome and stage share role names.** `:root` holds the chrome's (dark) values. The stage scope (`.pane`, `.question-pop`, `.inbox-pop`, `.tokens-pop`, `.tokens-panel`, `.sf-body`, `.record-mockup`, `.stage-scope`) swaps in the light values. A new element that sits on the light table joins that selector list; don't give it its own colours.
+2. **Chrome and stage share role names.** `:root` holds the chrome's (dark) values. The stage scope (`.pane`, `.question-pop`, `.inbox-pop`, `.tokens-pop`, `.tokens-panel`, `.sf-body`, `.record-mockup`, `.fan-pop`, `.finder-pop`, `.stage-scope`) swaps in the light values. A new element that sits on the light table joins that selector list; don't give it its own colours.
 3. **Elevation is tonal.** A raised surface is one neutral step lighter: `--surface` → `--surface-raised` → `--surface-high`. No drop shadows. A popover over the stage gets a `--line-pop` hairline.
 4. **State never rests on colour alone.** Errors carry ✗ plus text, success carries ✓, and picks are a drawn ring. Error crimson and pick vermilion can merge for red-green colour-blind viewers.
 5. **Disabled is a colour shift, not opacity.** Use `--fg-disabled` / `--line-disabled`, and `--primary-disabled` for the primary button.
@@ -57,6 +57,7 @@ Agreed in Visual Companion on 2026-12-11 (desktop and phone mockups and build co
   - `--space-half` (2px) is for key hints and chips only.
   - `--space-3` is the packed workhorse: inset of the bar, rail, popovers and messages. `--space-4` insets the pane, stage and dialogs.
 - **Controls:** `--control-sm` 20px (step arrows, toggles), `--control-md` 28px (buttons, inputs), `--bar-h` 40px.
+- **Fixed widths:** `--strip-frame-w` 112px (a frame in the screen strip, the version fan and the sheet; also the sheet's label column), `--finder-w` 380px (the Go to finder popover).
 - **Radii:**
   - `--radius-0` for frames, panes, messages, popovers and dialogs.
   - `--radius-1` (2px) for controls, key chips and chips.
@@ -68,7 +69,7 @@ Agreed in Visual Companion on 2026-12-11 (desktop and phone mockups and build co
 
 These are two separate switches:
 
-- **Touch (coarse pointer).** `initPointer()` (`src/web/state/pointer.ts`) sets `data-pointer` on `<html>` before the first render. The touch settings apply to that attribute: `--density: 1.25`, controls 24/36px, a 48px bar (`app.css:50`).
+- **Touch (coarse pointer).** `initPointer()` (`src/web/state/pointer.ts`) sets `data-pointer` on `<html>` before the first render. The touch settings apply to that attribute: `--density: 1.25`, controls 24/36px, a 48px bar (`app.css:51`). On the phone, taps are at least 44px tall (strip frames, the frame-number toggle, finder rows) and panel controls are 36px (the finder panel's input, chips and ✕, as `.bar-more`).
   - Key hints (`.kbd`) and the `?` shortcuts button are hidden under a coarse pointer. This is the one exception to the `CLAUDE.md` rule that a shortcut button shows its key.
   - `?pointer=coarse` or `?pointer=fine` in the URL forces either setting, so a headless browser can be shot as a phone.
 - **Phone layout (under 768px).** `PHONE_QUERY` (`src/web/state/useMediaQuery.ts`) swaps the split view for two tabs, Chat and Screen, in `PhoneBar` (`src/web/chrome/PhoneBar.tsx`).
@@ -83,7 +84,10 @@ The pane header has a third switch of its own: the pane is a size container (`co
 
 - **Key chips:** `<Kbd>` (`src/web/chrome/Hotkeys.tsx`) renders through `useKeyLabel()`, which packs a chord with symbols: `Ctrl⇧E`, `Alt←`, `⇧R` (`⇧⌘E` on macOS). Never write the key into the label text. The chat cards' Accept chip uses the same form (`ACCEPT_KEY_LABEL` in `src/runtime/mcp-app.ts`).
 - **Contract chip:** `contract ✓n ○n`, the number of stages passed and stages left in Proposed → Agreed → Built → Compared → Approved (`src/web/chrome/ContractChip.tsx`). The stage name and the open-row count go in its tooltip. The phone ⋯ menu shows the same line.
-- **Frame number:** zero-padded `03 / 07`, mono, at the top left of the stage.
+- **Frame number:** zero-padded `03 / 07`, mono, at the top left of the stage. It counts topics (a screen and its later versions), not screens, and is a button with a dotted underline that opens and closes the strip: `01 / 05 ▴ · header-styles · v3 of 3`. When picks came back from the earlier version, `↳ from header-styles-v2.html` follows on the same line (not in the pane header, so the header's actions and steps keep one row).
+- **Screen strip:** a row under the pane header, closed when a session starts, one frame per topic in first-shown order (`src/web/panes/ContactStrip.tsx`). A frame is two lines and no thumbnail: mono number, a `v3` badge when the topic has versions, a `✎2` comment count, and the state (an 8px `--pick` dot named "waiting", or `--success` `✓` with the picked letter); then the topic name. The open topic has a 2px `--pick` ring; a topic with versions has two flat offset edges behind it. Clicking a stack fans its versions out in a popover. `⊞ Sheet` (key `S`) at the end grows the strip into the sheet.
+- **Sheet:** the strip grown to fill the pane, one row per topic and one frame per version, with the same frame parts (`ContactSheet.tsx`). The frame stays mounted underneath, so a waiting screen keeps its picks.
+- **Go to finder:** a `--finder-w` popover from `⌕ Go to` (keys `G S`): a name-or-number input, Waiting · Sent · Commented chips, one row per screen version (`ScreenFinder.tsx`). On the phone it is a panel over the pane instead.
 - **Who-lines:** chat turns start with a mono `You` or `Claude` line, drawn from a `data-who` attribute with CSS, so the message text stays clean.
 
 ## Checking a change

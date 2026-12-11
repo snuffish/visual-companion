@@ -76,9 +76,23 @@ Each screen is saved under `~/.cache/agent-artifacts/<repo>/.visual-companion/<a
 
 If vc stops while a screen is waiting (it crashed, you pressed Ctrl-C, or you switched sessions), open that session again from **History**, with `vc --fork <session-id>` or `vc --continue`, or press **Resume session** when Claude Code stopped. Its screens come back in the pane, and the one that was waiting waits again. Claude's original call ended with the old run, so **Send** delivers your answer to Claude as a chat message. A screen you left on purpose, with **Stop** or **Back to CLI**, is not reopened. Screens are not brought back for **New session** or a rewind. A restored screen's `files/` images are read from the folder that screen was saved in, so they show as before.
 
-A new version of a screen (`layout-v2.html` after `layout.html`, or one Claude says replaces it) starts from what you sent on the earlier one. Your picks, field values, rank order and sliders come back where the new screen still has them. Comments come back on the elements they pointed at, tagged with the earlier file name, and the header shows **↳ from layout.html**. Remove a carried comment with × once it is dealt with; the ones you keep reach Claude marked as carried.
+A new version of a screen (`layout-v2.html` after `layout.html`, or one Claude says replaces it) starts from what you sent on the earlier one. Your picks, field values, rank order and sliders come back where the new screen still has them. Comments come back on the elements they pointed at, tagged with the earlier file name, and the caption over the screen shows **↳ from layout.html**. Remove a carried comment with × once it is dealt with; the ones you keep reach Claude marked as carried.
 
 ![Version 2 of a header screen: the earlier pick, slider value and comment carried over, tagged from headers.html](images/carry.png)
+
+**Finding a screen.** Screens group into topics: a screen and its later versions (`layout.html`, `layout-v2.html`, …) are one topic. The frame number over the screen (`01 / 05 ▾`) counts topics and names the version you see; **‹ ›** (<kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>→</kbd>) step from topic to topic and land on a topic's waiting version, else its latest.
+
+- **Strip:** click the frame number to open a strip of topic frames under the header: the topic number, its version count, ✎ and the number of comments, and its state (● waiting, ✓ and your pick once sent). A topic with more versions shows as a stack; click it to fan its versions out and open one.
+- **Sheet** <kbd>S</kbd>: grows the strip into every topic, one row each with all its versions. Picking a frame opens it and shrinks the sheet back to the strip; <kbd>S</kbd> or <kbd>Esc</kbd> also shrinks it.
+- **⌕ Go to** <kbd>G</kbd> <kbd>S</kbd>: finds a screen by name or topic number. The **Waiting**, **Sent** and **Commented** chips narrow the list; arrow keys and <kbd>Enter</kbd> open one, <kbd>Esc</kbd> closes it. On a phone it opens as a panel over the pane.
+
+Keys work while the pane has focus. <kbd>G</kbd> <kbd>S</kbd> does not fire while the screen itself has focus; <kbd>S</kbd> does.
+
+![The screen strip open under the pane header: five topic frames, header-styles as a stack of three versions with its waiting dot](images/screen-strip.png)
+
+![The sheet: five topics, one row each, with every version and its pick](images/screen-sheet.png)
+
+![The Go to finder with "nav" typed: both nav-layout versions with their picks](images/screen-finder.png)
 
 **⇆ Compare** in the screen header puts the screen next to an earlier one: side by side, as an onion skin (a slider sets how much of the newer screen shows through) or with a swipe line. It starts with the screen's earlier version: the one Claude said it replaces, else the closest earlier `-vN` of the same name (`layout-v3.html` → `layout-v2.html` → `layout.html`), else the screen shown just before. Both pickers can change the pair. **Diff** screenshots both screens in headless Chrome at the pane's width and shows the overall match, the match per third of the screen and the differences in red. It uses the same browser as `compare_screen`, so it needs Chrome or Chromium (or `VC_CHROME`). The waiting screen stays loaded behind it, so its picks are kept.
 

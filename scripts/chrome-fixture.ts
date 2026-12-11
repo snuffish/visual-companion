@@ -12,6 +12,7 @@
  * - phone:   the same data, for a 375px viewport (open it with `&pointer=coarse`).
  * - working:  the chat with Claude working (no screen or card waits, so the live row shows).
  * - question: the chat with a question stub, its question open beside it.
+ * - screen-nav: nine screens in five topics (`scripts/screen-nav-data.ts`), the last waiting; phone with `&pointer=coarse`.
  * Rows a cold load can't show (open popovers and menus, hover and active states) are judged on headless shots.
  */
 import { mkdtempSync } from "node:fs";
@@ -22,6 +23,7 @@ import { newSecret } from "../src/server/http/auth.js";
 import { AppServer } from "../src/server/http/http.js";
 import { Hub } from "../src/server/session/hub.js";
 import { SessionFiles } from "../src/server/session/session-files.js";
+import { screenNavSession } from "./screen-nav-data.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -113,6 +115,10 @@ const STATES: Record<string, (hub: Hub) => void | Promise<void>> = {
   phone: async (hub) => {
     chat(hub);
     await screens(hub);
+  },
+  "screen-nav": async (hub) => {
+    chat(hub);
+    await screenNavSession(hub);
   },
   // The live row shows only while no card waits, so the stub and the live row are two states.
   working: (hub) => {

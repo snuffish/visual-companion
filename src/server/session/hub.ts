@@ -92,7 +92,7 @@ export class Hub {
     });
     this.screens = new ScreenBroker(opts.files, {
       onScreen: (screen) => this.broadcast({ type: "screen", screen }),
-      onClosed: (id, status) => this.broadcast({ type: "screen-closed", id, status }),
+      onClosed: (id, status, outcome) => this.broadcast({ type: "screen-closed", id, status, outcome }),
     }, opts.screenUrl, undefined, () => (this.opts.headSha ?? headSha)(this.opts.context.cwd));
     this.contracts = new ContractStore(opts.files, (contract) => {
       this.broadcast({ type: "contract", contract });

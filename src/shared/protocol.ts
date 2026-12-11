@@ -57,7 +57,18 @@ export type ScreenCard = {
   openedAt?: number;
   /** The lowest `data-confidence` on the screen's recommendation, read from its HTML: the inbox puts unsure ones first. */
   confidence?: Confidence;
+  /** How the screen closed, once it has: the strip and finder show it. Absent while it waits, and on restored screens. */
+  outcome?: ScreenCardOutcome;
 };
+
+/**
+ * A closed screen's outcome for the pane's navigation: the status, the picked choice values (at most
+ * `OUTCOME_CHOICES`, each cut to `OUTCOME_CHOICE_LEN` characters, since screens choose them) and how
+ * many comments were sent. No comment text travels.
+ */
+export type ScreenCardOutcome = { status: ScreenStatus; choices: string[]; commentCount: number };
+export const OUTCOME_CHOICES = 3;
+export const OUTCOME_CHOICE_LEN = 12;
 
 /**
  * The app open in the Live pane. `url` is where the pane frames it (the live port, which forwards to
@@ -344,7 +355,7 @@ export type ServerMsg =
   | { type: "card"; card: Card }
   | { type: "card-closed"; id: string }
   | { type: "screen"; screen: ScreenCard }
-  | { type: "screen-closed"; id: string; status: ScreenStatus }
+  | { type: "screen-closed"; id: string; status: ScreenStatus; outcome?: ScreenCardOutcome }
   /** `error`: why Claude Code did not start, with auth "failed" (the same text as the chat notice). */
   | { type: "auth"; auth: AuthState; error?: string }
   | { type: "context"; context: SessionContext }
