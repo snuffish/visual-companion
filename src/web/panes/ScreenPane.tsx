@@ -36,6 +36,12 @@ function inputSig(s: ScreenState): string {
   return JSON.stringify([s.choices, s.fields, s.ranks, s.sliders, s.comments.length, s.drawings?.length ?? 0, s.edits?.length ?? 0, s.tokens ?? null, s.mix ?? null, s.scores ?? null]);
 }
 
+const NOTE_PLACEHOLDERS: Record<Verdict, string> = {
+  decide: "Optional message about the whole screen…",
+  defer: "Why wait, and until when…",
+  delegate: "Who should decide, and what they need to know…",
+};
+
 const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
 
 type Props = {
@@ -209,8 +215,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
       else if (m.type === "draw-mode") {
         setDrawMode(m.on === true);
         if ((DRAW_TOOLS as readonly unknown[]).includes(m.tool)) setDrawTool(m.tool!);
-      }
-      else if (m.type === "tokens") {
+      } else if (m.type === "tokens") {
         if (Array.isArray(m.tokens)) setTokens(m.tokens.filter((t) => t && typeof t.name === "string" && typeof t.value === "string" && typeof t.initial === "string").slice(0, 50));
       } else if (m.type === "edit-mode") {
         setEditMode(m.on === true);
@@ -226,8 +231,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         if (ev) frameKey.current?.(ev);
       } else if (m.type === "event") {
         if (!preview) onEvent(m.event);
-      }
-      else if (m.type === "selection") {
+      } else if (m.type === "selection") {
         const r = m.rect;
         const box = frame.current?.getBoundingClientRect();
         if (typeof m.text !== "string" || !m.text || !r || !box || ![r.x, r.y, r.w, r.h].every(num)) return onSelection?.(null);
@@ -239,39 +243,27 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     return () => window.removeEventListener("message", onMessage);
   }, [onEvent, onSelection, screen.file, preview]);
 
+  /** Asks the frame for its state and waits for the answer; `onTimeout` (read when the wait ends) stands in when it stays silent. */
+  const ask = <T,>(message: ParentMsg, pick: (s: Collected) => T, onTimeout: () => T) =>
+    new Promise<T>((resolve) => {
+      const timer = setTimeout(() => {
+        waiters.current = waiters.current.filter((w) => w !== done);
+        resolve(onTimeout());
+      }, 1500);
+      const done = (s: Collected) => {
+        clearTimeout(timer);
+        resolve(pick(s));
+      };
+      waiters.current.push(done);
+      post(message);
+    });
 
   useImperativeHandle(ref, () => ({
-    collect: () =>
-      new Promise<Collected>((resolve) => {
-        const timer = setTimeout(() => {
-          waiters.current = waiters.current.filter((w) => w !== done);
-          resolve(last.current);
-        }, 1500);
-        const done = (s: Collected) => {
-          clearTimeout(timer);
-          resolve(s);
-        };
-        waiters.current.push(done);
-        post({ vc: "parent", type: "collect" });
-      }),
+    collect: () => ask({ vc: "parent", type: "collect" }, (s) => s, () => last.current),
     note: () => note.trim(),
     verdict: () => verdict,
     dirty: () => Boolean(note.trim()) || (baseline.current !== null && inputSig(last.current) !== baseline.current),
-    accept: () =>
-      acceptable
-        ? new Promise<Collected | null>((resolve) => {
-            const timer = setTimeout(() => {
-              waiters.current = waiters.current.filter((w) => w !== done);
-              resolve(null);
-            }, 1500);
-            const done = (s: Collected) => {
-              clearTimeout(timer);
-              resolve(s.acceptedDefault ? s : null);
-            };
-            waiters.current.push(done);
-            post({ vc: "parent", type: "accept-recommended" });
-          })
-        : Promise.resolve(null),
+    accept: () => (acceptable ? ask<Collected | null>({ vc: "parent", type: "accept-recommended" }, (s) => (s.acceptedDefault ? s : null), () => null) : Promise.resolve(null)),
   }));
 
   const toggleComments = () => {
@@ -392,7 +384,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
       </div>
       {!preview && (
         <Toolbar className="pane-view" aria-label="View">
-          {!sent && !preview && drawMode && (
+          {!sent && drawMode && (
             <DrawTools tools={TOOL_BUTTONS} value={drawTool} onPick={pickTool}>
               <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
             </DrawTools>
@@ -439,7 +431,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
             <input
               className="screen-note"
               aria-label="Message for the whole screen"
-              placeholder={verdict === "delegate" ? "Who should decide, and what they need to know…" : verdict === "defer" ? "Why wait, and until when…" : "Optional message about the whole screen…"}
+              placeholder={NOTE_PLACEHOLDERS[verdict]}
               value={note}
               maxLength={CAPS.message}
               disabled={disabled}
