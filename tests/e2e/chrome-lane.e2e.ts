@@ -39,6 +39,23 @@ describe.skipIf(!canRun)("end to end: chrome popovers, toasts and the divider", 
     });
   }
 
+  it("phone ⋯ menu: Escape closes it and its scrim, focus returns to ⋯, and nothing else reacts", async () => {
+    app = await openApp();
+    const { page } = app;
+    await page.setViewportSize({ width: 375, height: 812 });
+    const more = page.getByRole("button", { name: "More" });
+    const menu = page.getByRole("menu");
+    await more.click();
+    await expect.poll(() => menu.count()).toBe(1);
+    expect(await page.locator(".bar-more-scrim").count()).toBe(1);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => menu.count()).toBe(0);
+    expect(await page.locator(".bar-more-scrim").count()).toBe(0);
+    expect(await focusedName(app)).toBe("More");
+    // Escape went to the menu only: the chat tab is still showing and nothing was maximized.
+    expect(await page.locator(".body.max").count()).toBe(0);
+  });
+
   it("the arrival toast is reached by Tab, and its Open button opens the screen", async () => {
     app = await openApp();
     const { hub, page } = app;

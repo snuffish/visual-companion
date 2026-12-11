@@ -104,7 +104,7 @@ export function startMcpApp(doc: Document): void {
   const commentBtn = button("Comment", "C");
   const drawBtn = button("Draw", "D");
   // Shown only when the card offers it (the runtime's `accept` message): the same key as vc's pane.
-  const acceptBtn = button("Accept recommended", ACCEPT_KEY, "vcx-accept");
+  const acceptBtn = button("Accept recommended", ACCEPT_KEY_LABEL, "vcx-accept");
   acceptBtn.title = "Pick what Claude recommended and send it as is";
   acceptBtn.hidden = true;
   const sendBtn = button("Send to Claude", undefined, "vcx-send");
@@ -410,6 +410,8 @@ const isJson = (v: unknown): v is Json => typeof v === "object" && v !== null &&
 
 /** The key for Accept recommended, as `ACCEPT_KEY` in vc's pane (src/web/chrome/pane-keys.ts). */
 export const ACCEPT_KEY = "Shift+R";
+/** Its key chip, packed with symbols as vc's chips draw it (`useKeyLabel` in src/web/chrome/Hotkeys.tsx): ⇧R on every platform. */
+export const ACCEPT_KEY_LABEL = "⇧R";
 
 /** One CSS value: no declarations or blocks smuggled into the card's style. */
 const CSS_VALUE = /^[^;{}<>]{1,300}$/;

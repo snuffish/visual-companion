@@ -1,0 +1,91 @@
+# Design: Contact sheet
+
+vc's chrome is a **contact sheet**: a dark film-edge frame (bar, chat rail, dialogs) around a light table where the screen under review sits. Grease-pencil vermilion marks what matters: picks, focus, the live turn and Send. Everything else is warm neutral grey. The theme words are *exacting, candid, contact sheet*.
+
+Agreed in Visual Companion on 2026-12-11 (desktop and phone mockups and build contracts) and built in `dae6f22`. Every token below is defined in `src/web/styles/app.css` (`:root`, lines 6-48; the stage scope just below it). Read this before you change the look of `src/web`.
+
+## Rules
+
+1. **Use role tokens in rules, never primitives or hex.** Write `var(--fg-2)`, `var(--surface-raised)`, `var(--accent)`. Don't write `var(--neutral-300)` or `#c2bfba`. Primitives (`--neutral-*`, `--brand-*`) exist only to define roles.
+2. **Chrome and stage share role names.** `:root` holds the chrome's (dark) values. The stage scope (`.pane`, `.question-pop`, `.inbox-pop`, `.tokens-pop`, `.tokens-panel`, `.sf-body`, `.record-mockup`, `.stage-scope`) swaps in the light values. A new element that sits on the light table joins that selector list; don't give it its own colours.
+3. **Elevation is tonal.** A raised surface is one neutral step lighter: `--surface` → `--surface-raised` → `--surface-high`. No drop shadows. A popover over the stage gets a `--line-pop` hairline.
+4. **State never rests on colour alone.** Errors carry ✗ plus text, success carries ✓, and picks are a drawn ring. Error crimson and pick vermilion can merge for red-green colour-blind viewers.
+5. **Disabled is a colour shift, not opacity.** Use `--fg-disabled` / `--line-disabled`, and `--primary-disabled` for the primary button.
+6. **Spacing goes through `--space-*` and `gap`.** Containers set `gap`, and children drop their own margins. Prose in `.md` keeps its block margins.
+7. **No new font sizes, radii or spacing values.** Use the scales below. If a design needs a value they don't have, change this file first.
+
+## Colour
+
+| Role | Chrome (dark) | Stage (light) |
+|---|---|---|
+| `--surface` / `-raised` / `-high` | neutral 950 / 900 / 800 | neutral 100 / 50 / 200 |
+| `--line` (hairline) | neutral 800 | neutral 200 |
+| `--line-control` (≥ 3:1) | neutral 600 | neutral 500 |
+| `--fg` / `--fg-2` / `--fg-3` | neutral 100 / 300 / 400 | neutral 900 / 600 / 600 |
+| `--accent` (links, pick labels) | brand 400 | brand 700 |
+| `--pick`, `--focus` | brand 400 | brand 600, brand 500 |
+| `--success` `--warning` `--error` `--info` (+ `-surface`) | `*-chrome` values | `*-stage` values |
+| `--primary` / hover / active, `--on-primary` | brand 600 / 700 / 800, neutral 50 | same |
+
+- **Neutral:** warm film-base grey, hue 70 (`--neutral-50` … `--neutral-950`).
+- **Brand:** vermilion, hue 42 (`--brand-100` … `--brand-900`).
+- **Semantic hues** sit at least 34° from the brand hue: error 8, warning 90, success 150, info 245.
+- **Contrast:** every text pair passes WCAG 4.5:1 and every control edge passes 3:1. The script that computes the values and ratios is `~/.cache/agent-artifacts/visual-companion/contact-sheet-chrome/palette.py`; re-run it if you change a value.
+
+## Type
+
+- **UI:** Atkinson Hyperlegible Next 400/600/700 (`--font-ui`).
+- **Mono:** Atkinson Hyperlegible Mono (`--font-mono`, from `@fontsource-variable/atkinson-hyperlegible-mono`). It's for frame numbers, meters, elapsed times, the contract chip, tool lines, key hints and code. Everything else uses the UI face.
+- **Scale:** ratio 1.125 on a 13px base, in rem. Each size has a matching line height (`--leading-*`).
+
+| Token | px | Use |
+|---|---|---|
+| `--text-xs` | 11 | Frame number, meters, key hints (the smallest size) |
+| `--text-sm` | 12 | Buttons, badges, tool lines |
+| `--text-base` | 13 | Body: chat, pane, dialogs |
+| `--text-md` | 14.5 | Pane file name, dialog title |
+| `--text-lg` | 16.5 | Question text |
+| `--text-xl` | 18.5 | Connecting and handover titles |
+| `--text-2xl` | 21 | Empty-pane headline |
+
+- **Hierarchy:** weight and colour first, size second. Nothing is set below weight 400.
+
+## Space, size and shape
+
+- **Unit:** 4px × `--density`.
+  - `--space-1` 4, `-2` 8, `-3` 12, `-4` 16, `-6` 24, `-8` 32, `-12` 48, `-16` 64.
+  - `--space-half` (2px) is for key hints and chips only.
+  - `--space-3` is the packed workhorse: inset of the bar, rail, popovers and messages. `--space-4` insets the pane, stage and dialogs.
+- **Controls:** `--control-sm` 20px (step arrows, toggles), `--control-md` 28px (buttons, inputs), `--bar-h` 40px.
+- **Radii:**
+  - `--radius-0` for frames, panes, messages, popovers and dialogs.
+  - `--radius-1` (2px) for controls, key chips and chips.
+  - `--radius-full` for status pills and dots only.
+  - Messages have no bubbles: the chat is a ruled transcript with a hairline between turns.
+- **Rules:** `--rule` (1px) for every hairline and border. Focus is a 2px `--focus` outline with a 2px offset.
+
+## Touch and phone
+
+These are two separate switches:
+
+- **Touch (coarse pointer).** `initPointer()` (`src/web/state/pointer.ts`) sets `data-pointer` on `<html>` before the first render. The touch settings apply to that attribute: `--density: 1.25`, controls 24/36px, a 48px bar (`app.css:50`).
+  - Key hints (`.kbd`) and the `?` shortcuts button are hidden under a coarse pointer. This is the one exception to the `CLAUDE.md` rule that a shortcut button shows its key.
+  - `?pointer=coarse` or `?pointer=fine` in the URL forces either setting, so a headless browser can be shot as a phone.
+- **Phone layout (under 768px).** `PHONE_QUERY` (`src/web/state/useMediaQuery.ts`) swaps the split view for two tabs, Chat and Screen, in `PhoneBar` (`src/web/chrome/PhoneBar.tsx`).
+  - The desktop bar's status, contract, model, usage, Alerts, Export, History and Back move into the ⋯ menu (`OverflowMenu.tsx`).
+  - Both views stay mounted, and the inactive one is hidden (`BodyLayout.tsx`). That keeps the chat scroll, the composer draft and the screen's picks across a tab switch or a resize across 768px. Never unmount the pane to switch views.
+  - Maximize and the rail-resize hotkeys are off on the phone.
+  - Phone labels may be shorter (`Accept rec.`, `Send`), but the accessible name stays the full one.
+
+## Components with a fixed form
+
+- **Key chips:** `<Kbd>` (`src/web/chrome/Hotkeys.tsx`) renders through `useKeyLabel()`, which packs a chord with symbols: `Ctrl⇧E`, `Alt←`, `⇧R` (`⇧⌘E` on macOS). Never write the key into the label text. The chat cards' Accept chip uses the same form (`ACCEPT_KEY_LABEL` in `src/runtime/mcp-app.ts`).
+- **Contract chip:** `contract ✓n ○n`, the number of stages passed and stages left in Proposed → Agreed → Built → Compared → Approved (`src/web/chrome/ContractChip.tsx`). The stage name and the open-row count go in its tooltip. The phone ⋯ menu shows the same line.
+- **Frame number:** zero-padded `03 / 07`, mono, at the top left of the stage.
+- **Who-lines:** chat turns start with a mono `You` or `Claude` line, drawn from a `data-who` attribute with CSS, so the message text stays clean.
+
+## Checking a change
+
+- **Screenshot every visible change.** Shoot the affected part headless against `dist/web` (as `CLAUDE.md` says) at 1440×900. For phone work, also shoot at 375×812 with `?pointer=coarse`.
+- **Compare against the mockup when one exists.** `scripts/chrome-fixture.ts` serves the build with demo data on its own ports, for a vc compare (vc refuses to compare its own app). The agreed mockups for this design are `chrome-desktop-v2.html` and `chrome-phone.html` under `~/.cache/agent-artifacts/visual-companion/.visual-companion/8d0ff607-9553-4239-882f-58b2c57d9cd6/content/`.
+- **Regenerate the docs images** with `npm run docs:screenshots` after a chrome change.

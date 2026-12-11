@@ -282,7 +282,7 @@ describe.skipIf(!canRun)("end to end: vc mcp cards in an MCP Apps host", () => {
     const one = await h.card({ file: "pick.html", html: pick });
     const accept = one.f.getByRole("button", { name: /Accept recommended/ });
     await expect.poll(() => accept.isVisible()).toBe(true);
-    expect(await accept.locator("kbd").innerText()).toBe("Shift+R");
+    expect(await accept.locator("kbd").innerText()).toBe("⇧R");
     if (process.env.VC_SHOTS_DIR) await h.page.locator("#card").screenshot({ path: join(process.env.VC_SHOTS_DIR, "mcp-card-accept.png") });
     await accept.click();
     await expect.poll(() => h.chat.length).toBe(1);
