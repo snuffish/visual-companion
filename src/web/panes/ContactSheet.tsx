@@ -1,6 +1,6 @@
-import { stateOf } from "../state/screen-topics";
+import { pad, stateOf } from "../state/screen-topics";
 import { PHONE_QUERY, useMediaQuery } from "../state/useMediaQuery";
-import { FrameBody, pad, versionLabel, type ScreenBrowse } from "./ContactStrip";
+import { FrameBody, versionLabel, type ScreenBrowse } from "./ContactStrip";
 
 /** "Sheet · 9 screens in 5 topics": the pane header's title while the sheet is open; the phone drops the topics. */
 export function sheetTitle(browse: ScreenBrowse, phone = false): string {

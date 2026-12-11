@@ -11,9 +11,9 @@ import { DRAW_TOOLS, QUOTE_MAX, type TokenInfo, frameKeyEvent, screenMessage, sc
 import type { QuoteSelection } from "../chat/Quote";
 import { loadScreenDraft, saveScreenDraft } from "../state/screen-draft";
 import { PHONE_QUERY, useMediaQuery } from "../state/useMediaQuery";
-import { topicOf } from "../state/screen-topics";
+import { pad, topicOf } from "../state/screen-topics";
 import { SHEET_KEY } from "../chrome/pane-keys";
-import { ContactStrip, pad, type ScreenBrowse } from "./ContactStrip";
+import { ContactStrip, type ScreenBrowse } from "./ContactStrip";
 import { ContactSheet, sheetTitle } from "./ContactSheet";
 import { ScreenFinder } from "./ScreenFinder";
 

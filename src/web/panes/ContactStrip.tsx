@@ -1,12 +1,10 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import type { ScreenCard } from "../../shared/protocol";
 import { Kbd } from "../chrome/Hotkeys";
 import { SHEET_KEY } from "../chrome/pane-keys";
-import { openTarget, stateOf, topicState, type ScreenMark, type Topic } from "../state/screen-topics";
-
-export const pad = (n: number) => String(n).padStart(2, "0");
+import { openTarget, pad, stateOf, topicState, type ScreenMark, type Topic } from "../state/screen-topics";
 
 /** What the strip, the fan, the sheet and the finder need to draw topics and open a screen. */
 export type ScreenBrowse = {
@@ -84,6 +82,7 @@ function VersionFan({ topic, browse, current }: { topic: Topic; browse: ScreenBr
     <Popover open={open} onOpenChange={setOpen}>
       <ToolbarButton
         render={<PopoverTrigger />}
+        data-topic={topic.number}
         className="strip-frame stack"
         aria-current={isCurrent ? "true" : undefined}
         aria-label={topicLabel(topic, target, mark)}
@@ -120,8 +119,18 @@ function VersionFan({ topic, browse, current }: { topic: Topic; browse: ScreenBr
  * toolbar: arrows move between frames, Tab leaves. A single frame opens its screen; a stack fans out.
  */
 export function ContactStrip({ browse, current }: { browse: ScreenBrowse; current: string }) {
+  // A topic's second version turns its frame into a stack, a new element: focus goes back to it.
+  const focused = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const was = focused.current;
+    if (!was || was.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+    document.querySelector<HTMLElement>(`.strip [data-topic="${was.dataset.topic}"]`)?.focus();
+  }, [browse.topics]);
+  const track = (e: FocusEvent) => {
+    focused.current = (e.target as HTMLElement).closest<HTMLElement>("[data-topic]");
+  };
   return (
-    <Toolbar className="strip" aria-label="Screens by topic">
+    <Toolbar className="strip" aria-label="Screens by topic" onFocus={track}>
       {browse.topics.map((topic) => {
         if (topic.versions.length > 1) return <VersionFan key={topic.number} topic={topic} browse={browse} current={current} />;
         const card = topic.versions[0]!;
@@ -129,6 +138,7 @@ export function ContactStrip({ browse, current }: { browse: ScreenBrowse; curren
         return (
           <ToolbarButton
             key={topic.number}
+            data-topic={topic.number}
             className="strip-frame"
             aria-current={card.id === current ? "true" : undefined}
             aria-label={topicLabel(topic, card, mark)}

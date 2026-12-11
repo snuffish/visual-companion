@@ -521,10 +521,12 @@ function AppBody({ connect }: { connect: boolean }) {
     setSheetOpen(false);
     setFinderOpen(false);
   }, [state.threadId]);
-  const toggleSheet = () => {
+  // The sheet shrinks back to the strip, so opening either way leaves the strip open.
+  const showSheet = (open: boolean) => {
     setStripOpen(true);
-    setSheetOpen((o) => !o);
+    setSheetOpen(open);
   };
+  const toggleSheet = () => showSheet(!sheetOpen);
   const compareFrom = shown ? previousVersion(state.screens, shown) : null;
   const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
   const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
@@ -538,10 +540,7 @@ function AppBody({ connect }: { connect: boolean }) {
     sheetOpen,
     finderOpen,
     onStrip: setStripOpen,
-    onSheet: (open) => {
-      setStripOpen(true);
-      setSheetOpen(open);
-    },
+    onSheet: showSheet,
     onFinder: setFinderOpen,
     onOpen: (id) => {
       openScreen(id);

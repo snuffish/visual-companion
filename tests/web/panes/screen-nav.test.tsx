@@ -223,6 +223,21 @@ describe("the Go to finder", () => {
   });
 });
 
+describe("a topic's second version", () => {
+  it("turns the focused strip frame into a stack and keeps focus on it", async () => {
+    const { sock } = await start();
+    fireEvent.click(screen.getByRole("button", { name: /Topic 2 of 3: show the strip/ }));
+    const frame = () => within(screen.getByRole("toolbar", { name: "Screens by topic" })).getByRole("button", { name: /^02 nav/ });
+    frame().focus();
+    expect(frame().classList.contains("stack")).toBe(false);
+    const n2 = card("n2", "nav-v2.html", { asker: { kind: "subagent", id: "t", label: "Explore" }, openedAt: 3 });
+    await sock.push({ type: "screen", screen: n2 });
+    await tick();
+    expect(frame().classList.contains("stack")).toBe(true);
+    expect(document.activeElement).toBe(frame());
+  });
+});
+
 describe("the sheet and finder give way", () => {
   it("a new screen from Claude closes the sheet and shows the screen", async () => {
     const { sock } = await start();

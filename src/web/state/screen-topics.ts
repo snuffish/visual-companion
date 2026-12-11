@@ -10,6 +10,9 @@ export type Topic = { number: number; name: string; versions: ScreenCard[] };
 /** What the strip marks on a screen: waiting in the inbox, sent, or nothing (superseded, cancelled, restored). */
 export type ScreenMark = "waiting" | "sent" | "none";
 
+/** `3` → `03`: how topic numbers and counts show, in the pane, the strip, the finder and the phone bar. */
+export const pad = (n: number) => String(n).padStart(2, "0");
+
 /**
  * Groups every screen shown into topics, in first-shown order. A card joins the topic of an earlier card
  * with the same file; else the topic of the earlier version it replaces (`earlierVersion`, the rule

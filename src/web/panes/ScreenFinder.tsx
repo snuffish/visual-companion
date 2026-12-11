@@ -4,11 +4,11 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { ScreenCard } from "../../shared/protocol";
 import { Kbd } from "../chrome/Hotkeys";
 import { FINDER_KEY } from "../chrome/pane-keys";
-import { stateOf, type ScreenMark, type Topic } from "../state/screen-topics";
+import { pad, stateOf, type ScreenMark, type Topic } from "../state/screen-topics";
 import { PHONE_QUERY, useMediaQuery } from "../state/useMediaQuery";
 import { AppDialog } from "../ui/AppDialog";
 import { AppPopover } from "../ui/AppPopover";
-import { pad, type ScreenBrowse } from "./ContactStrip";
+import type { ScreenBrowse } from "./ContactStrip";
 
 export type FinderFilter = "waiting" | "sent" | "commented";
 const FILTERS: { value: FinderFilter; label: string }[] = [

@@ -90,9 +90,13 @@ Keys work while the pane has focus. <kbd>G</kbd> <kbd>S</kbd> does not fire whil
 
 ![The screen strip open under the pane header: five topic frames, header-styles as a stack of three versions with its waiting dot](images/screen-strip.png)
 
+![The header-styles stack fanned out: v1 and v2 sent with their picks, v3 waiting](images/screen-fan.png)
+
 ![The sheet: five topics, one row each, with every version and its pick](images/screen-sheet.png)
 
 ![The Go to finder with "nav" typed: both nav-layout versions with their picks](images/screen-finder.png)
+
+![On a phone: the strip scrolls sideways under the screen header](images/phone-strip.png) ![On a phone: Go to as a panel over the pane, with nav typed](images/phone-finder.png)
 
 **⇆ Compare** in the screen header puts the screen next to an earlier one: side by side, as an onion skin (a slider sets how much of the newer screen shows through) or with a swipe line. It starts with the screen's earlier version: the one Claude said it replaces, else the closest earlier `-vN` of the same name (`layout-v3.html` → `layout-v2.html` → `layout.html`), else the screen shown just before. Both pickers can change the pair. **Diff** screenshots both screens in headless Chrome at the pane's width and shows the overall match, the match per third of the screen and the differences in red. It uses the same browser as `compare_screen`, so it needs Chrome or Chromium (or `VC_CHROME`). The waiting screen stays loaded behind it, so its picks are kept.
 

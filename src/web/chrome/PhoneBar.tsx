@@ -1,8 +1,7 @@
+import { pad } from "../state/screen-topics";
 import { OverflowMenu, type OverflowProps } from "./OverflowMenu";
 
 export type PhoneTab = "chat" | "screen";
-
-const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
  * The bar below 768px: Chat and Screen tabs in place of the split, the context % and a ⋯ menu that holds
