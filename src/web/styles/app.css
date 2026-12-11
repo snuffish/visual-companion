@@ -326,7 +326,7 @@ body.resizing iframe { pointer-events: none; }
 .bash-hint { margin-top: var(--space-1); font-size: var(--text-xs); color: var(--warning); }
 
 /* Pane: the light table */
-.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); background: var(--surface); color: var(--fg); padding: var(--space-4); }
+.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); background: var(--surface); color: var(--fg); padding: var(--space-4); container: pane / inline-size; }
 .pane-h { font-size: var(--text-sm); color: var(--fg-2); display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
 .pane-empty { flex: 1; display: flex; flex-direction: column; gap: var(--space-3); align-items: center; justify-content: center; color: var(--fg-2); font-size: var(--text-base); text-align: center; padding: var(--space-8); }
 .pane[hidden] { display: none; }
@@ -342,6 +342,13 @@ body.resizing iframe { pointer-events: none; }
 .pane-h .pane-file { color: var(--fg); font-size: var(--text-md); line-height: var(--leading-md); font-weight: 600; flex: 0 1000 auto; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-h .pane-actions { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); row-gap: var(--space-1); }
 .pane-h .pane-actions > * { white-space: nowrap; }
+/* A narrow pane (the md breakpoint, by the pane's own width: a wide chat rail narrows it with no viewport change)
+   gives the file name its own row and the actions a full row below, wrapping from the left. */
+@container pane (max-width: 767px) {
+  .pane-h { flex-wrap: wrap; row-gap: var(--space-2); }
+  .pane-h .pane-file { flex: 1 1 0; }
+  .pane-h .pane-actions { order: 3; flex: 1 1 100%; justify-content: flex-start; }
+}
 .pane.preview .pane-h > span:first-child::before { content: "Earlier · "; color: var(--warning); }
 /* Mode buttons: outline, glyph + text + key; the one that is on fills with ink (not vermilion). */
 .mode-on, .mode-off { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: var(--control-md); padding: 0 var(--space-2); border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); font-size: var(--text-sm); line-height: 1; text-transform: none; letter-spacing: 0; white-space: nowrap; }
@@ -762,11 +769,10 @@ button .kbd, [role="radio"] .kbd { margin: 0; color: var(--fg-3); border-color: 
   .stub { min-height: 44px; }
   .compose textarea { min-height: 44px; }
   .pane { padding: var(--space-3); }
-  .pane-h { flex-wrap: wrap; row-gap: var(--space-2); }
-  .pane-h .pane-file { flex: 1 1 0; }
+  /* The header's two rows come from the pane's @container rule; the phone scrolls the actions row instead of wrapping it. */
   .pane-h > .steps > span { display: none; }
   .pane-h > .steps button { justify-content: center; min-width: 36px; height: 36px; font-size: var(--text-lg); }
-  .pane-h .pane-actions { order: 3; flex: 1 1 100%; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, black 85%, transparent); }
+  .pane-h .pane-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, black 85%, transparent); }
   .pane-h .pane-actions > * { flex: none; }
   .frame-stage { padding-left: 0; padding-right: 0; }
   .frame-no { left: 0; }

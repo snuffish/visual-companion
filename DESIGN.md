@@ -77,6 +77,8 @@ These are two separate switches:
   - Maximize and the rail-resize hotkeys are off on the phone.
   - Phone labels may be shorter (`Accept rec.`, `Send`), but the accessible name stays the full one.
 
+The pane header has a third switch of its own: the pane is a size container (`container: pane / inline-size`), and under 768px of the pane's own width `.pane-h` puts the file name on one row and the actions on the next. A wide chat rail turns it on with no viewport change. On the phone the actions row scrolls sideways instead of wrapping.
+
 ## Components with a fixed form
 
 - **Key chips:** `<Kbd>` (`src/web/chrome/Hotkeys.tsx`) renders through `useKeyLabel()`, which packs a chord with symbols: `Ctrl⇧E`, `Alt←`, `⇧R` (`⇧⌘E` on macOS). Never write the key into the label text. The chat cards' Accept chip uses the same form (`ACCEPT_KEY_LABEL` in `src/runtime/mcp-app.ts`).
