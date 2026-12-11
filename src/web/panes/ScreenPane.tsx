@@ -386,7 +386,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         <Toolbar className="pane-view" aria-label="View">
           {!sent && drawMode && (
             <DrawTools tools={TOOL_BUTTONS} value={drawTool} onPick={pickTool}>
-              <span style={{ color: "#6e6e73", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
+              <span style={{ color: "var(--ink-dim)", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
             </DrawTools>
           )}
           <span className="spacer" />

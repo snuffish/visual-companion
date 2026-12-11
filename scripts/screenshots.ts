@@ -514,7 +514,7 @@ const STAGES: Stage[] = [
     },
     after: async (page) => {
       await page.getByRole("button", { name: "⇆ Compare" }).click();
-      await page.getByRole("button", { name: "Swipe" }).click();
+      await page.getByRole("radio", { name: "Swipe" }).click();
       await page.getByLabel("Where the swipe line sits").fill("45");
       await page.waitForTimeout(600);
     },
