@@ -71,7 +71,23 @@ h3 { font-size: 1.1rem; font-weight: 600; margin: 0 0 .25rem; }
 input[type="range"] { accent-color: #0071e3; vertical-align: middle; }
 .vc-slider-value { display: inline-block; min-width: 3em; text-align: right; font-size: 12px; color: #1d1d1f; font-variant-numeric: tabular-nums; }
 
-/* Form */
+/* Form. Text fields, selects and textareas get one look; :where() keeps it at zero specificity, so a screen's own
+   wf- rules win. Colours come from the tokens, which a dark MCP host remaps (mcp-app.css). */
+:where(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]), select, textarea) {
+  font: inherit; font-size: 14px; line-height: 1.4; color: var(--text-primary); background-color: var(--bg-secondary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; min-height: 36px; max-width: 100%;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+:where(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]), select, textarea):hover { border-color: var(--text-tertiary); }
+:where(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]), select, textarea):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+:where(input, textarea)::placeholder { color: var(--text-tertiary); }
+:where(textarea) { resize: vertical; }
+:where(select) {
+  appearance: none; padding-right: 32px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%236e6e73' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center;
+}
+:where(input, select, textarea):disabled { opacity: .55; cursor: not-allowed; }
 input[type="checkbox"][role="switch"] { appearance: none; width: 28px; height: 16px; border-radius: 8px; background: #d1d1d6; position: relative; vertical-align: middle; cursor: pointer; }
 input[type="checkbox"][role="switch"]::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: left .15s; }
 input[type="checkbox"][role="switch"]:checked { background: #34c759; }
