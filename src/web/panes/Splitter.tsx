@@ -59,7 +59,22 @@ function DragFlag({ dragging }: { dragging: boolean }) {
  * The chat rail beside the pane, with a draggable divider between them. Arrow keys, Home and End move the
  * divider; double-click resets the rail to its default. The width is remembered in px.
  */
-export function RailSplit({ split, rail, children, className }: { split: ReturnType<typeof useRailSplit>; rail: ReactNode; children: ReactNode; className?: string }) {
+export function RailSplit({
+  split,
+  rail,
+  children,
+  className,
+  railHidden,
+  paneHidden,
+}: {
+  split: ReturnType<typeof useRailSplit>;
+  rail: ReactNode;
+  children: ReactNode;
+  className?: string;
+  /** Out of view but still mounted (the phone's other tab). */
+  railHidden?: boolean;
+  paneHidden?: boolean;
+}) {
   const panel = useRef<HTMLDivElement>(null);
   // Read once: the saved width is the starting size, after that the group owns it.
   const [initial] = useState(() => clampRail(savedRailWidth(), window.innerWidth));
@@ -74,7 +89,7 @@ export function RailSplit({ split, rail, children, className }: { split: ReturnT
         if (panel.current?.offsetWidth) saveRailWidth(panel.current.offsetWidth);
       }}
     >
-      <ResizablePanel ref={panel} id={RAIL_ID} className="rail-panel" defaultSize={`${initial}px`} minSize={`${RAIL_MIN}px`}>
+      <ResizablePanel ref={panel} id={RAIL_ID} className="rail-panel" hidden={railHidden} defaultSize={`${initial}px`} minSize={`${RAIL_MIN}px`}>
         {rail}
       </ResizablePanel>
       <ResizableHandle
@@ -88,7 +103,7 @@ export function RailSplit({ split, rail, children, className }: { split: ReturnT
       >
         {(state) => <DragFlag dragging={state.dragging} />}
       </ResizableHandle>
-      <ResizablePanel className="pane-panel" minSize={`${PANE_MIN}px`}>
+      <ResizablePanel className="pane-panel" hidden={paneHidden} minSize={`${PANE_MIN}px`}>
         {children}
       </ResizablePanel>
     </Resizable>

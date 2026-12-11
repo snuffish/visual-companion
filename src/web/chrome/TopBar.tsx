@@ -1,8 +1,22 @@
 import type { ReactNode } from "react";
-import { useAppHotkeys, useFormatForDisplay } from "@tanstack/react-hotkeys";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import { returnLabel, type AuthState, type ReturnTarget, type UsageInfo } from "../../shared/protocol";
-import { Kbd } from "./Hotkeys";
+import { Kbd, useKeyLabel } from "./Hotkeys";
 import { UsageMeter } from "./UsageMeter";
+
+export type BadgeInfo = { text: string; tone: "ok" | "off" | "bad" };
+
+/** The session's status pill: how Claude Code is signed in, or that the session stopped. */
+export function badgeOf(stopped: boolean, auth: AuthState): BadgeInfo {
+  if (stopped) return { text: "Stopped", tone: "off" };
+  if (auth === "subscription") return { text: "Subscription", tone: "ok" };
+  if (auth === "failed") return { text: "Not subscription", tone: "bad" };
+  return { text: "Starting…", tone: "off" };
+}
+
+export function Badge({ text, tone }: BadgeInfo) {
+  return <span className={`badge badge-${tone}`}>{text}</span>;
+}
 
 export function TopBar(props: {
   context: string;
@@ -33,19 +47,11 @@ export function TopBar(props: {
   sessionMenu?: ReactNode;
 }) {
   const hotkeys = useAppHotkeys();
-  const format = useFormatForDisplay();
+  const format = useKeyLabel();
   const shortcutsKey = hotkeys["app.shortcuts"].hotkey;
   // While Claude Code starts, the session's own controls are hidden, not dimmed; they come back when it is ready.
   const full = !props.handedOver && !props.starting;
-  const badge = props.stopped ? (
-    <span className="badge badge-off">Stopped</span>
-  ) : props.auth === "subscription" ? (
-    <span className="badge badge-ok">Subscription</span>
-  ) : props.auth === "failed" ? (
-    <span className="badge badge-bad">Not subscription</span>
-  ) : (
-    <span className="badge badge-off">Starting…</span>
-  );
+  const badge = <Badge {...badgeOf(props.stopped, props.auth)} />;
   return (
     <div className="bar">
       <span className="bar-title">Visual Companion</span>

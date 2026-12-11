@@ -149,7 +149,8 @@ export function ChatItem({
       </button>
     );
     return (
-      <div className={/^! /.test(text) ? "msg-user bash" : "msg-user"}>
+      // data-who: the turn's who line, drawn by CSS (::before), so the text stays the message's own.
+      <div className={/^! /.test(text) ? "msg-user bash" : "msg-user"} data-who="You">
         {images.length > 0 && (
           <div className="msg-images">
             {images.map((img, i) => (
@@ -166,6 +167,8 @@ export function ChatItem({
   const lastIndex = message.parts.length - 1;
   const out: ReactNode[] = [];
   let run: { start: number; calls: ToolCallPart[] } | null = null;
+  /** Only the reply's first text part carries the who line: a multi-part reply is one turn. */
+  let who = false;
   const flush = () => {
     if (!run) return;
     if (run.calls.length >= GROUP_MIN) out.push(<ToolGroup key={`g${run.start}`} calls={run.calls} results={results} live={live} />);
@@ -188,8 +191,10 @@ export function ChatItem({
     if (part.type !== "text" && part.type !== "thinking" && part.type !== "tool-call") return;
     flush();
     if (part.type === "text") {
+      const first = !who;
+      who = true;
       const bubble = (
-        <div key={i} className="msg-ai md">
+        <div key={i} className="msg-ai md" data-who={first ? "Claude" : undefined}>
           <ChatMarkdown source={part.content} />
         </div>
       );

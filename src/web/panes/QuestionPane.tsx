@@ -3,6 +3,7 @@ import { Radio, RadioGroup } from "@ui-sdk/react/radio";
 import { useState } from "react";
 import type { QuestionAnswer, QuestionCard } from "../../shared/protocol";
 import { PREVIEW_SANDBOX, previewDoc } from "../../shared/frame-protocol";
+import { PHONE_QUERY, useMediaQuery } from "../state/useMediaQuery";
 
 type Props = { card: QuestionCard; onAnswer: (a: QuestionAnswer) => void };
 
@@ -18,6 +19,8 @@ type Props = { card: QuestionCard; onAnswer: (a: QuestionAnswer) => void };
 export function QuestionPrompt({ card, onAnswer }: Props) {
   const [open, setOpen] = useState(true);
   const [step, setStep] = useState(0);
+  // Below 768px the pane is another tab: the question opens below its stub, over the chat.
+  const phone = useMediaQuery(PHONE_QUERY);
   return (
     <Popover
       open={open}
@@ -29,10 +32,16 @@ export function QuestionPrompt({ card, onAnswer }: Props) {
         setOpen(next);
       }}
     >
-      <PopoverTrigger className={open ? "stub open" : "stub"}>
-        ❓ Question {step + 1} of {card.questions.length} · {open ? "answer beside →" : "show"}
+      {/* The stub shows the question; its place in the card goes in the name and the tooltip. */}
+      <PopoverTrigger
+        className={open ? "stub open" : "stub"}
+        aria-label={`Question ${step + 1} of ${card.questions.length}: ${card.questions[step]?.question ?? ""}`}
+        title={`Question ${step + 1} of ${card.questions.length}${open ? (phone ? ", open below" : ", open beside the chat") : ""}`}
+      >
+        <span className="stub-q">{card.questions[step]?.question}</span>
+        <span className="stub-open">open ›</span>
       </PopoverTrigger>
-      <PopoverContent className="app-pop question-pop" aria-label="Question" side="right" align="start" sideOffset={10} collisionPadding={12} keepMounted>
+      <PopoverContent className="app-pop question-pop" aria-label="Question" side={phone ? "bottom" : "right"} align="start" sideOffset={10} collisionPadding={12} keepMounted>
         <QuestionPane card={card} onAnswer={onAnswer} step={step} onStep={setStep} onHide={() => setOpen(false)} />
       </PopoverContent>
     </Popover>

@@ -3,6 +3,7 @@ import { detectPlatform } from "@tanstack/react-hotkeys";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/web/App";
+import { useKeyLabel } from "../../../src/web/chrome/Hotkeys";
 import "../setup-ui-sdk";
 
 const mac = detectPlatform() === "mac";
@@ -136,5 +137,15 @@ describe("keyboard shortcuts", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(JSON.parse(localStorage.getItem("vc.hotkeys")!)).toEqual({});
+  });
+
+  it("key chips pack the keys with symbols: Ctrl⇧E, Alt←, ⇧R, G G", () => {
+    function Labels() {
+      const label = useKeyLabel();
+      return <span data-testid="labels">{[label("Mod+Shift+E"), label("Alt+ArrowLeft"), label("Shift+R"), label(["G", "G"])].join("|")}</span>;
+    }
+    render(<Labels />);
+    const expected = mac ? "⇧⌘E|⌥←|⇧R|G G" : "Ctrl⇧E|Alt←|⇧R|G G";
+    expect(screen.getByTestId("labels").textContent).toBe(expected);
   });
 });

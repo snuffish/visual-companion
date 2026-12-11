@@ -260,6 +260,18 @@ describe("AlertsToggle", () => {
     expect((screen.getByLabelText("Desktop notification") as HTMLInputElement).checked).toBe(true);
   });
 
+  it("names its state in words, not an emoji, and keeps the name Alerts", async () => {
+    stubNotification("granted");
+    render(<AlertsToggle />);
+    const trigger = screen.getByRole("button", { name: "Alerts" });
+    expect(trigger.textContent).toBe("Alerts off");
+    fireEvent.click(trigger);
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Sound"));
+    });
+    expect(screen.getByRole("button", { name: "Alerts" }).textContent).toBe("Alerts on");
+  });
+
   it("turns sound on with a sample tone", () => {
     const { tones } = stubAudio();
     render(<AlertsToggle />);

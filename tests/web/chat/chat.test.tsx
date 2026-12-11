@@ -57,6 +57,34 @@ describe("chat over useChat and AG-UI", () => {
     expect(screen.getByText("Stopped.").className).toBe("msg-notice");
   });
 
+  it("draws one who line per turn: You on the user's message, Claude on the reply's first text part only", async () => {
+    const s = fakeSocket();
+    const { container } = render(<App />);
+    await tick();
+    await s.push(
+      hello([
+        { id: "u1", role: "user", parts: [{ type: "text", content: "hi there" }] },
+        {
+          id: "a1",
+          role: "assistant",
+          parts: [
+            { type: "text", content: "first part" },
+            { type: "tool-call", id: "c1", name: "Read", arguments: "{}", state: "input-complete" },
+            { type: "text", content: "second part" },
+          ],
+        },
+      ]),
+    );
+    await tick();
+    const who = [...container.querySelectorAll("[data-who]")].map((el) => el.getAttribute("data-who"));
+    expect(who).toEqual(["You", "Claude"]);
+    expect(screen.getByText("first part").closest(".msg-ai")?.getAttribute("data-who")).toBe("Claude");
+    expect(screen.getByText("second part").closest(".msg-ai")?.hasAttribute("data-who")).toBe(false);
+    // The who line is CSS: no "You" or "Claude" text enters the transcript.
+    expect(screen.queryByText(/^(You|Claude)$/)).toBeNull();
+    expect(screen.getByText("first part").textContent).toBe("first part");
+  });
+
   it("streams text token by token and shows tool lines, hiding AskUserQuestion", async () => {
     const s = fakeSocket();
     render(<App />);

@@ -1,52 +1,11 @@
 import { useState } from "react";
-import { loadAlerts, newAudioContext, notificationsSupported, playTone, saveAlerts, type AlertSettings } from "../state/attention";
+import { useAlerts } from "../state/useAlerts";
 import { AppPopover } from "../ui/AppPopover";
 
-const permission = (): NotificationPermission | "unsupported" => (notificationsSupported() ? Notification.permission : "unsupported");
-
-/** Top-bar bell: opt into a notification and a tone when Claude needs you while the tab is hidden. */
+/** Top-bar Alerts: opt into a notification and a tone when Claude needs you while the tab is hidden. */
 export function AlertsToggle() {
   const [open, setOpen] = useState(false);
-  const [alerts, setAlerts] = useState<AlertSettings>(loadAlerts);
-  const [perm, setPerm] = useState(permission);
-  // The browser's permission prompt takes focus from the page: the popover must not close under it.
-  const [asking, setAsking] = useState(false);
-
-  const update = (next: AlertSettings) => {
-    setAlerts(next);
-    saveAlerts(next);
-  };
-
-  // Permission is asked here, on the user's click, never on load.
-  const toggleNotify = async (on: boolean) => {
-    if (!on || !notificationsSupported()) return update({ ...alerts, notify: false });
-    let p = Notification.permission;
-    if (p === "default") {
-      setAsking(true);
-      try {
-        p = await Notification.requestPermission();
-      } catch {
-        p = Notification.permission;
-      } finally {
-        setAsking(false);
-      }
-    }
-    setPerm(p);
-    update({ ...loadAlerts(), notify: p === "granted" });
-  };
-
-  const toggleSound = (on: boolean) => {
-    update({ ...alerts, sound: on });
-    if (!on) return;
-    // A sample, so the user knows what to listen for.
-    const ctx = newAudioContext();
-    if (ctx) {
-      playTone(ctx);
-      setTimeout(() => void ctx.close?.()?.catch?.(() => {}), 1000);
-    }
-  };
-
-  const on = alerts.notify || alerts.sound;
+  const { alerts, perm, asking, on, refresh, toggleNotify, toggleSound } = useAlerts();
   const notifyNote =
     perm === "unsupported" ? "This browser has no desktop notifications."
     : perm === "denied" ? "Notifications are blocked for this page. Allow them in the browser's site settings."
@@ -61,10 +20,14 @@ export function AlertsToggle() {
         sticky={asking}
         open={open}
         onOpenChange={(next) => {
-          if (next) setPerm(permission());
+          if (next) refresh();
           setOpen(next);
         }}
-        trigger={on ? "🔔" : "🔕"}
+        trigger={
+          <>
+            Alerts <span className="alerts-state">{on ? "on" : "off"}</span>
+          </>
+        }
       >
         <div className="meter-row head">Alerts</div>
         <label className="alerts-row">

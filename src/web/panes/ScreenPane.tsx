@@ -10,6 +10,7 @@ import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
 import { DRAW_TOOLS, QUOTE_MAX, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
 import type { QuoteSelection } from "../chat/Quote";
 import { loadScreenDraft, saveScreenDraft } from "../state/screen-draft";
+import { PHONE_QUERY, useMediaQuery } from "../state/useMediaQuery";
 
 /** What Send collects: the picks, and the combined markup when the user looked at a mixed pick combined. */
 export type Collected = ScreenState & { combined?: string };
@@ -99,12 +100,25 @@ export function ScreenSteps({ nav }: { nav: ScreenNav }) {
   );
 }
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** The frame's number on the stage edge, `03 / 07`: the same index the step arrows move through. */
+export function FrameNumber({ index, total }: { index: number; total: number }) {
+  return (
+    <span className="frame-no" title={`Screen ${index} of ${total}`}>
+      {pad(index)} / {pad(total)}
+    </span>
+  );
+}
+
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
 export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onLive, onSurfaces, onMaximize, maximized, onFrameKey, inbox, onAccept }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const hotkeys = useAppHotkeys();
+  /** Below 768px: no view bar (the page is pinch-zoomed), Dark joins the mode row, the footer stacks. */
+  const phone = useMediaQuery(PHONE_QUERY);
   // Read through a ref: the handler changes every render, the message listener should not.
   const frameKey = useRef(onFrameKey);
   frameKey.current = onFrameKey;
@@ -309,11 +323,25 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     { tool: "arrow", label: "↗ Arrow", key: "A", title: "Drag from one thing to another; Claude reads it as from → to" },
   ];
 
+  const steps = nav ? (
+    <ScreenSteps nav={nav} />
+  ) : (
+    <span>
+      screen {screen.index} of {screen.total}
+    </span>
+  );
+  const darkButton = (
+    <button className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
+      ☾ Dark
+    </button>
+  );
+
   return (
     <div className={preview ? "pane preview" : sent ? "pane sent" : "pane"} hidden={hidden}>
       <div className="pane-h">
         <span className="pane-file">{screen.file}</span>
-        <span className="row pane-actions" style={{ alignItems: "center", gap: 10 }}>
+        {phone && steps}
+        <span className="row pane-actions">
           {!sent && !preview && (
             <button className={commentMode ? "mode-on" : "mode-off"} onClick={toggleComments}>
               {commentMode ? "✎ Comment mode on" : "✎ Comment"}
@@ -373,32 +401,32 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               <Kbd hotkey={hotkeys["layout.maximize"]} />
             </button>
           )}
-          {nav ? (
-            <ScreenSteps nav={nav} />
-          ) : (
-            <span>
-              screen {screen.index} of {screen.total}
-            </span>
-          )}
+          {phone && !preview && darkButton}
+          {!phone && steps}
         </span>
       </div>
-      {!preview && (
+      {!preview && (!phone || (drawMode && !sent)) && (
         <Toolbar className="pane-view" aria-label="View">
           {!sent && drawMode && (
             <DrawTools tools={TOOL_BUTTONS} value={drawTool} onPick={pickTool}>
-              <span style={{ color: "var(--ink-dim)", fontSize: 11, textTransform: "none", letterSpacing: 0 }} title="Z takes back the last stroke or arrow">Z undo</span>
+              <span className="draw-undo" title="Z takes back the last stroke or arrow">Z undo</span>
             </DrawTools>
           )}
-          <span className="spacer" />
-          <ViewWidths width={viewWidth} onWidth={setViewWidth} what="screen" />
-          <ZoomControl zoom={zoom} onZoom={setZoom} />
-          <ToolbarButton className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
-            ☾ Dark
-          </ToolbarButton>
-          {tokens.length > 0 && !sent && <TokensPanel tokens={tokens} onSet={setToken} />}
+          {!phone && (
+            <>
+              <span className="spacer" />
+              <ViewWidths width={viewWidth} onWidth={setViewWidth} what="screen" />
+              <ZoomControl zoom={zoom} onZoom={setZoom} />
+              <ToolbarButton className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
+                ☾ Dark
+              </ToolbarButton>
+              {tokens.length > 0 && !sent && <TokensPanel tokens={tokens} onSet={setToken} />}
+            </>
+          )}
         </Toolbar>
       )}
       <div className={viewWidth ? "frame-stage fixed" : "frame-stage"}>
+        <FrameNumber index={nav?.index ?? screen.index} total={nav?.total ?? screen.total} />
         <iframe
           ref={frame}
           key={`${screen.id}:${rev}`}
@@ -456,13 +484,19 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               <option value="delegate">Ask someone else</option>
             </select>
             {acceptable && onAccept && verdict === "decide" && (
-              <button className="accept" title="Pick what Claude recommended and send it as is" onClick={onAccept} disabled={disabled}>
-                Accept recommended
+              <button
+                className="accept"
+                aria-label={phone ? "Accept recommended" : undefined}
+                title="Pick what Claude recommended and send it as is"
+                onClick={onAccept}
+                disabled={disabled}
+              >
+                {phone ? "Accept rec." : "Accept recommended"}
                 <Kbd hotkey={ACCEPT_KEY} />
               </button>
             )}
-            <button className="send" onClick={onSend} disabled={disabled}>
-              Send to Claude
+            <button className="send" aria-label={phone ? "Send to Claude" : undefined} onClick={onSend} disabled={disabled}>
+              {phone ? "Send" : "Send to Claude"}
               <Kbd hotkey={hotkeys["screen.send"]} />
             </button>
           </>

@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, us
 import type { Card, ClientMsg } from "../shared/protocol";
 import type { LiveAnnotation, ScreenState } from "../shared/frame-protocol";
 import { createToaster, Toast, ToastAction, ToastClose, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
-import { RailSplit, useRailSplit } from "./panes/Splitter";
+import { useRailSplit } from "./panes/Splitter";
 import { HotkeysProvider, matchesKeyboardEvent, useAppHotkeys, useHotkey, type AppHotkey } from "@tanstack/react-hotkeys";
 import { AppHotkeysRoot, Kbd, ShortcutsDialog } from "./chrome/Hotkeys";
 import { toolResults, Working } from "./chat/Progress";
@@ -17,7 +17,10 @@ import { SubagentBar, SubagentPanel } from "./chat/Subagents";
 import { TrustCardView } from "./chat/TrustCard";
 import { BackToCliDialog } from "./chrome/BackToCliDialog";
 import { HandoverPage } from "./chrome/HandoverPage";
-import { TopBar } from "./chrome/TopBar";
+import { badgeOf, TopBar } from "./chrome/TopBar";
+import { PhoneBar, type PhoneTab } from "./chrome/PhoneBar";
+import { BodyLayout } from "./panes/BodyLayout";
+import { PHONE_QUERY, useMediaQuery } from "./state/useMediaQuery";
 import { ConnectingOverlay } from "./chrome/ConnectingOverlay";
 import { ChatConnection } from "./state/chat-connection";
 import { HistoryPanel } from "./panes/HistoryPanel";
@@ -36,8 +39,9 @@ import { askerTag, InboxButton, INBOX_KEY } from "./panes/Inbox";
 import { connectingState, contextLine, diffKey, inboxOrder, initialState, reduce, type State } from "./state/state";
 import { useAttention } from "./state/attention";
 import { AlertsToggle } from "./chrome/AlertsToggle";
-import { ContractChip } from "./chrome/ContractChip";
-import { SessionMenu } from "./chrome/SessionMenu";
+import { ContractChip, contractLine } from "./chrome/ContractChip";
+import { modelLabel, SessionMenu } from "./chrome/SessionMenu";
+import { usageLine } from "./chrome/UsageMeter";
 
 /**
  * The chat column: useChat over the app's WebSocket, the cards and the composer.
@@ -342,12 +346,18 @@ function AppBody({ connect }: { connect: boolean }) {
   }, [state.error, toaster]);
 
   const [quote, setQuote] = useState<QuoteSelection | null>(null);
-  /** The screen fills the window: the chat rail is hidden until restored. */
-  const [maximized, setMaximized] = useState(false);
+  /** Below 768px the rail and the pane are tabs; `tab` lives here so it survives crossing 768px both ways. */
+  const phone = useMediaQuery(PHONE_QUERY);
+  const [tab, setTab] = useState<PhoneTab>("chat");
+  /** The screen fills the window: the chat rail is hidden until restored. Never on the phone, where tabs do it. */
+  const [maximizedWish, setMaximized] = useState(false);
+  const maximized = maximizedWish && !phone;
+  const toggleMax = phone ? undefined : () => setMaximized((m) => !m);
   const [focusSignal, setFocusSignal] = useState(0);
   // Focusing the composer needs the chat in view.
   const focusChat = () => {
     setMaximized(false);
+    setTab("chat");
     setFocusSignal((n) => n + 1);
   };
   const chatRoot = useCallback(() => document.querySelector(".rail .chat"), []);
@@ -433,6 +443,13 @@ function AppBody({ connect }: { connect: boolean }) {
   };
 
   const live = !state.stopped && state.auth !== "failed";
+  const exportSession =
+    state.threadId && state.connected
+      ? () => {
+          dispatch({ type: "export-requested" });
+          send({ type: "export-session" });
+        }
+      : undefined;
 
   // Stepping back through earlier screens: `viewing` is the earlier screen in view, null for the current one.
   const active = state.screen ?? state.sentScreen;
@@ -523,9 +540,9 @@ function AppBody({ connect }: { connect: boolean }) {
   useHotkey(hotkeys["screen.forward"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.back.arrow"], () => stepScreen(-1), { enabled: inApp && state.screens.length > 0 });
   useHotkey(hotkeys["screen.forward.arrow"], () => stepScreen(1), { enabled: inApp && state.screens.length > 0 });
-  useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp });
-  useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp });
-  useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp });
+  useHotkey(hotkeys["layout.narrower"], () => resizeRail(-RAIL_HOTKEY_STEP), { enabled: inApp && !phone });
+  useHotkey(hotkeys["layout.wider"], () => resizeRail(RAIL_HOTKEY_STEP), { enabled: inApp && !phone });
+  useHotkey(hotkeys["layout.maximize"], () => setMaximized((m) => !m), { enabled: inApp && !phone });
   useHotkey("Escape", () => setMaximized(false), { enabled: inApp && maximized, preventDefault: false });
   useHotkey(hotkeys["app.back"], () => setConfirming(true), { enabled: !state.handover && !state.stopped });
   useHotkey(hotkeys["app.shortcuts"], () => setShowShortcuts(true));
@@ -542,7 +559,7 @@ function AppBody({ connect }: { connect: boolean }) {
     if (!inApp || showShortcuts || confirming) return;
     if (e.key === "Escape") return void (maximized && setMaximized(false));
     const views: [AppHotkey, () => void, boolean][] = [
-      [hotkeys["layout.maximize"], () => setMaximized((m) => !m), true],
+      [hotkeys["layout.maximize"], () => setMaximized((m) => !m), !phone],
       [hotkeys["screen.back"], () => stepScreen(-1), state.screens.length > 0],
       [hotkeys["screen.forward"], () => stepScreen(1), state.screens.length > 0],
       [hotkeys["screen.back.arrow"], () => stepScreen(-1), state.screens.length > 0],
@@ -560,6 +577,28 @@ function AppBody({ connect }: { connect: boolean }) {
 
   return (
     <div className="app">
+      {phone ? (
+        <PhoneBar
+          tab={tab}
+          onTab={setTab}
+          screenAt={previewed || !nav ? undefined : { index: nav.index, total: nav.total }}
+          contextPercent={state.threadId ? (state.usage.context?.percent ?? null) : null}
+          connected={state.connected}
+          unreachable={state.unreachable}
+          stopped={state.stopped}
+          full={!state.handover && !connecting}
+          badge={badgeOf(state.stopped, state.auth)}
+          contract={state.contract ? contractLine(state.contract) : undefined}
+          model={state.settings && state.threadId ? modelLabel(state.settings) : undefined}
+          usage={state.threadId ? usageLine(state.usage) : undefined}
+          onExport={exportSession}
+          exporting={state.exported?.pending}
+          onHistory={state.threadId ? openHistory : undefined}
+          onBack={state.handover ? undefined : () => setConfirming(true)}
+          backDisabled={state.stopped}
+          returnTo={state.context?.returnTo}
+        />
+      ) : (
       <TopBar
         context={contextLine(state.context, state.handover)}
         auth={state.auth}
@@ -573,14 +612,7 @@ function AppBody({ connect }: { connect: boolean }) {
         onBack={() => setConfirming(true)}
         onShortcuts={() => setShowShortcuts(true)}
         onHistory={state.threadId ? openHistory : undefined}
-        onExport={
-          state.threadId && state.connected
-            ? () => {
-                dispatch({ type: "export-requested" });
-                send({ type: "export-session" });
-              }
-            : undefined
-        }
+        onExport={exportSession}
         exporting={state.exported?.pending}
         exportNote={state.exported?.error ? `Export failed: ${state.exported.error}` : state.exported?.path ? `Downloaded; also saved at ${state.exported.path}` : undefined}
         usage={state.threadId ? state.usage : undefined}
@@ -592,14 +624,18 @@ function AppBody({ connect }: { connect: boolean }) {
           ) : undefined
         }
       />
+      )}
       {state.handover ? (
         <HandoverPage handover={state.handover} />
       ) : (
         // inert: no clicks, focus or keys reach the chat, the composer or the pane until Claude Code is ready.
-        <div className={maximized ? "body max" : "body"} inert={Boolean(connecting)}>
-          <RailSplit
-            split={split}
-            rail={
+        <BodyLayout
+          phone={phone}
+          tab={tab}
+          split={split}
+          maximized={maximized}
+          inert={Boolean(connecting)}
+          rail={
               state.threadId ? (
                 <Rail
                   key={state.threadId}
@@ -646,7 +682,7 @@ function AppBody({ connect }: { connect: boolean }) {
               onCompare={openCompare}
               onLive={() => setLiveOpen(true)}
               onSurfaces={openSurfaces}
-              onMaximize={() => setMaximized((m) => !m)}
+              onMaximize={toggleMax}
               onFrameKey={onFrameKey}
               maximized={maximized}
               draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
@@ -689,7 +725,7 @@ function AppBody({ connect }: { connect: boolean }) {
               disabled={!live || !state.connected}
               sendRef={liveSend}
               onFrameKey={onFrameKey}
-              onMaximize={() => setMaximized((m) => !m)}
+              onMaximize={toggleMax}
               maximized={maximized}
               onWhy={state.connected ? (pick, load, source) => send({ type: "live-why", pick, load, ...(source ? { source } : {}) }) : undefined}
               why={state.liveWhy}
@@ -708,7 +744,7 @@ function AppBody({ connect }: { connect: boolean }) {
                 exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Hide"}
                 sent={state.surfaceSent}
                 disabled={!live || !state.connected}
-                onMaximize={() => setMaximized((m) => !m)}
+                onMaximize={toggleMax}
                 maximized={maximized}
               />
             </Suspense>
@@ -718,7 +754,7 @@ function AppBody({ connect }: { connect: boolean }) {
               key={previewed.id}
               onCompare={openCompare}
               onLive={() => setLiveOpen(true)}
-              onMaximize={() => setMaximized((m) => !m)}
+              onMaximize={toggleMax}
               onFrameKey={onFrameKey}
               maximized={maximized}
               screen={previewed}
@@ -763,8 +799,7 @@ function AppBody({ connect }: { connect: boolean }) {
               </div>
             </div>
           )}
-          </RailSplit>
-        </div>
+        </BodyLayout>
       )}
       {connecting && (
         <ConnectingOverlay

@@ -86,13 +86,29 @@ export function OverlayScope({ scope, children }: { scope: string; children: Rea
   );
 }
 
+/** Key names the Contact sheet chips draw as symbols on every platform: Ctrl⇧E, not Ctrl+Shift+E. */
+const KEY_SYMBOLS: Record<string, string> = { Shift: "⇧" };
+
 /**
- * The hotkey's platform label, e.g. ⌘K on macOS and Ctrl+K elsewhere. Every button with a shortcut
+ * The platform label for a hotkey, packed tight as the key chips show it: Ctrl⇧E and Alt← on
+ * Windows and Linux, ⇧⌘E on macOS, and sequence steps apart (G G).
+ */
+export function useKeyLabel(): (hotkey: Hotkey) => string {
+  const format = useFormatForDisplay();
+  return (hotkey) => {
+    const parts = format(hotkey, { parts: true }) as string[] | string[][];
+    const chord = (keys: string[]) => keys.map((k) => KEY_SYMBOLS[k] ?? k).join("");
+    return parts.length > 0 && Array.isArray(parts[0]) ? (parts as string[][]).map(chord).join(" ") : chord(parts as string[]);
+  };
+}
+
+/**
+ * The hotkey's platform label, e.g. ⇧⌘E on macOS and Ctrl⇧E elsewhere. Every button with a shortcut
  * shows one: pass the app hotkey (so a rebinding shows) or the view's own key. Hidden from screen
  * readers, so the button's name stays its words.
  */
 export function Kbd({ hotkey }: { hotkey: AppHotkey | Hotkey | null | undefined }) {
-  const format = useFormatForDisplay();
+  const format = useKeyLabel();
   const binding = typeof hotkey === "object" && hotkey !== null && "~appHotkey" in hotkey ? hotkey.hotkey : (hotkey as Hotkey | null | undefined);
   if (!binding) return null;
   return (

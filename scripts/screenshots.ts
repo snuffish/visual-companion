@@ -316,6 +316,19 @@ type Stage = {
   setup: (hub: Hub, server: AppServer) => void | Promise<void>;
   after?: (page: Page, files: SessionFiles) => Promise<void>;
   clip?: { x: number; y: number; width: number; height: number };
+  /** The window size; 1440×900 when absent. */
+  viewport?: { width: number; height: number };
+  /** Appended to the app's URL, such as `?pointer=coarse` for the touch density. */
+  query?: string;
+};
+
+/** The "screen" stage's session, for the phone shots: a chat with a waiting screen. */
+const headersSession = (hub: Hub) => {
+  intro(hub, "Show me 3 header styles for the account settings page", "On screen: three header styles for the account page, with my pick marked. Drag the slider to try heights.", [
+    "Read web/src/settings/AccountPage.tsx",
+    "Read web/src/components/Toolbar.tsx",
+  ]);
+  void hub.screens.show("headers.html", HEADERS);
 };
 
 /** A stand-in for the user's running app (a dev server on localhost) for the Live pane stage. */
@@ -1062,6 +1075,23 @@ const STAGES: Stage[] = [
     },
   },
   {
+    // Below 768px with a touch pointer: Chat and Screen tabs, comfortable density, no key hints.
+    name: "phone-chat",
+    viewport: { width: 375, height: 812 },
+    query: "?pointer=coarse",
+    setup: headersSession,
+  },
+  {
+    name: "phone-screen",
+    viewport: { width: 375, height: 812 },
+    query: "?pointer=coarse",
+    setup: headersSession,
+    after: async (page) => {
+      await page.getByRole("tab", { name: /Screen/ }).click();
+      await page.frameLocator("iframe").first().locator('[data-choice="b"]').click();
+    },
+  },
+  {
     name: "subagent-bar",
     clip: { x: 0, y: 40, width: 380, height: 860 },
     setup: subagents,
@@ -1134,8 +1164,8 @@ async function main(): Promise<void> {
       // A started session: until auth is "subscription" the connecting overlay covers the page.
       hub.setAuth("subscription");
       await stage.setup(hub, server);
-      const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-      await page.goto(server.url);
+      const page = await browser.newPage({ viewport: stage.viewport ?? { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+      await page.goto(server.url + (stage.query ?? ""));
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(800);
       if (stage.after) {

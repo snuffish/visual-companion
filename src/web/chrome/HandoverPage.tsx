@@ -43,7 +43,7 @@ export function HandoverPage({ handover }: { handover: Handover }) {
         </>
       )}
       <p>
-        Last pick and build contract: <span className="mono" style={{ color: "var(--chalk-dim)" }}>{handover.resultPath}</span>
+        Last pick and build contract: <span className="mono handover-path">{handover.resultPath}</span>
       </p>
       {handover.originalId && (
         <p style={{ marginTop: 6 }}>

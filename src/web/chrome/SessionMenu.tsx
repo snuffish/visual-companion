@@ -15,6 +15,13 @@ const MODE_NOTES: Record<string, string> = {
   plan: "Claude plans and does not change files.",
 };
 
+/** Model and effort in one line, `Opus 5.5 · high`, for the phone's ⋯ menu. */
+export function modelLabel(settings: SessionSettings): string {
+  const row = settings.model !== null ? settings.models.find((m) => m.value === settings.model) : settings.models.find((m) => m.value === "default");
+  const name = row?.displayName ?? settings.model ?? "Default model";
+  return settings.effort ? `${name} · ${settings.effort}` : name;
+}
+
 /**
  * Top-bar session menu: model, effort and permission mode, in a ui-sdk Popover.
  * The selects show the values the server reports in effect, so a refused change snaps back.

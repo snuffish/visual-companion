@@ -8,23 +8,33 @@ const STEPS: { state: ContractState; label: string }[] = [
 ];
 const ORDER: ContractState[] = ["proposed", "agreed", "built", "compared", "approved"];
 
-/** Header chip: where the current build contract stands, Agreed → Built → Compared → Approved. */
+/** Stages reached and stages left, Proposed → Agreed → Built → Compared → Approved: built is ✓3 ○2. */
+export function contractSteps(contract: ContractStatus): { done: number; left: number } {
+  const done = ORDER.indexOf(contract.state) + 1;
+  return { done, left: ORDER.length - done };
+}
+
+/** The contract in a few characters, as the chip and the phone's ⋯ menu show it: `✓3 ○2`. */
+export function contractLine(contract: ContractStatus): string {
+  const { done, left } = contractSteps(contract);
+  const line = left > 0 ? `✓${done} ○${left}` : `✓${done}`;
+  return contract.recorded ? `${line} · Saved` : line;
+}
+
+/** Header chip: how many stages the current build contract has passed, with the stage names in its title. */
 export function ContractChip({ contract, onSave }: { contract: ContractStatus; onSave?: (screen: string) => void }) {
-  const at = ORDER.indexOf(contract.state);
+  const { done, left } = contractSteps(contract);
+  const stage = STEPS.find((s) => s.state === contract.state)?.label ?? "Proposed";
   const title =
     contract.state === "proposed"
-      ? `Build contract for ${contract.screen}: ${contract.open} of ${contract.rows} rows need a change`
-      : `Build contract for ${contract.screen}: ${contract.state}${contract.recorded ? `, decision saved to ${contract.recorded}` : ""}`;
+      ? `Build contract for ${contract.screen}: Proposed, ${contract.open} of ${contract.rows} rows need a change (Proposed → Agreed → Built → Compared → Approved)`
+      : `Build contract for ${contract.screen}: ${stage} (Proposed → Agreed → Built → Compared → Approved)${contract.recorded ? `, decision saved to ${contract.recorded}` : ""}`;
   const canSave = contract.state === "approved" && !contract.recorded && onSave;
   return (
     <span className="contract-chip" title={title} aria-label={title} data-state={contract.state}>
-      {contract.state === "proposed" && <span className="contract-step open">{contract.open} open</span>}
-      {STEPS.map((s, i) => (
-        <span key={s.state} className={ORDER.indexOf(s.state) <= at ? "contract-step done" : "contract-step"}>
-          {i > 0 && <span className="contract-arrow">→</span>}
-          {s.label}
-        </span>
-      ))}
+      <span className="contract-label">contract</span>
+      <span className="contract-step done">✓{done}</span>
+      {left > 0 && <span className="contract-step">○{left}</span>}
       {contract.recorded && (
         <span className="contract-step done" title={`Decision record: ${contract.recorded}`}>
           · Saved

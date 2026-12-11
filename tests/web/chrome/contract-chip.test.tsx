@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ContractChip } from "../../../src/web/chrome/ContractChip";
+import { ContractChip, contractLine } from "../../../src/web/chrome/ContractChip";
 import { initialState, reduce, type Action } from "../../../src/web/state/state";
 
 afterEach(cleanup);
@@ -19,12 +19,20 @@ describe("build contract chip", () => {
     expect(s.contract).toBeNull();
   });
 
-  it("marks the steps reached, and open rows while proposed", () => {
+  it("counts the stages passed and left, with the stage and open rows in its name", () => {
     const { container, rerender } = render(<ContractChip contract={{ screen: "a.html", state: "built", rows: 3, open: 0 }} />);
-    expect(Array.from(container.querySelectorAll(".contract-step.done")).map((e) => e.textContent)).toEqual(["Agreed", "→Built"]);
+    expect(container.querySelector(".contract-chip")?.textContent).toBe("contract✓3○2");
+    expect(screen.getByLabelText(/a\.html: Built/)).toBeTruthy();
     rerender(<ContractChip contract={{ screen: "a.html", state: "proposed", rows: 3, open: 2 }} />);
-    expect(screen.getByText("2 open")).toBeTruthy();
-    expect(container.querySelectorAll(".contract-step.done")).toHaveLength(0);
+    expect(container.querySelector(".contract-chip")?.textContent).toBe("contract✓1○4");
+    expect(screen.getByLabelText(/2 of 3 rows need a change/)).toBeTruthy();
+    rerender(<ContractChip contract={{ screen: "a.html", state: "approved", rows: 3, open: 0 }} />);
+    expect(container.querySelector(".contract-chip")?.textContent).toBe("contract✓5");
+  });
+
+  it("gives the phone menu the same line", () => {
+    expect(contractLine({ screen: "a.html", state: "compared", rows: 3, open: 0 })).toBe("✓4 ○1");
+    expect(contractLine({ screen: "a.html", state: "approved", rows: 3, open: 0, recorded: "docs/decisions/0001-a.md" })).toBe("✓5 · Saved");
   });
 
   it("offers Save to repo once approved, and shows Saved after", () => {

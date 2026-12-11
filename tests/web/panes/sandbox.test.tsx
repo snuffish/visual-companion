@@ -268,10 +268,14 @@ describe("web components per Build contract", () => {
     const onAnswer = vi.fn();
     render(<QuestionPrompt card={TWO} onAnswer={onAnswer} />);
     expect(screen.getByRole("dialog", { name: "Question" })).toBeTruthy();
-    expect(screen.getByRole("button", { expanded: true }).textContent).toBe("❓ Question 1 of 2 · answer beside →");
+    // The stub shows the question and `open ›`; its place in the card is in the name and the tooltip.
+    const stub = () => screen.getByRole("button", { expanded: true });
+    expect(stub().textContent).toBe("First?open ›");
+    expect(stub().getAttribute("aria-label")).toBe("Question 1 of 2: First?");
+    expect(stub().title).toBe("Question 1 of 2, open beside the chat");
     fireEvent.click(screen.getByText("A"));
     fireEvent.click(screen.getByText("Answer"));
-    expect(screen.getByRole("button", { expanded: true }).textContent).toBe("❓ Question 2 of 2 · answer beside →");
+    expect(stub().getAttribute("aria-label")).toBe("Question 2 of 2: Second?");
     await user.click(screen.getByText("B"));
     await user.keyboard("{Escape}");
     await act(settle);

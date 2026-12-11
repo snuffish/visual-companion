@@ -40,6 +40,18 @@ function Bar({ pct }: { pct: number }) {
 const tightest = (limits: RateLimit[]) =>
   limits.filter((r) => r.utilization !== null).sort((a, b) => (b.utilization ?? 0) - (a.utilization ?? 0))[0];
 
+/** Context, the tightest limit and the cost in one line, `38% · 5h 22% · $1.84`, for the phone's ⋯ menu. */
+export function usageLine(usage: UsageInfo): string {
+  const limit = tightest(usage.rateLimits);
+  return [
+    usage.context ? `${usage.context.percent}%` : "–",
+    limit ? `${limit.window === "five_hour" ? "5h" : "limit"} ${limit.utilization}%` : null,
+    usage.turns > 0 ? `$${usage.costUsd.toFixed(2)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** Top-bar meter: context fill, the tightest plan limit and the cost estimate; click for details. */
 export function UsageMeter({ usage }: { usage: UsageInfo }) {
   const ctx = usage.context;
