@@ -76,6 +76,15 @@ describe("runtime tokens, viewport and theme", () => {
     expect(rt.state().theme).toBeUndefined();
   });
 
+  it("lays the options out in columns with vc-columns, and leaves it out of the result", () => {
+    const rt = install(document, (m) => posted.push(m));
+    rt.handle({ vc: "parent", type: "view", width: null, dark: false, columns: true });
+    expect(root().classList.contains("vc-columns")).toBe(true);
+    expect(rt.state()).not.toHaveProperty("columns");
+    rt.handle({ vc: "parent", type: "view", width: null, dark: false });
+    expect(root().classList.contains("vc-columns")).toBe(false);
+  });
+
   it("restores tokens (a reload, or carried to the next version)", () => {
     const rt = install(document, (m) => posted.push(m));
     rt.apply({ tokens: { "--accent": "#ff0000", "--unknown": "1px" } });

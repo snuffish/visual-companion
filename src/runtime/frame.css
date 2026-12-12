@@ -27,6 +27,11 @@ h3 { font-size: 1.1rem; font-weight: 600; margin: 0 0 .25rem; }
 .option .content { flex: 1; }
 .option .content h3 { font-size: .95rem; margin-bottom: .15rem; }
 .option .content p { color: var(--text-secondary); font-size: .85rem; margin: 0; }
+/* Columns view (the pane's ▥ Columns): every .options as a grid, so the options sit side by side. */
+:root.vc-columns .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); align-items: stretch; }
+:root.vc-columns .option { flex-wrap: wrap; align-content: space-between; min-width: 0; }
+:root.vc-columns .option .content { min-width: 0; }
+:root.vc-columns .option > .vc-scores { flex-basis: 100%; }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
 .card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; cursor: pointer; transition: border-color .15s ease, transform .15s ease; }

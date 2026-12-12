@@ -286,6 +286,7 @@ export function install(doc: Document, post: Post): Runtime {
     } else if (m.type === "view") {
       // Before setView, whose report builds the footer.
       hostTheme = m.host === true;
+      doc.documentElement.classList.toggle("vc-columns", m.columns === true);
       view.setView(typeof m.width === "number" ? m.width : null, m.dark === true);
     }
     else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });

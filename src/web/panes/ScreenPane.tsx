@@ -175,6 +175,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   /** Viewport preset (null: fit the pane) and theme; they stay as set from one screen to the next. */
   const [viewWidth, setViewWidth] = useState<number | null>(null);
   const [dark, setDark] = useState(false);
+  /** Options side by side (each `.options` as a grid of columns) instead of one per row. */
+  const [columns, setColumns] = useState(false);
   /** The frame's zoom in this pane (CSS zoom on the iframe); it lays out at the stage width / zoom. */
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(zoom);
@@ -336,9 +338,9 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     }
     post({ vc: "parent", type: "draw-mode", on, tool: drawTool });
   };
-  const postView = (width = viewWidth, isDark = dark) => post({ vc: "parent", type: "view", width, dark: isDark });
+  const postView = () => post({ vc: "parent", type: "view", width: viewWidth, dark, ...(columns ? { columns } : {}) });
   // The frame hears the view when it loads (onLoad) and on every change here.
-  useEffect(() => postView(), [viewWidth, dark]);
+  useEffect(() => postView(), [viewWidth, dark, columns]);
   const setToken = (name: string, value: string | null) => post({ vc: "parent", type: "set-token", name, value });
 
   const toggleEdit = () => {
@@ -474,6 +476,9 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               <ZoomControl zoom={zoom} onZoom={setZoom} />
               <ToolbarButton className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
                 ☾ Dark
+              </ToolbarButton>
+              <ToolbarButton className={columns ? "mode-on" : "mode-off"} aria-pressed={columns} title="Show the options side by side in columns instead of one per row" onClick={() => setColumns(!columns)}>
+                ▥ Columns
               </ToolbarButton>
               {tokens.length > 0 && !sent && <TokensPanel tokens={tokens} onSet={setToken} />}
             </>

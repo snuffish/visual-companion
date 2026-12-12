@@ -112,8 +112,9 @@ export type ParentMsg =
   /**
    * The pane's viewport preset (null: fit) and theme, for the result and the `vc-theme-dark` class.
    * `host`: a `vc mcp` card's host set the theme, not the user, so the footer leaves it out.
+   * `columns`: lay each `.options` out as a grid of columns (the `vc-columns` class), a view only.
    */
-  | { vc: "parent"; type: "view"; width: number | null; dark: boolean; host?: boolean }
+  | { vc: "parent"; type: "view"; width: number | null; dark: boolean; host?: boolean; columns?: boolean }
   /**
    * Picks to put back: saved before a reload, or (`carried`) sent on the earlier version `from`,
    * whose comments come back marked as carried over.
