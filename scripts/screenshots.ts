@@ -275,6 +275,31 @@ ${approach("B", "Optimistic total, reconciled", "The client computes the total a
 ${approach("C", "Store totals on the cart row", "Write the total to the cart table on every change.", "<code>src/orders/order.ts:12</code> (placed orders)", ["Fast reads", "A migration, and stale rows on price changes"], "carts are read far more often than changed.")}
 </div>`;
 
+/** Three panel directions, each a wide mockup drawn for full width, for the Scaled options layout. */
+const panel = (body: string) =>
+  `<div class="wf-app"><div class="wf-app-bar">Shop · Orders</div><div class="wf-app-body">${body}</div></div>`;
+const PANEL_OPTION = (letter: string, title: string, desc: string, body: string, rec = false) => `
+  <div class="option" data-choice="${letter.toLowerCase()}"><div class="letter">${letter}</div><div class="content"><h3>${title}${rec ? ' <span class="recommended">Recommended</span>' : ""}</h3><p>${desc}</p>${panel(body)}</div></div>`;
+const PANELS = `<style>
+  .wf-app{background:#fff;color:#222;border:1px solid #ccc;border-radius:6px;overflow:hidden;font:13px system-ui}
+  .wf-app-bar{background:#0f766e;color:#fff;padding:6px 10px}
+  .wf-app-body{padding:14px;min-height:150px}
+  .wf-dock{margin-top:16px;background:#1f2937;color:#ddd;padding:10px;border-radius:4px;display:flex;gap:14px}
+  .wf-dock-list{width:220px;flex:none;line-height:1.7}
+  .wf-side{display:flex;gap:12px}.wf-side>div:first-child{flex:1}
+  .wf-inspector{width:320px;flex:none;background:#1f2937;color:#ddd;padding:10px;border-radius:4px;min-height:130px}
+  .wf-pin{background:#16a34a;color:#fff;border-radius:50%;padding:0 6px;font-size:11px}
+  .wf-feed{position:relative;margin:18px 0 0 auto;width:300px;background:#1f2937;color:#ddd;padding:8px 10px;border-radius:4px}
+</style>
+<h2>Where the agent's notes live on the page</h2>
+<p class="subtitle">Three panel directions, opened in Scaled to compare them side by side. Rows shows each at full size.</p>
+<div class="recommend"><b>My recommendation: A.</b> The dock matches the other dev tools and keeps the page fully visible.</div>
+<div class="options" data-layout="scaled" data-criteria="Effort, Readability, Stays out of the way">
+${PANEL_OPTION("A", "Bottom dock: list + detail", "A full-width drawer, notes on the left, the selected note on the right.", `Welcome back<div class="wf-dock"><div class="wf-dock-list">● Rename the checkout button<br>● Group the address fields<br>● Make the total bold</div><div>"Rename the checkout button" — a copy change in <code>CheckoutBar.tsx</code>, no layout change.</div></div>`, true)}
+${PANEL_OPTION("B", "Right-side inspector", "A full-height panel docked right, like browser devtools.", `<div class="wf-side"><div>Welcome back<br><br>Your orders</div><div class="wf-inspector">Notes · 3<br><br>● Rename the checkout button<br>● Group the address fields</div></div>`)}
+${PANEL_OPTION("C", "Pins on the page + compact feed", "Each note gets a pin at the element it was written on.", `Welcome back <span class="wf-pin">1</span><br><br>Your orders <span class="wf-pin">2</span><div class="wf-feed">2 notes on this page</div>`)}
+</div>`;
+
 /** Shows the first header screen and sends it with a pick, a slider value and a comment, as the user would. */
 async function sendFirstRound(hub: Hub): Promise<void> {
   const shown = hub.screens.show("headers.html", HEADERS);
@@ -506,6 +531,16 @@ const STAGES: Stage[] = [
       const frame = page.frameLocator("iframe").first();
       await frame.locator('[data-choice="b"]').click();
       await frame.locator('input[name="header_height"]').fill("72");
+    },
+  },
+  {
+    name: "options-scaled",
+    setup: (hub) => {
+      intro(hub, "Show me where the agent's notes could live on the page", "On screen: three panel directions, side by side in the Scaled layout so each mockup keeps its full-width layout.");
+      void hub.screens.show("agent-panels.html", PANELS);
+    },
+    after: async (page) => {
+      await page.frameLocator("iframe").first().locator("[data-vc-scaled]").first().waitFor();
     },
   },
   {
