@@ -100,7 +100,13 @@ export type FrameMsg =
   /** Text selected in the frame, with its box in frame coordinates; empty text when the selection ends. */
   | { vc: "screen"; type: "selection"; text: string; rect: SelectionRect | null }
   /** Accept recommended is offered: the screen marks a recommendation and has no required field, rank or slider. */
-  | { vc: "screen"; type: "accept"; available: boolean };
+  | { vc: "screen"; type: "accept"; available: boolean }
+  /** The layout the screen asks to open in (`data-layout` on an `.options`); sent when it loads, only when it asks. */
+  | { vc: "screen"; type: "layout"; layout: OptionsLayoutName };
+
+/** How a screen's options sit: one per row (as written), side by side reflowed, or side by side scaled. */
+export const OPTIONS_LAYOUTS = ["rows", "columns", "scaled"] as const;
+export type OptionsLayoutName = (typeof OPTIONS_LAYOUTS)[number];
 
 export type ParentMsg =
   | { vc: "parent"; type: "collect" }
@@ -124,7 +130,7 @@ export type ParentMsg =
   /** Pick the recommended choices, clear the others, and answer with `collected` marked `acceptedDefault`. */
   | { vc: "parent"; type: "accept-recommended" };
 
-const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "tokens", "key", "selection", "accept"]);
+const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "tokens", "key", "selection", "accept", "layout"]);
 
 /** The keydown a frame `key` message stands for, or null when a field is malformed. It carries no Ctrl or Cmd. */
 export function frameKeyEvent(m: { key?: unknown; code?: unknown; shift?: unknown; alt?: unknown }): KeyboardEvent | null {

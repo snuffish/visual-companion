@@ -2,7 +2,15 @@
 // content reflowed to the column), or scaled (columns, with each option's wide parts laid out at their
 // row-view width and shrunk with CSS zoom, so a mockup keeps its layout instead of reflowing).
 
+import { OPTIONS_LAYOUTS, type OptionsLayoutName } from "../shared/frame-protocol";
+
 export type OptionsLayout = "columns" | "scaled";
+
+/** The layout the screen asks to open in: `data-layout` on its first `.options` that has one. */
+export function askedLayout(root: ParentNode): OptionsLayoutName | null {
+  const v = root.querySelector(".options[data-layout]")?.getAttribute("data-layout")?.trim().toLowerCase();
+  return (OPTIONS_LAYOUTS as readonly string[]).includes(v ?? "") ? (v as OptionsLayoutName) : null;
+}
 
 /** An option's text, kept at its own size; everything else in the option may be scaled. */
 const TEXT = "h1, h2, h3, h4, h5, h6, p, .letter, .recommended";

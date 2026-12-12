@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installColumns } from "../../src/runtime/columns";
+import { askedLayout, installColumns } from "../../src/runtime/columns";
+import { install } from "../../src/runtime/index";
+import type { FrameMsg } from "../../src/shared/frame-protocol";
 
 const SCREEN = `<main id="vc-screen"><div class="options">
   <div class="option" data-choice="a"><div class="letter">A</div><div class="content">
@@ -44,6 +46,30 @@ describe("options layout", () => {
     expect(mock.style.maxWidth).toBe("none");
     expect(Number(mock.style.zoom)).toBeCloseTo(300 / 900);
     for (const sel of ["h3", "p", "#small", "#scores"]) expect(document.querySelector(sel)!.hasAttribute("data-vc-scaled")).toBe(false);
+  });
+
+  it("a screen asks for a layout with data-layout on an .options; anything else asks for none", () => {
+    const at = (attr: string) => {
+      document.body.innerHTML = `<main id="vc-screen"><div class="options"></div><div class="options" ${attr}></div></main>`;
+      return askedLayout(document.body);
+    };
+    expect(at(`data-layout="scaled"`)).toBe("scaled");
+    expect(at(`data-layout=" Columns "`)).toBe("columns");
+    expect(at(`data-layout="grid"`)).toBeNull();
+    expect(at("")).toBeNull();
+  });
+
+  it("the runtime tells the pane the asked layout when it loads, and says nothing when none is asked", () => {
+    const sent = (html: string) => {
+      document.body.innerHTML = html;
+      const posted: FrameMsg[] = [];
+      install(document, (m) => posted.push(m));
+      return posted.filter((m) => m.type === "layout");
+    };
+    expect(sent(`<main id="vc-screen"><div class="options" data-layout="scaled"><div class="option" data-choice="a"><h3>A</h3></div></div></main>`)).toEqual([
+      { vc: "screen", type: "layout", layout: "scaled" },
+    ]);
+    expect(sent(SCREEN)).toEqual([]);
   });
 
   it("back to rows puts the screen's own inline styles back", () => {

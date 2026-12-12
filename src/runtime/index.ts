@@ -9,7 +9,7 @@ import { installComments } from "./comments";
 import { isRecord, selectorFor, type Post, type RuntimeCtx } from "./dom";
 import { arrowHead, elementsIn, installDraw, simplify } from "./draw";
 import { installCombined, type CombinedHandle } from "./combined";
-import { installColumns } from "./columns";
+import { askedLayout, installColumns } from "./columns";
 import { installEdits } from "./edits";
 import { installView } from "./view";
 import { installInputs } from "./inputs";
@@ -303,6 +303,8 @@ export function install(doc: Document, post: Post): Runtime {
   report();
   postEditMode();
   post({ vc: "screen", type: "accept", available: acceptable() });
+  const asked = askedLayout(root);
+  if (asked) post({ vc: "screen", type: "layout", layout: asked });
   return { state, setCommentMode, commentMode: () => commenting, setDrawMode, drawMode: () => draw.active(), setEditMode, editMode: () => edits.active(), handle, apply };
 }
 

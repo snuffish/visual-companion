@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type Reac
 import { Kbd } from "../chrome/Hotkeys";
 import { DrawTools, type DrawToolSpec } from "./DrawTools";
 import { TokensPanel } from "./TokensPanel";
-import { OptionsLayouts, ViewWidths, ZoomControl, type OptionsLayout } from "./ZoomControl";
+import { isOptionsLayout, OptionsLayouts, saveOptionsLayout, savedOptionsLayout, ViewWidths, ZoomControl, type OptionsLayout } from "./ZoomControl";
 import { LIVE_KEY } from "./LivePane";
 import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
 import { DRAW_TOOLS, QUOTE_MAX, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
@@ -175,8 +175,17 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   /** Viewport preset (null: fit the pane) and theme; they stay as set from one screen to the next. */
   const [viewWidth, setViewWidth] = useState<number | null>(null);
   const [dark, setDark] = useState(false);
-  /** Options one per row, or side by side (each `.options` as a grid of columns), reflowed or scaled. */
-  const [layout, setLayout] = useState<OptionsLayout>("rows");
+  /**
+   * Options one per row, or side by side (each `.options` as a grid of columns), reflowed or scaled.
+   * Each screen opens in the layout it asks for (`data-layout`), else the one the user last picked.
+   */
+  const [layout, setLayout] = useState<OptionsLayout>(savedOptionsLayout);
+  /** This screen's own layout request was taken: a reload in place (update_screen) does not undo the user's switch. */
+  const askedTaken = useRef(false);
+  const pickLayout = (l: OptionsLayout) => {
+    setLayout(l);
+    saveOptionsLayout(l);
+  };
   /** The frame's zoom in this pane (CSS zoom on the iframe); it lays out at the stage width / zoom. */
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(zoom);
@@ -217,6 +226,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     setDrawTool("box");
     setVerdict("decide");
     setNote("");
+    setLayout(savedOptionsLayout());
+    askedTaken.current = false;
   }, [screen.id]);
 
   // Claude updated the open screen in place (update_screen): the frame reloads, and its first report
@@ -278,6 +289,9 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           setCommentMode(false);
           setDrawMode(false);
         }
+      } else if (m.type === "layout") {
+        if (!askedTaken.current && isOptionsLayout(m.layout)) setLayout(m.layout);
+        askedTaken.current = true;
       } else if (m.type === "accept") {
         setAcceptable(m.available === true);
       } else if (m.type === "key") {
@@ -472,7 +486,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           {!phone && (
             <>
               <span className="spacer" />
-              <OptionsLayouts layout={layout} onLayout={setLayout} />
+              <OptionsLayouts layout={layout} onLayout={pickLayout} />
               <ViewWidths width={viewWidth} onWidth={setViewWidth} what="screen" />
               <ZoomControl zoom={zoom} onZoom={setZoom} />
               <ToolbarButton className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>

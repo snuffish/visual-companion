@@ -1,4 +1,5 @@
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { OPTIONS_LAYOUTS, type OptionsLayoutName } from "../../shared/frame-protocol";
 import { ToolbarButton, ToolbarGroup } from "@ui-sdk/react/toolbar";
 import { VIEWPORTS } from "../../shared/frame-protocol";
 
@@ -33,13 +34,35 @@ export function ZoomControl({ zoom, onZoom }: { zoom: number; onZoom: (z: number
 }
 
 /** Fit, 360, 768, 1280: the frame's width, as one segmented control (one tab stop, arrows between the widths). */
-export type OptionsLayout = "rows" | "columns" | "scaled";
+export type OptionsLayout = OptionsLayoutName;
 
 const LAYOUTS: { value: OptionsLayout; label: string; title: string }[] = [
   { value: "rows", label: "Rows", title: "Show the options one per row, as the screen is written" },
   { value: "columns", label: "Columns", title: "Show the options side by side; each one reflows to its column" },
   { value: "scaled", label: "Scaled", title: "Show the options side by side; each mockup keeps its row-view layout, shrunk to fit its column" },
 ];
+
+const LAYOUT_KEY = "vc.optionsLayout";
+
+export const isOptionsLayout = (v: unknown): v is OptionsLayout => (OPTIONS_LAYOUTS as readonly unknown[]).includes(v);
+
+/** The layout the user last picked, for screens that ask for none; Rows when none is saved. */
+export function savedOptionsLayout(): OptionsLayout {
+  try {
+    const v = localStorage.getItem(LAYOUT_KEY);
+    return isOptionsLayout(v) ? v : "rows";
+  } catch {
+    return "rows";
+  }
+}
+
+export function saveOptionsLayout(layout: OptionsLayout): void {
+  try {
+    localStorage.setItem(LAYOUT_KEY, layout);
+  } catch {
+    // Storage blocked: the layout lasts for this page only.
+  }
+}
 
 /** How a screen's options sit: one per row, or side by side, reflowed or shrunk. */
 export function OptionsLayouts({ layout, onLayout }: { layout: OptionsLayout; onLayout: (l: OptionsLayout) => void }) {
