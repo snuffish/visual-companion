@@ -9,6 +9,7 @@ import { installComments } from "./comments";
 import { isRecord, selectorFor, type Post, type RuntimeCtx } from "./dom";
 import { arrowHead, elementsIn, installDraw, simplify } from "./draw";
 import { installCombined, type CombinedHandle } from "./combined";
+import { installColumns } from "./columns";
 import { installEdits } from "./edits";
 import { installView } from "./view";
 import { installInputs } from "./inputs";
@@ -94,7 +95,8 @@ export function install(doc: Document, post: Post): Runtime {
   installQuote(ctx);
   const edits = installEdits(ctx);
   const view = installView(ctx);
-  combined = installCombined(ctx, pristine, title);
+  const columns = installColumns(doc, () => comments.relayout());
+  combined =installCombined(ctx, pristine, title);
 
   const state = (): ScreenState => {
     const picked = inputs.choices();
@@ -286,7 +288,7 @@ export function install(doc: Document, post: Post): Runtime {
     } else if (m.type === "view") {
       // Before setView, whose report builds the footer.
       hostTheme = m.host === true;
-      doc.documentElement.classList.toggle("vc-columns", m.columns === true);
+      columns.set(m.layout === "columns" || m.layout === "scaled" ? m.layout : null);
       view.setView(typeof m.width === "number" ? m.width : null, m.dark === true);
     }
     else if (m.type === "restore") apply(m.state, { from: typeof m.from === "string" ? m.from : undefined, carried: m.carried === true });

@@ -27,7 +27,8 @@ h3 { font-size: 1.1rem; font-weight: 600; margin: 0 0 .25rem; }
 .option .content { flex: 1; }
 .option .content h3 { font-size: .95rem; margin-bottom: .15rem; }
 .option .content p { color: var(--text-secondary); font-size: .85rem; margin: 0; }
-/* Columns view (the pane's ▥ Columns): every .options as a grid, so the options sit side by side. */
+/* Columns view (the pane's Columns and Scaled): every .options as a grid, so the options sit side by side.
+   Scaled also shrinks each option's wide parts from their row-view width (columns.ts). */
 :root.vc-columns .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); align-items: stretch; }
 :root.vc-columns .option { flex-wrap: wrap; align-content: space-between; min-width: 0; }
 :root.vc-columns .option .content { min-width: 0; }

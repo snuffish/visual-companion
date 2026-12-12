@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type Reac
 import { Kbd } from "../chrome/Hotkeys";
 import { DrawTools, type DrawToolSpec } from "./DrawTools";
 import { TokensPanel } from "./TokensPanel";
-import { ViewWidths, ZoomControl } from "./ZoomControl";
+import { OptionsLayouts, ViewWidths, ZoomControl, type OptionsLayout } from "./ZoomControl";
 import { LIVE_KEY } from "./LivePane";
 import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
 import { DRAW_TOOLS, QUOTE_MAX, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
@@ -175,8 +175,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   /** Viewport preset (null: fit the pane) and theme; they stay as set from one screen to the next. */
   const [viewWidth, setViewWidth] = useState<number | null>(null);
   const [dark, setDark] = useState(false);
-  /** Options side by side (each `.options` as a grid of columns) instead of one per row. */
-  const [columns, setColumns] = useState(false);
+  /** Options one per row, or side by side (each `.options` as a grid of columns), reflowed or scaled. */
+  const [layout, setLayout] = useState<OptionsLayout>("rows");
   /** The frame's zoom in this pane (CSS zoom on the iframe); it lays out at the stage width / zoom. */
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(zoom);
@@ -338,9 +338,9 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     }
     post({ vc: "parent", type: "draw-mode", on, tool: drawTool });
   };
-  const postView = () => post({ vc: "parent", type: "view", width: viewWidth, dark, ...(columns ? { columns } : {}) });
+  const postView = () => post({ vc: "parent", type: "view", width: viewWidth, dark, ...(layout !== "rows" ? { layout } : {}) });
   // The frame hears the view when it loads (onLoad) and on every change here.
-  useEffect(() => postView(), [viewWidth, dark, columns]);
+  useEffect(() => postView(), [viewWidth, dark, layout]);
   const setToken = (name: string, value: string | null) => post({ vc: "parent", type: "set-token", name, value });
 
   const toggleEdit = () => {
@@ -472,13 +472,11 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
           {!phone && (
             <>
               <span className="spacer" />
+              <OptionsLayouts layout={layout} onLayout={setLayout} />
               <ViewWidths width={viewWidth} onWidth={setViewWidth} what="screen" />
               <ZoomControl zoom={zoom} onZoom={setZoom} />
               <ToolbarButton className={dark ? "mode-on" : "mode-off"} aria-pressed={dark} title="Look at the screen with its dark theme (the vc-theme-dark class)" onClick={() => setDark(!dark)}>
                 ☾ Dark
-              </ToolbarButton>
-              <ToolbarButton className={columns ? "mode-on" : "mode-off"} aria-pressed={columns} title="Show the options side by side in columns instead of one per row" onClick={() => setColumns(!columns)}>
-                ▥ Columns
               </ToolbarButton>
               {tokens.length > 0 && !sent && <TokensPanel tokens={tokens} onSet={setToken} />}
             </>

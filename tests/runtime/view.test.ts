@@ -78,7 +78,7 @@ describe("runtime tokens, viewport and theme", () => {
 
   it("lays the options out in columns with vc-columns, and leaves it out of the result", () => {
     const rt = install(document, (m) => posted.push(m));
-    rt.handle({ vc: "parent", type: "view", width: null, dark: false, columns: true });
+    rt.handle({ vc: "parent", type: "view", width: null, dark: false, layout: "columns" });
     expect(root().classList.contains("vc-columns")).toBe(true);
     expect(rt.state()).not.toHaveProperty("columns");
     rt.handle({ vc: "parent", type: "view", width: null, dark: false });

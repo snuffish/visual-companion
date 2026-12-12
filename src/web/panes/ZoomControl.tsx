@@ -33,6 +33,35 @@ export function ZoomControl({ zoom, onZoom }: { zoom: number; onZoom: (z: number
 }
 
 /** Fit, 360, 768, 1280: the frame's width, as one segmented control (one tab stop, arrows between the widths). */
+export type OptionsLayout = "rows" | "columns" | "scaled";
+
+const LAYOUTS: { value: OptionsLayout; label: string; title: string }[] = [
+  { value: "rows", label: "Rows", title: "Show the options one per row, as the screen is written" },
+  { value: "columns", label: "Columns", title: "Show the options side by side; each one reflows to its column" },
+  { value: "scaled", label: "Scaled", title: "Show the options side by side; each mockup keeps its row-view layout, shrunk to fit its column" },
+];
+
+/** How a screen's options sit: one per row, or side by side, reflowed or shrunk. */
+export function OptionsLayouts({ layout, onLayout }: { layout: OptionsLayout; onLayout: (l: OptionsLayout) => void }) {
+  return (
+    <SegmentedControl
+      className="view-widths"
+      aria-label="Options layout"
+      value={layout}
+      onValueChange={(next) => {
+        const l = LAYOUTS.find((o) => o.value === next);
+        if (l) onLayout(l.value);
+      }}
+    >
+      {LAYOUTS.map((l) => (
+        <SegmentedControlItem key={l.value} value={l.value} className={layout === l.value ? "mode-on" : "mode-off"} title={l.title}>
+          {l.label}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  );
+}
+
 export function ViewWidths({ width, onWidth, what }: { width: number | null; onWidth: (w: number | null) => void; what: string }) {
   return (
     <SegmentedControl
