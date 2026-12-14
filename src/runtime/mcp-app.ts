@@ -10,6 +10,8 @@
 
 import "./mcp-app.css";
 import { cardHash } from "../shared/card-hash";
+import type { FrameMsg, ScreenState } from "../shared/frame-protocol";
+import { FrameSession, type DraftStore, type FrameTransport, type ScreenDraft } from "../shared/frame-session";
 import { HOST_TOKENS } from "../shared/host-tokens";
 
 export { HOST_TOKENS };
@@ -120,10 +122,14 @@ export function startMcpApp(doc: Document): void {
 
   let runtime: Runtime | null = null;
   let args: CardArgs = {};
-  const waiters: ((s: Json) => void)[] = [];
-  const sync = () => {
-    commentBtn.setAttribute("aria-pressed", String(runtime?.commentMode() ?? false));
-    drawBtn.setAttribute("aria-pressed", String(runtime?.drawMode() ?? false));
+  /** The runtime's reports, as the frame session hears them: the card is its own frame, in this window. */
+  let fromRuntime: ((m: FrameMsg) => void) | null = null;
+  const transport: FrameTransport = {
+    post: (m) => runtime?.handle(m as unknown as Json),
+    listen: (handle) => {
+      fromRuntime = handle;
+      return () => (fromRuntime = null);
+    },
   };
   /**
    * The host's theme: its style variables onto vc's frame tokens, its light or dark scheme, and the
@@ -152,43 +158,50 @@ export function startMcpApp(doc: Document): void {
   // A host may rebuild the card's frame before Send (Claude desktop's Code tab does when the chat
   // re-renders), and the spec leaves state persistence out. So every change goes to the server's
   // app-only `save_draft`, and `card_status` hands it back to the rebuilt card.
-  let lastState: Json | null = null;
-  /** Off until the first `card_status` answer: the runtime's report on install would overwrite the draft. */
-  let draftReady = false;
   let draftTimer: number | undefined;
-  const saveDraft = () => {
-    if (!draftReady || done() || !args.html || !lastState) return;
-    const draft = { state: lastState, note: note.value };
+  let unsent: ScreenDraft | null = null;
+  const flushDraft = () => {
+    const draft = unsent;
+    unsent = null;
+    if (!draft || done() || !args.html) return;
     void request("tools/call", { name: "save_draft", arguments: { file: args.file ?? "", card: cardHash(args.html), draft } }).catch(() => {});
   };
-  const scheduleDraft = () => {
-    if (!draftReady) return;
-    win.clearTimeout(draftTimer);
-    draftTimer = win.setTimeout(saveDraft, DRAFT_DELAY_MS);
-  };
-  /** Puts back what the server kept for this card, then starts saving. */
-  const restoreDraft = (d: unknown) => {
-    if (runtime && !done() && isJson(d) && isJson(d.state)) {
-      runtime.handle({ vc: "parent", type: "restore", state: d.state });
-      if (typeof d.note === "string") note.value = d.note;
+  /** What the server kept for this card: answered by the first `card_status`, which the frame session waits for before saving anything. */
+  let settle: (d: ScreenDraft | null) => void = () => {};
+  const kept = new Promise<ScreenDraft | null>((resolve) => (settle = resolve));
+  const settleDraft = (d: unknown) => {
+    if (!done() && isJson(d) && isJson(d.state)) {
       seen.restored = d;
+      return settle({ state: d.state as unknown as ScreenState, note: typeof d.note === "string" ? d.note : "" });
     }
-    draftReady = true;
+    settle(null);
   };
-  note.addEventListener("input", scheduleDraft);
-
-  const onRuntime = (m: RuntimeMsg) => {
-    if (m.type === "state" && m.state) {
-      lastState = m.state;
-      scheduleDraft();
-    }
-    if (m.type === "state" || m.type === "collected") summary.textContent = m.summary ?? "";
-    if (m.type === "collected") for (const w of waiters.splice(0)) w(m.state ?? {});
-    if (m.type === "comment-mode" || m.type === "draw-mode") sync();
-    if (m.type === "accept") acceptBtn.hidden = m.available !== true;
+  const drafts: DraftStore = {
+    load: () => kept,
+    save: (d) => {
+      unsent = d;
+      win.clearTimeout(draftTimer);
+      draftTimer = win.setTimeout(flushDraft, DRAFT_DELAY_MS);
+    },
+  };
+  // The one frame session of the card: the same rules as vc's pane, over this window's runtime and the server's drafts.
+  const session = new FrameSession({ transport, drafts: () => drafts });
+  session.start((m) => {
     // Keys the runtime does not use itself; Shift+R is Accept recommended, as in vc's pane.
     if (m.type === "key" && m.shift === true && !m.alt && (m.key === "R" || m.key === "r") && !acceptBtn.hidden && !acceptBtn.disabled) void send(true);
-  };
+  });
+  session.subscribe(() => {
+    const s = session.snapshot();
+    commentBtn.setAttribute("aria-pressed", String(s.commentMode));
+    drawBtn.setAttribute("aria-pressed", String(s.drawMode));
+    if (done()) return;
+    summary.textContent = s.summary;
+    acceptBtn.hidden = !s.acceptable;
+    if (note.value !== s.note) note.value = s.note;
+  });
+  note.addEventListener("input", () => session.setNote(note.value));
+
+  const onRuntime = (m: RuntimeMsg) => fromRuntime?.(m as unknown as FrameMsg);
 
   const show = (html: string) => {
     // Handlers and scripts in the card's html do not run: the shell's CSP allows its own two scripts only (card-document.ts).
@@ -238,17 +251,17 @@ export function startMcpApp(doc: Document): void {
       } catch (e) {
         // The host itself refused the call, so the server never saw it. Say so before the user fills the card in.
         if (first) say(`This host does not pass the card's calls to vc (${(e as Error).message}). Send still posts your answer to the chat, but vc will not log it.`, "note");
-        return restoreDraft(null);
+        return settleDraft(null);
       }
-      if (r.isError) return restoreDraft(null);
+      if (r.isError) return settleDraft(null);
       try {
         s = JSON.parse(((r.content as { text?: string }[] | undefined) ?? [])[0]?.text ?? "{}");
       } catch {
-        return restoreDraft(null);
+        return settleDraft(null);
       }
       if (first) {
         first = false;
-        restoreDraft(s.draft);
+        settleDraft(s.draft);
       }
       if (s.answered === "vc") {
         if (!done()) finish("Answered in vc.", true);
@@ -273,19 +286,20 @@ export function startMcpApp(doc: Document): void {
     }
   };
 
-  /** The card's state: as it is, or (`accept`) with the recommendation picked, marked `acceptedDefault`. */
-  const collect = (accept: boolean) =>
-    new Promise<Json>((resolve) => {
-      waiters.push(resolve);
-      runtime!.handle({ vc: "parent", type: accept ? "accept-recommended" : "collect" });
-    });
-
   const send = async (accept = false) => {
     if (!runtime || !args.html) return;
     win.clearTimeout(draftTimer);
+    unsent = null;
     sendBtn.disabled = true;
     acceptBtn.disabled = true;
-    const { combined: _combined, ...picks } = await collect(accept);
+    // The card's state: as it is, or (`accept`) with the recommendation picked, marked `acceptedDefault`.
+    const got = accept ? await session.accept() : await session.collect();
+    if (!got) {
+      sendBtn.disabled = false;
+      acceptBtn.disabled = false;
+      return;
+    }
+    const { combined: _combined, ...picks } = got;
     // As vc's pane: result = {...collected, message}; the note under the card stands in for the composer.
     const result = { ...picks, message: note.value.trim() };
     seen.result = result;
@@ -359,9 +373,8 @@ export function startMcpApp(doc: Document): void {
       }
       if (b === sendBtn) void send();
       else if (b === acceptBtn) void send(true);
-      else if (b === commentBtn) runtime.setCommentMode(!runtime.commentMode());
-      else if (b === drawBtn) runtime.setDrawMode(!runtime.drawMode());
-      sync();
+      else if (b === commentBtn) session.toggleMode("comment");
+      else if (b === drawBtn) session.toggleMode("draw");
     },
     true,
   );

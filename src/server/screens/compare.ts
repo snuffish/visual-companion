@@ -3,7 +3,7 @@ import { z } from "zod";
 import { GENERATED_SCREEN, type ContractRowState, type ContractStore } from "../decisions/contract.js";
 import type { Shot } from "./browser.js";
 import type { Probe, ShootFn } from "./browser.js";
-import { readResultsLog, writeDecisions } from "../decisions/decisions.js";
+import { decisionLog } from "../decisions/decision-log.js";
 import { CODE_CSS, pickHead, renderCode, type CodeChange } from "./compare-code.js";
 import type { SessionFiles } from "../session/session-files.js";
 import type { ScreenBroker } from "./show-screen.js";
@@ -181,7 +181,7 @@ async function compareAs(deps: CompareDeps, asker: Asker | undefined, { screen, 
   const rows = run.rows;
 
   // The code beside the pixels: what changed since the mockup was picked (its pick line's head).
-  const base = pickHead([...deps.files.inherited, ...readResultsLog(deps.files.dir)], screen);
+  const base = pickHead(decisionLog(deps.files).lines("run"), screen);
   const code = base && deps.code ? await deps.code(base).catch(() => null) : null;
   const codeFile = code ? `compare-${stem}-${n}-code.json` : null;
   if (code && codeFile) deps.files.writeFile(codeFile, Buffer.from(JSON.stringify(code)));
@@ -197,7 +197,7 @@ async function compareAs(deps: CompareDeps, asker: Asker | undefined, { screen, 
     const head = await deps.head().catch(() => null);
     if (deps.contracts.get(screen)) deps.contracts.advance(screen, "approved");
     // What the decision record and `vc check` need to redo this compare: the page path, sizes and scores.
-    deps.files.appendLog({
+    decisionLog(deps.files).appendEvent({
       type: "compare-approved",
       screen,
       compare: file,
@@ -209,11 +209,6 @@ async function compareAs(deps: CompareDeps, asker: Asker | undefined, { screen, 
       ...(code && codeFile ? { code: { base: code.base, file: codeFile, files: code.files.map((f) => f.path) } } : {}),
       timestamp: Date.now(),
     });
-    try {
-      writeDecisions(deps.files.dir, deps.files.inherited);
-    } catch {
-      // the pick lines are the record; decisions.md is rebuilt on the next send
-    }
   }
   return {
     status: "sent",

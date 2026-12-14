@@ -2,7 +2,8 @@ import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isArtifactRoot } from "../util/artifact-base.js";
 import type { SessionFiles } from "../session/session-files.js";
-import { readResultsLog, writeDecisions } from "./decisions.js";
+import { readResultsLog } from "./decisions.js";
+import { decisionLog } from "./decision-log.js";
 import { isRecordLine, latestRecords, SKILL_RECORD, SKILL_RECORD_NAME, SKILL_RECORD_MAX_BYTES, skillRecordFile, type SkillRecordLine } from "./skill-record-lines.js";
 
 export { latestRecords, SKILL_RECORD, SKILL_RECORD_MAX_BYTES, SKILL_RECORD_NAME, skillRecordFile, type SkillRecordLine };
@@ -15,14 +16,9 @@ function checkNames(skill: unknown, slug: unknown): { skill: string; slug: strin
   return { skill, slug };
 }
 
-/**
- * The record lines a session may read: those of the runs it continues (`files.inherited`, already
- * filtered to its lineage) and this run's own lines of the same sessions, oldest first.
- */
+/** The record lines a session may read: those of the runs it continues and this run's own lines of the same sessions, oldest first. */
 function linesOf(files: SessionFiles): (LogLine & SkillRecordLine)[] {
-  const chain = new Set<unknown>([files.session, ...files.inherited.map((l) => l.session)]);
-  const own = readResultsLog(files.dir).filter((l) => l.session === undefined || chain.has(l.session));
-  return [...files.inherited, ...own].filter(isRecordLine);
+  return decisionLog(files).lines("lineage").filter(isRecordLine);
 }
 
 /**
@@ -65,8 +61,7 @@ export function saveSkillRecord(files: SessionFiles, input: { skill: unknown; sl
   writeFileSync(tmp, input.markdown.endsWith("\n") ? input.markdown : input.markdown + "\n", { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, path);
-  files.appendLog({ type: SKILL_RECORD, skill, slug, path, head, timestamp: now });
-  writeDecisions(files.dir, files.inherited);
+  decisionLog(files).appendEvent({ type: SKILL_RECORD, skill, slug, path, head, timestamp: now });
   return { status: replaced ? "replaced" : "saved", file, path };
 }
 

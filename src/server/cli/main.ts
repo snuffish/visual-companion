@@ -38,7 +38,7 @@ import { codeSince } from "../screens/compare-code.js";
 import { diffScreens } from "../screens/screen-diff.js";
 import { cropDrawings, type DrawingShape } from "../screens/drawings.js";
 import { findContracts, findDecisionLines, lineage } from "../session/session-history.js";
-import { writeDecisions } from "../decisions/decisions.js";
+import { decisionLog } from "../decisions/decision-log.js";
 import { gitCommonDir, headSha } from "../util/git.js";
 import { runMcp, vcInbox } from "./mcp.js";
 import { continueTarget, markHandedOver, readLastSession, resumeLine, writeLastSession, type ContinueTarget } from "../session/last-session.js";
@@ -354,7 +354,7 @@ async function main(): Promise<number> {
     askOrigin: (origin) => hub.cards.confirm("Live: show a local app in the pane", origin),
     askRoute: (origin) => hub.cards.confirm("Live: let the app in the pane call another local server", origin),
     // Drawn areas on the live app, cut from a shot of the page through compare_screen's browser.
-    crop: (url, shapes) => cropDrawings({ shoot: browser.shoot, screenUrl: () => url, dir: files.dir, kind: "page" }, "live.html", shapes),
+    crop: (url, shapes) => cropDrawings({ shoot: browser.shoot, screenUrl: (u) => u, dir: files.dir, kind: "page", stem: "live" }, url, shapes),
   });
   try {
     runFile = writeRunFile(artifacts, { pid: process.pid, port: server.ports[0]!, token: cliToken, cwd, repo: gitCommonDir(cwd), at: Date.now() });
@@ -391,10 +391,8 @@ async function main(): Promise<number> {
     }
     try {
       const chain = new Set(lineage(roots, sessionId));
-      hub.setLineage(chain);
       hub.contracts.load(findContracts(roots, chain));
-      files.inherited = findDecisionLines(roots, chain, files.dir);
-      if (files.inherited.length) writeDecisions(files.dir, files.inherited);
+      decisionLog(files).continue({ lineage: chain, inherited: findDecisionLines(roots, chain, files.dir) });
     } catch (e) {
       process.stderr.write(`vc: could not bring back contracts and decisions: ${(e as Error).message}\n`);
     }

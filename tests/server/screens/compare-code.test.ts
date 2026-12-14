@@ -129,7 +129,7 @@ describe("compare-code: the code beside the pixels", () => {
 });
 
 describe("compare view notes: compare-submit", () => {
-  function setupHub(crop?: (file: string, shapes: never[]) => Promise<{ drawings: never[]; images: string[]; error?: string }>) {
+  function setupHub(crop?: (file: string, shapes: never[]) => Promise<{ shapes: { drawing: never; png?: string }[]; error?: string }>) {
     const files = new SessionFiles(tempDir(), "s1");
     const hub = new Hub({ files, context: { cwd: "/r", forkOf: null, sessionId: null }, screenUrl: (id) => `http://127.0.0.1:2/cap/c/${id}`, headSha: async () => null });
     if (crop) hub.configure({ cropScreen: crop as never });
@@ -146,7 +146,7 @@ describe("compare view notes: compare-submit", () => {
   const result = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [{ selector: "#title", note: "bigger" }], drawings: [{ x: 1, y: 2, w: 30, h: 20, width: 800, note: "gap", elements: ["#title"] }] };
 
   it("sends one chat message naming both screens, with the crops; no answer to any screen", async () => {
-    const crop = async (_file: string, shapes: never[]) => ({ drawings: shapes.map((s: object) => ({ ...s, image: "/x.png" })) as never[], images: ["iVBORw0KGgo="] });
+    const crop = async (_file: string, shapes: never[]) => ({ shapes: shapes.map((s: object) => ({ drawing: { ...s, image: "/x.png" } as never, png: "iVBORw0KGgo=" })) });
     const { hub, tab, got, sends, a, b } = setupHub(crop);
     hub.handle(tab, { type: "compare-submit", before: a.id, after: b.id, result, message: "closer to v1" });
     for (let i = 0; i < 100 && !sends.length; i++) await new Promise((r) => setTimeout(r, 2));

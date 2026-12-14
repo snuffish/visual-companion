@@ -5,7 +5,8 @@ import { dirname } from "node:path";
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { checkScreenResult } from "../session/caps.js";
-import { followedRecommendation, VIA_VC_SHOW, writeDecisions } from "../decisions/decisions.js";
+import { followedRecommendation, VIA_VC_SHOW } from "../decisions/decisions.js";
+import { decisionLog } from "../decisions/decision-log.js";
 import { readSkillRecord, saveSkillRecord } from "../decisions/skill-records.js";
 import { ContractRowSchema, CONTRACT_MAX_ROWS, GENERATED_SCREEN, submitContract, type ContractStore } from "../decisions/contract.js";
 import { CAPS, OUTCOME_CHOICE_LEN, OUTCOME_CHOICES, type Asker, type ImageInput, type ScreenCard, type ScreenCardOutcome, type ScreenResult, type ScreenStatus } from "../../shared/protocol.js";
@@ -16,6 +17,7 @@ import { MIX_WAIVED } from "../decisions/mix-gate.js";
 import type { CancelReason, FoundScreens } from "./screen-log.js";
 import { callToolUseId } from "../agent/askers.js";
 import type { SurfaceController } from "../surfaces/surface-controller.js";
+import { outcomeToolResult } from "./answer.js";
 
 /** `images`: what the user pasted in the composer with Send; kept out of results.jsonl. */
 /** `combined`: where the combined markup of a mixed pick the user looked at combined was saved. */
@@ -282,7 +284,7 @@ export class ScreenBroker {
     if (combined !== undefined && (typeof combined !== "string" || combined.length > CAPS.combinedHtml)) return { ok: false, error: "the combined screen is too large" };
     const combinedPath = v.mixSeen && typeof combined === "string" ? this.saveCombined(file, combined) : null;
     // The log line is written before the tool call resolves, so Claude never acts on a pick that is not on disk.
-    this.files.writeResult({
+    decisionLog(this.files).appendPick({
       screen: file,
       // The mixed-pick gate follows versions through it (decisions/mix-gate.ts).
       ...(replaces ? { replaces } : {}),
@@ -292,11 +294,6 @@ export class ScreenBroker {
       ...(this.via.has(id) ? { via: VIA_VC_SHOW } : {}),
       timestamp: Date.now(),
     });
-    try {
-      writeDecisions(this.files.dir, this.files.inherited);
-    } catch (e) {
-      process.stderr.write(`vc: could not write decisions.md: ${(e as Error).message}\n`);
-    }
     this.results.set(file, v);
     this.finish(id, "sent", v, undefined, images, combinedPath);
     return { ok: true };
@@ -415,7 +412,7 @@ export async function skipCombinedMockup(
   const reason = input.reason.replace(/\s+/g, " ").trim().slice(0, 500);
   const ok = await deps.confirm("Build without the combined mockup", `${screen}: ${reason || "no reason given"}`);
   if (!ok) return { waived: false, message: "The user wants the combined screen: show it as a new version of the mixed screen, then build." };
-  deps.files.appendLog({ type: MIX_WAIVED, screen, reason, timestamp: Date.now() });
+  decisionLog(deps.files).appendEvent({ type: MIX_WAIVED, screen, reason, timestamp: Date.now() });
   return { waived: true, message: `The user let you build ${screen} without the combined screen.` };
 }
 
@@ -472,26 +469,6 @@ const UPDATE_SURFACE_DESCRIPTION = [
   "or deleteSurface. Checked like show_surface; nothing changes when a message is rejected. Returns {status: \"updated\", surfaces}.",
 ].join(" ");
 
-/**
- * show_screen's tool result: the outcome as JSON, then one image per drawn box that could be cropped,
- * then the images the user pasted with Send.
- */
-export async function screenToolContent(outcome: ScreenOutcome, drawings?: ToolDeps["drawings"]) {
-  const text = (v: unknown) => ({ type: "text" as const, text: JSON.stringify(v) });
-  if (outcome.status !== "sent") return [text(outcome)];
-  const { images: pasted = [], ...sent } = outcome;
-  const pastedBlocks = pasted.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }));
-  const base = { ...sent, ...(pasted.length ? { pastedImages: pasted.length } : {}) };
-  const shapes = sent.result.drawings;
-  if (!shapes?.length) return [text(base), ...pastedBlocks];
-  // Pen strokes reach Claude as the painted crop only; their point lists would only cost tokens.
-  const withoutStrokes = (list: DrawingShape[]) => list.map(({ strokes: _strokes, ...d }) => d);
-  if (!drawings) return [text({ ...base, result: { ...sent.result, drawings: withoutStrokes(shapes) } }), ...pastedBlocks];
-  const c = await drawings(sent.file, shapes).catch((e: Error) => ({ drawings: shapes, images: [] as string[], error: e.message }));
-  const body = { ...base, result: { ...sent.result, drawings: withoutStrokes(c.drawings) }, ...(c.error ? { drawingImages: `not made: ${c.error}` } : {}) };
-  return [text(body), ...c.images.map((data) => ({ type: "image" as const, data, mimeType: "image/png" })), ...pastedBlocks];
-}
-
 export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): McpSdkServerConfigWithInstance {
   const { contracts, files, compare, drawings, confirm, head, why, openLive, surfaces } = deps;
   const askerOf = async (extra: unknown): Promise<Asker> => (deps.askerFor ? deps.askerFor(callToolUseId(extra)).catch(() => MAIN_ASKER) : MAIN_ASKER);
@@ -519,7 +496,7 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
             if (GENERATED_SCREEN.test(file)) throw new Error(`file names starting with contract- or compare- are vc's own; use another name than "${file}"`);
             const asker = await askerOf(extra);
             const outcome = await broker.show(file, html, replaces, { wait: wait !== false, asker });
-            return { content: await screenToolContent(outcome, drawings) };
+            return { content: await outcomeToolResult(outcome, drawings) };
           } catch (e) {
             return { content: [{ type: "text", text: (e as Error).message }], isError: true };
           }

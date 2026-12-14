@@ -141,7 +141,7 @@ describe("LiveController: the app's other local servers", () => {
 
 describe("LiveController: Send from the Live pane", () => {
   it("checks every note again, maps it to the app's URL, crops drawings and sends one chat message", async () => {
-    const crop = vi.fn(async (_url: string, shapes: unknown[]) => ({ drawings: shapes.map((s) => ({ ...(s as object), image: "/tmp/x.png" })) as never, images: shapes.map(() => "iVBORw0KGgo=") }));
+    const crop = vi.fn(async (_url: string, shapes: unknown[]) => ({ shapes: shapes.map((s) => ({ drawing: { ...(s as object), image: "/tmp/x.png" } as never, png: "iVBORw0KGgo=" })) }));
     const { hub, client, got, sends, files } = setup(undefined, crop);
     await hub.live.open("http://localhost:5173/", "user");
     hub.handle(client, { type: "live-submit", annotations: [pick("pick-1"), box("draw-1", "http://127.0.0.1:7000/settings?x=1")], message: "Tidy it" });

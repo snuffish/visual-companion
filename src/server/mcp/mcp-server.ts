@@ -4,7 +4,8 @@ import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { checkScreenResult } from "../session/caps.js";
 import type { SessionFiles } from "../session/session-files.js";
-import { followedRecommendation, readResultsLog, writeDecisions } from "../decisions/decisions.js";
+import { followedRecommendation, readResultsLog } from "../decisions/decisions.js";
+import { decisionLog } from "../decisions/decision-log.js";
 import { latestRecords, readRecordFile, saveSkillRecord, SKILL_RECORD_NAME } from "../decisions/skill-records.js";
 import { appSessionDirs } from "../screens/screen-log.js";
 import { cardHash } from "../../shared/card-hash.js";
@@ -133,16 +134,11 @@ export function createMcpServer(deps: McpDeps): McpServer {
       c.answered = "here";
       // The line is on disk before anything reaches Claude, as for vc's own screens.
       try {
-        files.writeResult({ screen: c.file, ...v, followedRecommendation: followedRecommendation(v.choices, v.recommended), head: await head(), via: VIA_MCP, timestamp: now() });
+        decisionLog(files).appendPick({ screen: c.file, ...v, followedRecommendation: followedRecommendation(v.choices, v.recommended), head: await head(), via: VIA_MCP, timestamp: now() });
       } catch (e) {
         // Nothing was saved: the card can be sent again.
         c.answered = null;
         throw e;
-      }
-      try {
-        writeDecisions(files.dir, files.inherited);
-      } catch (e) {
-        process.stderr.write(`vc mcp: could not write decisions.md: ${(e as Error).message}\n`);
       }
       delete c.draft;
       // Answered here: the copy in vc's inbox is withdrawn (vc cancels it as the caller's gone).

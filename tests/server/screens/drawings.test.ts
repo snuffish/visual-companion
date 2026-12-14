@@ -3,8 +3,7 @@ import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
 import type { ShotOptions } from "../../../src/server/screens/browser.js";
 import { checkScreenResult } from "../../../src/server/session/caps.js";
-import { cropDrawings, type DrawingShape } from "../../../src/server/screens/drawings.js";
-import { screenToolContent } from "../../../src/server/screens/show-screen.js";
+import { cropDrawings, croppedDrawings, croppedImages, type DrawingShape } from "../../../src/server/screens/drawings.js";
 import { tempDir } from "../helpers.js";
 
 /** A white page `w`×`h` with a black square at 100,100–150,150. */
@@ -28,50 +27,35 @@ describe("server/drawings.ts", () => {
     );
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ width: 800, fullPage: true, kind: "mockup" });
-    expect(c.images).toHaveLength(2);
-    expect(c.drawings.map((d) => d.image)).toEqual([`${dir}/drawings/layout-1.png`, `${dir}/drawings/layout-2.png`]);
-    const first = PNG.sync.read(readFileSync(c.drawings[0]!.image!));
+    expect(croppedImages(c)).toHaveLength(2);
+    expect(croppedDrawings(c).map((d) => d.image)).toEqual([`${dir}/drawings/layout-1.png`, `${dir}/drawings/layout-2.png`]);
+    const first = PNG.sync.read(readFileSync(c.shapes[0]!.drawing!.image!));
     expect([first.width, first.height]).toEqual([102, 102]);
-    expect(statSync(c.drawings[0]!.image!).mode & 0o777).toBe(0o600);
+    expect(statSync(c.shapes[0]!.drawing!.image!).mode & 0o777).toBe(0o600);
     // Inside the square stays black; the box edge is drawn in purple.
     const px = (x: number, y: number) => Array.from(first.data.subarray((y * first.width + x) * 4, (y * first.width + x) * 4 + 3));
     expect(px(40, 40)).toEqual([0, 0, 0]);
     expect(px(16, 40)).toEqual([0xbf, 0x5a, 0xf2]);
     // A box past the page's edge is clipped to it.
-    const edge = PNG.sync.read(readFileSync(c.drawings[1]!.image!));
+    const edge = PNG.sync.read(readFileSync(c.shapes[1]!.drawing!.image!));
     expect([edge.width, edge.height]).toEqual([36, 36]);
   });
 
   it("returns the shapes without images, and why, when the shot fails or the screen is gone", async () => {
     const dir = tempDir();
     const failed = await cropDrawings({ shoot: async () => Promise.reject(new Error("No Chrome\nmore")), screenUrl: () => "u", dir }, "a.html", [shape()]);
-    expect(failed).toEqual({ drawings: [shape()], images: [], error: "No Chrome" });
+    expect(failed).toEqual({ shapes: [{ drawing: shape() }], error: "No Chrome" });
     expect(existsSync(`${dir}/drawings`)).toBe(false);
     expect((await cropDrawings({ shoot: async () => ({ png: page(10, 10), finalUrl: "", probes: {} }), screenUrl: () => null, dir }, "a.html", [shape()])).error).toMatch(/no longer/);
   });
 
-  it("show_screen's result: the JSON, then one image block per crop; a failure is named in the JSON", async () => {
-    const outcome = { status: "sent" as const, file: "a.html", result: { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [], message: "", drawings: [shape()] } };
-    const ok = await screenToolContent(outcome, async (_f, s) => ({ drawings: s.map((d) => ({ ...d, image: "/x/a-1.png" })), images: ["QUJD"] }));
-    expect(ok).toHaveLength(2);
-    expect(JSON.parse((ok[0] as { text: string }).text).result.drawings[0].image).toBe("/x/a-1.png");
-    expect(ok[1]).toEqual({ type: "image", data: "QUJD", mimeType: "image/png" });
-    const bad = await screenToolContent(outcome, async () => Promise.reject(new Error("boom")));
-    expect(bad).toHaveLength(1);
-    expect(JSON.parse((bad[0] as { text: string }).text).drawingImages).toBe("not made: boom");
-    expect(await screenToolContent({ status: "cancelled", file: "a.html" }, async () => Promise.reject(new Error("unused")))).toHaveLength(1);
-  });
-
-  it("show_screen's result: pasted images come last, counted in the JSON and not inlined in it", async () => {
-    const pasted = { mimeType: "image/jpeg", data: "/9j/" };
-    const outcome = { status: "sent" as const, file: "a.html", result: { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [], message: "", drawings: [shape()] }, images: [pasted] };
-    const content = await screenToolContent(outcome, async (_f, s) => ({ drawings: s, images: ["QUJD"] }));
-    expect(content.slice(1)).toEqual([{ type: "image", data: "QUJD", mimeType: "image/png" }, { type: "image", ...pasted }]);
-    const json = JSON.parse((content[0] as { text: string }).text);
-    expect(json.pastedImages).toBe(1);
-    expect(json.images).toBeUndefined();
-    const plain = await screenToolContent({ ...outcome, result: { ...outcome.result, drawings: undefined } });
-    expect(plain).toHaveLength(2);
+  it("keeps each box with its own crop: one past the page's edge has none, and the others keep theirs", async () => {
+    const dir = tempDir();
+    const off = shape({ x: 5000, y: 5000 });
+    const c = await cropDrawings({ shoot: async () => ({ png: page(800, 600), finalUrl: "", probes: {} }), screenUrl: () => "u", dir, stem: "live" }, "http://app/", [shape(), off, shape()]);
+    expect(c.shapes.map((s) => Boolean(s.png))).toEqual([true, false, true]);
+    expect(c.shapes[1]!.drawing).toEqual(off);
+    expect(croppedDrawings(c).map((d) => d.image)).toEqual([`${dir}/drawings/live-1.png`, undefined, `${dir}/drawings/live-2.png`]);
   });
 
   it("paints a mark's strokes and arrowhead in purple, with no outline box", async () => {
@@ -79,7 +63,7 @@ describe("server/drawings.ts", () => {
     // A flat stroke along y=300 from x=200 to x=260, and an arrow from 200,340 right to 260,340.
     const mark: DrawingShape = { kind: "mark", x: 196, y: 296, w: 68, h: 48, width: 800, note: "", elements: [], strokes: [[[200, 300], [260, 300]]], arrows: [{ from: [200, 340], to: [260, 340] }] };
     const c = await cropDrawings({ shoot: async () => ({ png: page(800, 600), finalUrl: "", probes: {} }), screenUrl: () => "u", dir }, "a.html", [mark]);
-    const img = PNG.sync.read(readFileSync(c.drawings[0]!.image!));
+    const img = PNG.sync.read(readFileSync(c.shapes[0]!.drawing!.image!));
     // The crop starts at 196-16=180, 296-16=280.
     const px = (x: number, y: number) => Array.from(img.data.subarray(((y - 280) * img.width + (x - 180)) * 4, ((y - 280) * img.width + (x - 180)) * 4 + 3));
     const purple = [0xbf, 0x5a, 0xf2];
@@ -93,18 +77,6 @@ describe("server/drawings.ts", () => {
     expect(px(196, 320)).toEqual([0xff, 0xff, 0xff]);
   });
 
-  it("show_screen's result leaves strokes out and keeps arrows and their elements", async () => {
-    const mark: DrawingShape = { kind: "mark", x: 0, y: 0, w: 20, h: 20, width: 800, note: "n", elements: ["#a"], strokes: [[[1, 1], [9, 9]]], arrows: [{ from: [1, 1], to: [19, 19], fromElement: "#a", toElement: "#b" }] };
-    const outcome = { status: "sent" as const, file: "a.html", result: { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [], message: "", drawings: [mark] } };
-    const withCrops = await screenToolContent(outcome, async (_f, s) => ({ drawings: s, images: [] }));
-    const textOnly = await screenToolContent(outcome);
-    for (const content of [withCrops, textOnly]) {
-      const sent = JSON.parse((content[0] as { text: string }).text).result.drawings[0];
-      expect(sent.strokes).toBeUndefined();
-      expect(sent.arrows).toEqual([{ from: [1, 1], to: [19, 19], fromElement: "#a", toElement: "#b" }]);
-      expect(sent.kind).toBe("mark");
-    }
-  });
 
   it("caps: marks are checked and capped at 200 points per stroke and 12 strokes and arrows", () => {
     const mark = (over: Record<string, unknown> = {}) => ({ kind: "mark", x: 0, y: 0, w: 10, h: 10, width: 800, note: "", elements: [], strokes: [[[1, 1], [2.4, 2]]], arrows: [], ...over });

@@ -120,24 +120,3 @@ export function findScreens(roots: string[], sessionId: string): FoundScreens {
   return { screens, pending: screens.some((s) => s.waiting) };
 }
 
-/** What Claude gets when the user answers a restored screen: no show_screen call is waiting for it. */
-/** The chat message that carries the answer to a screen shown with `wait: false`. */
-export function detachedAnswerText(file: string, result: unknown, combined?: string): string {
-  return [
-    `The user answered screen \`${file}\`, which you showed with \`wait: false\`:`,
-    "",
-    "```json",
-    JSON.stringify(combined ? { result, combined } : result, null, 2),
-    "```",
-  ].join("\n");
-}
-
-export function restoredAnswerText(file: string, result: unknown): string {
-  return [
-    `The user answered screen \`${file}\`. It was shown before vc stopped, so the answer comes as this message instead of a show_screen result:`,
-    "",
-    "```json",
-    JSON.stringify(result, null, 2),
-    "```",
-  ].join("\n");
-}

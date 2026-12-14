@@ -4,7 +4,7 @@ import { liveWhyBySource, liveWhyCandidates } from "../decisions/live-why.js";
 import { checkAnnotation, LIVE_MAX_ANNOTATIONS, type LiveAnnotation, type LiveDrawing } from "../../shared/live-protocol.js";
 import { checkLiveUrl, loopbackKey, type RouteGate } from "../live/live-proxy.js";
 import { LIVE_MAX_CROPS, liveNotesText } from "../live/live-notes.js";
-import type { CroppedDrawings } from "../screens/drawings.js";
+import { notCropped, type CroppedDrawings } from "../screens/drawings.js";
 import { checkImages } from "./caps.js";
 import { AGENT_STOPPED, replyError, type HubCore } from "./hub-core.js";
 import type { Client } from "./hub-types.js";
@@ -203,13 +203,11 @@ export class LiveController {
         const wanted = at.slice(0, LIVE_MAX_CROPS - images.length);
         if (!wanted.length) break;
         const shapes = wanted.map((i) => (items[i] as Extract<LiveAnnotation, { kind: "draw" }>).drawing);
-        const c = await deps.crop(url, shapes).catch((e: Error) => ({ drawings: shapes, images: [] as string[], error: e.message }));
+        const c = await deps.crop(url, shapes).catch((e: Error) => notCropped(shapes, e.message));
         if (c.error) cropError = c.error;
-        // cropDrawings returns images only for the shapes that got one, in order; `image` marks them.
-        let next = 0;
-        c.drawings.forEach((d, k) => {
-          if (!("image" in d) || next >= c.images.length) return;
-          images.push({ mimeType: "image/png", data: c.images[next++]! });
+        c.shapes.forEach((s, k) => {
+          if (!s.png) return;
+          images.push({ mimeType: "image/png", data: s.png });
           imageOf[wanted[k]!] = images.length;
         });
       }

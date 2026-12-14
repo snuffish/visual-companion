@@ -46,6 +46,18 @@ describe("show_screen with wait: false", () => {
     expect(sent[0]).toContain('"message": "looks right"');
   });
 
+  it("a drawn box on the answer brings its crop as an image, and strokes stay out of the text", async () => {
+    const { hub, t } = setup();
+    const images: unknown[] = [];
+    hub.attachAgent({ send: (_text: string, _runId?: string, imgs?: unknown[]) => void images.push(...(imgs ?? [])), interrupt: async () => {}, close: () => {}, sessionId: "s1" } as AgentLike);
+    hub.configure({ cropScreen: async (_f, s) => ({ shapes: s.map((d) => ({ drawing: { ...d, image: "/x/board-1.png" }, png: "QUJD" })) }) });
+    await hub.screens.show("board.html", "<p>x</p>", undefined, { wait: false });
+    const drawing = { kind: "mark", x: 0, y: 0, w: 20, h: 20, width: 800, note: "n", elements: ["#a"], strokes: [[[1, 1], [9, 9]]], arrows: [] };
+    hub.handle(t, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"], drawings: [drawing] } });
+    await expect.poll(() => images.length).toBe(1);
+    expect(images[0]).toEqual({ mimeType: "image/png", data: "QUJD" });
+  });
+
   it("an answer sent while a turn runs is queued after that turn: the turn's text stays before it", async () => {
     const { hub, t, sent } = setup();
     await hub.screens.show("board.html", "<p>x</p>", undefined, { wait: false });

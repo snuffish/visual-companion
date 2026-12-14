@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 import { CAPS, type ImageInput } from "../../shared/protocol.js";
 import { GENERATED_SCREEN } from "../decisions/contract.js";
 import type { SessionFiles } from "../session/session-files.js";
-import type { DrawingShape } from "./drawings.js";
+import { answerContent, toCliFiles } from "./answer.js";
 import type { ScreenBroker, ToolDeps } from "./show-screen.js";
 
 /** What `vc show` posts to `POST /api/show`. Images are in the order the HTML names them. */
@@ -116,19 +116,10 @@ export async function cliShow(deps: CliShowDeps, body: unknown, signal: AbortSig
   try {
     const o = await outcome;
     if (o.status !== "sent") return { status: o.status, file: o.file };
-    const { images: pasted = [], ...sent } = o;
-    let result = sent.result;
-    let drawingImages: string | undefined;
-    const shapes = result.drawings;
-    if (shapes?.length) {
-      const c = deps.drawings ? await deps.drawings(sent.file, shapes).catch((e: Error) => ({ drawings: shapes, images: [], error: e.message })) : { drawings: shapes, images: [] };
-      if ("error" in c && c.error) drawingImages = `not made: ${c.error}`;
-      // Pen strokes are in the crop; their point lists would only be noise.
-      result = { ...result, drawings: c.drawings.map(({ strokes: _strokes, ...d }: DrawingShape) => d) };
-    }
-    const stem = sent.file.replace(/\.html$/, "");
-    const pastedImages = pasted.map((p: ImageInput, i) => files.writeFile(`${stem}-pasted-${i + 1}.${PASTED_EXT[p.mimeType] ?? "png"}`, Buffer.from(p.data, "base64")));
-    return { ...sent, result, ...(drawingImages ? { drawingImages } : {}), ...(pastedImages.length ? { pastedImages } : {}) };
+    const stem = o.file.replace(/\.html$/, "");
+    return toCliFiles(await answerContent(o, deps.drawings), (pasted: ImageInput[]) =>
+      pasted.map((p, i) => files.writeFile(`${stem}-pasted-${i + 1}.${PASTED_EXT[p.mimeType] ?? "png"}`, Buffer.from(p.data, "base64"))),
+    );
   } finally {
     signal.removeEventListener("abort", onAbort);
     const left = (WAITING.get(broker) ?? 1) - 1;

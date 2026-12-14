@@ -1,15 +1,17 @@
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { Kbd } from "../chrome/Hotkeys";
 import { DrawTools, type DrawToolSpec } from "./DrawTools";
 import { TokensPanel } from "./TokensPanel";
 import { isOptionsLayout, OptionsLayouts, saveOptionsLayout, savedOptionsLayout, ViewWidths, ZoomControl, type OptionsLayout } from "./ZoomControl";
 import { LIVE_KEY } from "./LivePane";
 import { CAPS, type ScreenCard, type Verdict } from "../../shared/protocol";
-import { DRAW_TOOLS, QUOTE_MAX, type TokenInfo, frameKeyEvent, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
+import { QUOTE_MAX, frameKeyEvent, type DrawTool, type ParentMsg } from "../../shared/frame-protocol";
+import type { Collected } from "../../shared/frame-session";
 import type { QuoteSelection } from "../chat/Quote";
-import { loadScreenDraft, saveScreenDraft } from "../state/screen-draft";
+import { useFrameSession } from "../frame/use-frame-session";
+import { screenDraftStore } from "../state/screen-draft";
 import { PHONE_QUERY, useMediaQuery } from "../state/useMediaQuery";
 import { pad, topicOf } from "../state/screen-topics";
 import { SHEET_KEY } from "../chrome/pane-keys";
@@ -17,8 +19,7 @@ import { ContactStrip, type ScreenBrowse } from "./ContactStrip";
 import { ContactSheet, sheetTitle } from "./ContactSheet";
 import { ScreenFinder } from "./ScreenFinder";
 
-/** What Send collects: the picks, and the combined markup when the user looked at a mixed pick combined. */
-export type Collected = ScreenState & { combined?: string };
+export type { Collected };
 
 export type ScreenPaneHandle = {
   /** Decide, defer or delegate: what the user chose next to Send. */
@@ -37,18 +38,11 @@ import { ACCEPT_KEY } from "../chrome/pane-keys";
 /** The pane's own key (src/web/chrome/pane-keys.ts). */
 export { ACCEPT_KEY };
 
-/** What the user has put on a screen, to tell a touched one from a fresh one (ranks and sliders start set). */
-function inputSig(s: ScreenState): string {
-  return JSON.stringify([s.choices, s.fields, s.ranks, s.sliders, s.comments.length, s.drawings?.length ?? 0, s.edits?.length ?? 0, s.tokens ?? null, s.mix ?? null, s.scores ?? null]);
-}
-
 const NOTE_PLACEHOLDERS: Record<Verdict, string> = {
   decide: "Optional message about the whole screen…",
   defer: "Why wait, and until when…",
   delegate: "Who should decide, and what they need to know…",
 };
-
-const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
 
 type Props = {
   screen: ScreenCard;
@@ -160,18 +154,6 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   // Read through a ref: the handler changes every render, the message listener should not.
   const frameKey = useRef(onFrameKey);
   frameKey.current = onFrameKey;
-  const last = useRef<ScreenState>(EMPTY);
-  /** The input as the screen came up (or as Claude carried it over): dirty means it changed since. */
-  const baseline = useRef<string | null>(null);
-  /** The next state report answers a carry-over restore: it is the baseline, not the user's work. */
-  const echo = useRef(false);
-  const waiters = useRef<((s: Collected) => void)[]>([]);
-  const [summary, setSummary] = useState("Nothing picked yet");
-  const [commentMode, setCommentMode] = useState(false);
-  const [drawMode, setDrawMode] = useState(false);
-  const [editMode, setEditMode] = useState(false);
-  /** The screen's design tokens, as the frame last reported them. */
-  const [tokens, setTokens] = useState<TokenInfo[]>([]);
   /** Viewport preset (null: fit the pane) and theme; they stay as set from one screen to the next. */
   const [viewWidth, setViewWidth] = useState<number | null>(null);
   const [dark, setDark] = useState(false);
@@ -190,110 +172,21 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
-  /** The frame offers Accept recommended (a recommendation, and no required field, rank or slider). */
-  const [acceptable, setAcceptable] = useState(false);
-  /** The screen marks text `data-editable`: the frame says so once it is loaded. */
-  const [editable, setEditable] = useState(false);
-  /** The Draw mode tool; kept when Draw mode ends, as the frame keeps it. */
-  const [drawTool, setDrawTool] = useState<DrawTool>("box");
   /** Decide now (the default), defer the decision, or ask someone else to make it. */
   const [verdict, setVerdict] = useState<Verdict>("decide");
-  const [note, setNote] = useState("");
-  /** No state from this frame yet: its first report is where saved picks go back in. */
-  const fresh = useRef(true);
-  const draft = useRef(draftKey);
-  draft.current = preview || sent ? undefined : draftKey;
-  const noteRef = useRef(note);
-  noteRef.current = note;
-  const carry = useRef(screen.carry);
-  carry.current = screen.carry;
-  /** The earlier version whose picks were put back on this screen, for the header. */
-  const [carriedFrom, setCarriedFrom] = useState<string | null>(null);
+  /** Set while the screen waits for the user: picks and the note are saved under it and put back after a reload. */
+  const drafts = useMemo(() => (draftKey && !preview && !sent ? screenDraftStore(draftKey) : undefined), [draftKey, preview, Boolean(sent)]);
 
-  useEffect(() => {
-    fresh.current = true;
-    baseline.current = null;
-    echo.current = false;
-    setCarriedFrom(null);
-    last.current = EMPTY;
-    setSummary("Nothing picked yet");
-    setCommentMode(false);
-    setDrawMode(false);
-    setEditMode(false);
-    setEditable(false);
-    setAcceptable(false);
-    setTokens([]);
-    setDrawTool("box");
-    setVerdict("decide");
-    setNote("");
-    setLayout(savedOptionsLayout());
-    askedTaken.current = false;
-  }, [screen.id]);
-
-  // Claude updated the open screen in place (update_screen): the frame reloads, and its first report
-  // puts the saved picks back, as after a page reload.
-  const rev = screen.rev ?? 0;
-  useEffect(() => {
-    if (rev) fresh.current = true;
-  }, [rev]);
-
-  const post = (m: ParentMsg) => frame.current?.contentWindow?.postMessage(m, screenOrigin(screen.url));
-
-  useEffect(() => {
-    if (draft.current && !fresh.current) saveScreenDraft(draft.current, { state: last.current, note });
-  }, [note]);
-
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      const m = screenMessage(e, frame.current?.contentWindow, screenOrigin(screen.url));
-      if (!m) return;
-      if (m.type === "state" || m.type === "collected") {
-        last.current = m.state;
-        setSummary(m.summary);
-        if (m.type === "state" && (baseline.current === null || echo.current)) {
-          baseline.current = inputSig(m.state);
-          echo.current = false;
-        }
-        const key = draft.current;
-        if (key && m.type === "state") {
-          const fresh0 = fresh.current;
-          const saved = fresh0 ? loadScreenDraft(key) : null;
-          fresh.current = false;
-          const from = carry.current?.from;
-          if (saved) {
-            // The frame answers with a state report of its own, which is saved then.
-            post({ vc: "parent", type: "restore", state: saved.state, ...(from ? { from } : {}) });
-            last.current = saved.state;
-            if (saved.note) setNote(saved.note);
-            if (from && saved.state.comments.some((c) => c.carried)) setCarriedFrom(from);
-          } else if (fresh0 && carry.current) {
-            // A new version of a screen: it starts from what the user sent on the earlier one.
-            const state: ScreenState = { ...carry.current.state };
-            echo.current = true;
-            post({ vc: "parent", type: "restore", state, from: carry.current.from, carried: true });
-            last.current = state;
-            setCarriedFrom(carry.current.from);
-          } else saveScreenDraft(key, { state: m.state, note: noteRef.current });
-        }
-        if (m.type === "collected") for (const w of waiters.current.splice(0)) w(typeof m.combined === "string" ? { ...m.state, combined: m.combined } : m.state);
-      } else if (m.type === "comment-mode") setCommentMode(m.on);
-      else if (m.type === "draw-mode") {
-        setDrawMode(m.on === true);
-        if ((DRAW_TOOLS as readonly unknown[]).includes(m.tool)) setDrawTool(m.tool!);
-      } else if (m.type === "tokens") {
-        if (Array.isArray(m.tokens)) setTokens(m.tokens.filter((t) => t && typeof t.name === "string" && typeof t.value === "string" && typeof t.initial === "string").slice(0, 50));
-      } else if (m.type === "edit-mode") {
-        setEditMode(m.on === true);
-        if (typeof m.available === "boolean") setEditable(m.available);
-        if (m.on) {
-          setCommentMode(false);
-          setDrawMode(false);
-        }
-      } else if (m.type === "layout") {
+  const { session, snap } = useFrameSession({
+    frame,
+    url: screen.url,
+    drafts,
+    carry: screen.carry,
+    // What the frame session does not own: the layout it asks for, keys, the click path and selected text.
+    onOther: (m) => {
+      if (m.type === "layout") {
         if (!askedTaken.current && isOptionsLayout(m.layout)) setLayout(m.layout);
         askedTaken.current = true;
-      } else if (m.type === "accept") {
-        setAcceptable(m.available === true);
       } else if (m.type === "key") {
         const ev = frameKeyEvent(m);
         if (ev) frameKey.current?.(ev);
@@ -306,70 +199,43 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
         const z = zoomRef.current;
         onSelection?.({ text: m.text.slice(0, QUOTE_MAX), x: box.left + (r.x + r.w / 2) * z, y: box.top + r.y * z, source: "screen", file: screen.file });
       }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [onEvent, onSelection, screen.file, screen.url, preview]);
+    },
+  });
+  const { summary, commentMode, drawMode, editMode, drawTool, tokens, editable, acceptable, carriedFrom, note } = snap;
+  const setNote = session.setNote.bind(session);
 
-  /** Asks the frame for its state and waits for the answer; `onTimeout` (read when the wait ends) stands in when it stays silent. */
-  const ask = <T,>(message: ParentMsg, pick: (s: Collected) => T, onTimeout: () => T) =>
-    new Promise<T>((resolve) => {
-      const timer = setTimeout(() => {
-        waiters.current = waiters.current.filter((w) => w !== done);
-        resolve(onTimeout());
-      }, 1500);
-      const done = (s: Collected) => {
-        clearTimeout(timer);
-        resolve(pick(s));
-      };
-      waiters.current.push(done);
-      post(message);
-    });
+  useEffect(() => {
+    session.reset();
+    setVerdict("decide");
+    setLayout(savedOptionsLayout());
+    askedTaken.current = false;
+  }, [screen.id, session]);
+
+  // Claude updated the open screen in place (update_screen): the frame reloads, and its first report
+  // puts the saved picks back, as after a page reload.
+  const rev = screen.rev ?? 0;
+  useEffect(() => {
+    if (rev) session.reload();
+  }, [rev, session]);
+
+  const post = (m: ParentMsg) => session.post(m);
 
   useImperativeHandle(ref, () => ({
-    collect: () => ask({ vc: "parent", type: "collect" }, (s) => s, () => last.current),
-    note: () => note.trim(),
+    collect: () => session.collect(),
+    note: () => session.snapshot().note.trim(),
     verdict: () => verdict,
-    dirty: () => Boolean(note.trim()) || (baseline.current !== null && inputSig(last.current) !== baseline.current),
-    accept: () => (acceptable ? ask<Collected | null>({ vc: "parent", type: "accept-recommended" }, (s) => (s.acceptedDefault ? s : null), () => null) : Promise.resolve(null)),
+    dirty: () => session.dirty(),
+    accept: () => session.accept(),
   }));
 
-  const toggleComments = () => {
-    const on = !commentMode;
-    setCommentMode(on);
-    if (on) {
-      setDrawMode(false);
-      setEditMode(false);
-    }
-    post({ vc: "parent", type: "comment-mode", on });
-  };
-  const toggleDraw = () => {
-    const on = !drawMode;
-    setDrawMode(on);
-    if (on) {
-      setCommentMode(false);
-      setEditMode(false);
-    }
-    post({ vc: "parent", type: "draw-mode", on, tool: drawTool });
-  };
+  const toggleComments = () => session.toggleMode("comment");
+  const toggleDraw = () => session.toggleMode("draw");
+  const toggleEdit = () => session.toggleMode("edit");
+  const pickTool = (tool: DrawTool) => session.pickTool(tool);
   const postView = () => post({ vc: "parent", type: "view", width: viewWidth, dark, ...(layout !== "rows" ? { layout } : {}) });
   // The frame hears the view when it loads (onLoad) and on every change here.
   useEffect(() => postView(), [viewWidth, dark, layout]);
   const setToken = (name: string, value: string | null) => post({ vc: "parent", type: "set-token", name, value });
-
-  const toggleEdit = () => {
-    const on = !editMode;
-    setEditMode(on);
-    if (on) {
-      setCommentMode(false);
-      setDrawMode(false);
-    }
-    post({ vc: "parent", type: "edit-mode", on });
-  };
-  const pickTool = (tool: DrawTool) => {
-    setDrawTool(tool);
-    post({ vc: "parent", type: "draw-mode", on: true, tool });
-  };
   // The frame handles these keys itself (src/runtime/index.ts), so they are labels here, not app hotkeys.
   const TOOL_BUTTONS: DrawToolSpec[] = [
     { tool: "box", label: "▭ Box", key: "B", title: "Drag a box over an area" },

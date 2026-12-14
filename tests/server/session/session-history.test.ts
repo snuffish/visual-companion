@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Contract } from "../../../src/server/decisions/contract.js";
-import { writeDecisions } from "../../../src/server/decisions/decisions.js";
+import { decisionLog } from "../../../src/server/decisions/decision-log.js";
 import { Hub, type Client } from "../../../src/server/session/hub.js";
 import { findContracts, findDecisionLines, lineage } from "../../../src/server/session/session-history.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
@@ -41,8 +41,7 @@ function restore(hub: Hub, files: SessionFiles, roots: string[], from: string) {
   hub.continueFrom(from);
   const chain = new Set(lineage(roots, from));
   hub.contracts.load(findContracts(roots, chain));
-  files.inherited = findDecisionLines(roots, chain, files.dir);
-  writeDecisions(files.dir, files.inherited);
+  decisionLog(files).continue({ lineage: chain, inherited: findDecisionLines(roots, chain, files.dir) });
 }
 
 describe("contracts and decisions across vc runs", () => {
@@ -118,9 +117,9 @@ describe("contracts and decisions across vc runs", () => {
     r.hub.setContext({ sessionId: X });
     r.hub.continueFrom(X);
     expect(lineage([root], X)).toEqual([X]);
-    r.files.inherited = [{ screen: "old.html" }];
+    decisionLog(r.files).continue({ lineage: [], inherited: [{ screen: "old.html" }] });
     r.hub.reset({ cwd: "/w", forkOf: null, sessionId: null });
-    expect(r.files.inherited).toEqual([]);
+    expect(decisionLog(r.files).lines("run")).toEqual([]);
   });
 
   it("lineage stops on a loop", () => {

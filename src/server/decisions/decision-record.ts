@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Contract, ContractStore } from "./contract.js";
-import { readResultsLog, type PickLine } from "./decisions.js";
+import { type PickLine } from "./decisions.js";
+import { decisionLog } from "./decision-log.js";
 import {
   activeRecords,
   loadRecords,
@@ -277,7 +278,7 @@ export async function saveDecision(d: SaveDeps, screen: string): Promise<string>
   // One card per save, before anything is written: may this save mark the earlier record superseded?
   const target = supersedeTarget(root, c);
   const supersede = target && (await d.confirm(SUPERSEDE_TOOL, `${describeRecord(target)} becomes superseded by the record this save writes.`)) ? target : null;
-  const lines = [...d.files.inherited, ...readResultsLog(d.files.dir)];
+  const lines = decisionLog(d.files).lines("run");
   const pick = ([...lines].reverse().find((l) => !("type" in l) && l.screen === screen) as PickLine | undefined) ?? null;
   const approved = [...lines].reverse().find((l) => l.type === "compare-approved" && l.screen === screen) ?? null;
   const date = (d.now ?? (() => new Date()))();

@@ -15,16 +15,28 @@ export type DrawingDeps = {
   dir: string;
   /** `page` for the user's live app (loopback only, through the page policy); screens are `mockup`. */
   kind?: ShotKind;
+  /** The crop files' name stem, `drawings/<stem>-<n>.png`; default the screen's file name without `.html`. */
+  stem?: string;
 };
 
+/** One drawn box and its crop: `png` is the base64 PNG, absent when none was made; `drawing.image` is then unset. */
+export type CroppedShape = { drawing: DrawingShape; png?: string };
+
 export type CroppedDrawings = {
-  /** The shapes, each with `image` set to its PNG's path where one was made. */
-  drawings: DrawingShape[];
-  /** Base64 PNGs, one per shape that got an image, in the same order. */
-  images: string[];
-  /** Why no images were made, when none were. */
+  /** One entry per shape asked for, in order: each box with its own crop where one was made. */
+  shapes: CroppedShape[];
+  /** Why no crops were made, when none were. */
   error?: string;
 };
+
+/** The shapes of a crop, each with `image` set to its PNG's path where one was made. */
+export const croppedDrawings = (c: CroppedDrawings): DrawingShape[] => c.shapes.map((s) => s.drawing);
+
+/** The base64 PNGs of a crop, in drawing order. */
+export const croppedImages = (c: CroppedDrawings): string[] => c.shapes.flatMap((s) => (s.png ? [s.png] : []));
+
+/** A crop that made nothing: the shapes unchanged, and why. */
+export const notCropped = (shapes: DrawingShape[], error: string): CroppedDrawings => ({ shapes: shapes.map((drawing) => ({ drawing })), error });
 
 /** Area around each box kept in the crop, so Claude sees what the box sits in. */
 const MARGIN = 16;
@@ -93,14 +105,13 @@ function crop(img: PNG, box: DrawingShape): PNG | null {
  * the screen as shown before they changed anything.
  */
 export async function cropDrawings(deps: DrawingDeps, file: string, shapes: DrawingShape[]): Promise<CroppedDrawings> {
-  if (!shapes.length) return { drawings: [], images: [] };
+  if (!shapes.length) return { shapes: [] };
   const url = deps.screenUrl(file);
-  if (!url) return { drawings: shapes, images: [], error: "the screen is no longer available" };
+  if (!url) return notCropped(shapes, "the screen is no longer available");
   const folder = join(deps.dir, "drawings");
-  const stem = file.replace(/\.html$/, "");
+  const stem = deps.stem ?? file.replace(/\.html$/, "");
   const shots = new Map<number, PNG>();
-  const drawings: DrawingShape[] = [];
-  const images: string[] = [];
+  const made: CroppedShape[] = [];
   try {
     for (const s of shapes) {
       const width = Math.min(2560, Math.max(320, s.width));
@@ -112,7 +123,7 @@ export async function cropDrawings(deps: DrawingDeps, file: string, shapes: Draw
       }
       const part = crop(img, s);
       if (!part) {
-        drawings.push(s);
+        made.push({ drawing: s });
         continue;
       }
       mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -121,11 +132,10 @@ export async function cropDrawings(deps: DrawingDeps, file: string, shapes: Draw
       const path = join(folder, `${stem}-${n}.png`);
       const png = PNG.sync.write(part);
       writeFileSync(path, png, { mode: 0o600 });
-      drawings.push({ ...s, image: path });
-      images.push(png.toString("base64"));
+      made.push({ drawing: { ...s, image: path }, png: png.toString("base64") });
     }
   } catch (e) {
-    return { drawings: shapes, images: [], error: (e as Error).message.split("\n")[0] };
+    return notCropped(shapes, (e as Error).message.split("\n")[0]!);
   }
-  return { drawings, images };
+  return { shapes: made };
 }

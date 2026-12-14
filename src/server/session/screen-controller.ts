@@ -6,11 +6,13 @@ import { insideProject, writeTargets, type EditInput } from "../agent/agent.js";
 import type { CardBroker } from "../agent/permissions.js";
 import { GENERATED_SCREEN, type ContractStore } from "../decisions/contract.js";
 import { saveDecision } from "../decisions/decision-record.js";
-import { readResultsLog } from "../decisions/decisions.js";
+import { decisionLog } from "../decisions/decision-log.js";
 import { renderExport, type ExportInput } from "../decisions/export.js";
 import { sessionRecords } from "../decisions/skill-records.js";
 import { mixGateReason, pendingMix } from "../decisions/mix-gate.js";
-import { detachedAnswerText, restoredAnswerText, type FoundScreens } from "../screens/screen-log.js";
+import { answerContent, composeAnswer, needsCrop, toMessage, type AnswerContent, type MessageKind } from "../screens/answer.js";
+import { croppedDrawings, croppedImages, notCropped } from "../screens/drawings.js";
+import type { FoundScreens } from "../screens/screen-log.js";
 import { combinedName, type BlockingOutcome, type ScreenBroker } from "../screens/show-screen.js";
 import { checkImages, checkScreenResult } from "./caps.js";
 import { compareNotesText } from "../screens/compare-notes.js";
@@ -23,8 +25,6 @@ import type { Client } from "./hub-types.js";
  * records, the session export, and the mixed-pick gate on edits.
  */
 export class ScreenController {
-  /** The sessions this run continues (restoreSession's lineage); their lines count for the mixed-pick gate. */
-  private lineageIds = new Set<string>();
   /** One screen diff at a time: each takes two headless screenshots. */
   private diffing = false;
   /** Screens whose decision record is being written: a second click waits for the first. */
@@ -36,13 +36,7 @@ export class ScreenController {
     private contracts: ContractStore,
     private cards: CardBroker,
   ) {
-    screens.onDetachedAnswer = (o) => {
-      if (o.status === "sent") this.hub.submit(detachedAnswerText(o.file, o.result, o.combined), undefined, o.images);
-    };
-  }
-
-  setLineage(ids: Iterable<string>): void {
-    this.lineageIds = new Set(ids);
+    screens.onDetachedAnswer = (o) => this.deliver("detached", o);
   }
 
   /**
@@ -55,11 +49,7 @@ export class ScreenController {
       const { files, context } = this.hub.opts;
       const targets = writeTargets(input.toolName, input.toolInput);
       if (!targets.length) return {};
-      const sessions = new Set(this.lineageIds);
-      if (files.session) sessions.add(files.session);
-      // A line with no session (written before one was known) counts as this lineage's, as skill-records.ts reads it.
-      const own = readResultsLog(files.dir).filter((l) => l.session === undefined || (typeof l.session === "string" && sessions.has(l.session)));
-      const mix = pendingMix([...files.inherited, ...own]);
+      const mix = pendingMix(decisionLog(files).lines("lineage"));
       if (!mix || !targets.some((t) => insideProject(t, context.cwd, [files.root]))) return {};
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: mixGateReason(mix, (name) => files.hasScreen(name)) } };
     } catch (e) {
@@ -116,10 +106,11 @@ export class ScreenController {
     if (!pasted.ok) throw new Error(pasted.error);
     let crops: string[] = [];
     let cropError: string | undefined;
-    if (drawings.length && this.hub.opts.cropScreen) {
-      const c = await this.hub.opts.cropScreen(afterCard.file, drawings).catch((e: Error) => ({ drawings, images: [] as string[], error: e.message }));
-      drawings = c.drawings;
-      crops = c.images;
+    const cropScreen = this.hub.opts.cropScreen;
+    if (drawings.length && cropScreen) {
+      const c = await cropScreen(afterCard.file, drawings).catch((e: Error) => notCropped(drawings, e.message));
+      drawings = croppedDrawings(c);
+      crops = croppedImages(c);
       cropError = c.error;
     }
     const text = compareNotesText(beforeCard.file, afterCard.file, comments, drawings, message, cropError);
@@ -173,7 +164,7 @@ export class ScreenController {
         session: this.hub.agent()?.sessionId ?? context.sessionId,
         date,
         screens,
-        lines: [...files.inherited, ...readResultsLog(files.dir)],
+        lines: decisionLog(files).lines("run"),
         contracts: this.contracts.all(),
         frameCss: frameCss?.() ?? "",
         contentDir: files.content,
@@ -229,7 +220,21 @@ export class ScreenController {
   }
 
   private answerRestored(o: BlockingOutcome): void {
+    this.deliver("restored", o);
+  }
+
+  /**
+   * An answer no tool call waits for goes to Claude as a chat message, with crops of the drawn boxes like
+   * a tool result has. With nothing to crop it goes at once; otherwise once the crops are made.
+   */
+  private deliver(kind: MessageKind, o: BlockingOutcome): void {
     if (o.status !== "sent") return;
-    this.hub.submit(restoredAnswerText(o.file, o.result), undefined, o.images);
+    const send = (c: AnswerContent) => {
+      const m = toMessage(kind, c);
+      this.hub.submit(m.text, undefined, m.images);
+    };
+    const crop = this.hub.opts.cropScreen;
+    if (!needsCrop(o, crop)) return send(composeAnswer(o));
+    void answerContent(o, crop).then(send);
   }
 }

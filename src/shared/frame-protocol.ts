@@ -104,6 +104,13 @@ export type FrameMsg =
   /** The layout the screen asks to open in (`data-layout` on an `.options`); sent when it loads, only when it asks. */
   | { vc: "screen"; type: "layout"; layout: OptionsLayoutName };
 
+/** The three modes a screen frame can be in. */
+export const FRAME_MODES = ["comment", "draw", "edit"] as const;
+export type FrameMode = (typeof FRAME_MODES)[number];
+
+/** One mode at a time: the modes that turn off when `mode` turns on. The frame, the pane and a `vc mcp` card all follow this. */
+export const exclusiveModes = (mode: FrameMode): FrameMode[] => FRAME_MODES.filter((m) => m !== mode);
+
 /** How a screen's options sit: one per row (as written), side by side reflowed, or side by side scaled. */
 export const OPTIONS_LAYOUTS = ["rows", "columns", "scaled"] as const;
 export type OptionsLayoutName = (typeof OPTIONS_LAYOUTS)[number];

@@ -2,7 +2,7 @@
 // It reports screen state to the parent with postMessage and nothing else.
 import "./frame.css";
 import "./overlay.css";
-import { DOUBLE_ESC_MS, DRAW_TOOLS, type DrawTool, type ParentMsg, type ScreenState } from "../shared/frame-protocol";
+import { DOUBLE_ESC_MS, DRAW_TOOLS, exclusiveModes, type DrawTool, type FrameMode, type ParentMsg, type ScreenState } from "../shared/frame-protocol";
 import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "../shared/limits";
 import { namedChoices, summaryParts } from "../shared/result-fields";
 import { installComments } from "./comments";
@@ -136,44 +136,41 @@ export function install(doc: Document, post: Post): Runtime {
   };
 
   const postEditMode = () => post({ vc: "screen", type: "edit-mode", on: edits.active(), available: edits.count() > 0 });
-  /** One mode at a time: turning one on turns the others off, and the pane hears of it. */
-  const leaveEditMode = () => {
-    if (!edits.active()) return;
-    edits.setActive(false);
-    postEditMode();
+  /** Each mode's way of turning itself off, so the pane hears of it as it expects. */
+  const leave: Record<FrameMode, () => void> = {
+    comment: () => {
+      if (!commenting) return;
+      setCommentMode(false);
+      post({ vc: "screen", type: "comment-mode", on: false });
+    },
+    draw: () => {
+      if (!draw.active()) return;
+      setDrawMode(false);
+      draw.postMode();
+    },
+    edit: () => {
+      if (!edits.active()) return;
+      edits.setActive(false);
+      postEditMode();
+    },
   };
+  /** One mode at a time (`exclusiveModes`): turning one on turns the others off, and the pane hears of it. */
+  const leaveOthers = (mode: FrameMode) => exclusiveModes(mode).forEach((m) => leave[m]());
 
   const setCommentMode = (on: boolean) => {
     commenting = on;
     doc.body.classList.toggle("vc-commenting", on);
-    if (on) leaveEditMode();
-    if (on && draw.active()) {
-      setDrawMode(false);
-      post({ vc: "screen", type: "draw-mode", on: false });
-    }
+    if (on) leaveOthers("comment");
   };
 
   const setDrawMode = (on: boolean, nextTool?: DrawTool) => {
     draw.setActive(on, nextTool);
-    if (on) leaveEditMode();
-    if (on && commenting) {
-      setCommentMode(false);
-      post({ vc: "screen", type: "comment-mode", on: false });
-    }
+    if (on) leaveOthers("draw");
   };
 
   const setEditMode = (on: boolean) => {
     edits.setActive(on);
-    if (edits.active()) {
-      if (commenting) {
-        setCommentMode(false);
-        post({ vc: "screen", type: "comment-mode", on: false });
-      }
-      if (draw.active()) {
-        setDrawMode(false);
-        draw.postMode();
-      }
-    }
+    if (edits.active()) leaveOthers("edit");
   };
 
   doc.addEventListener(

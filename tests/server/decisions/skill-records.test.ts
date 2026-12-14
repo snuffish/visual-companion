@@ -1,3 +1,4 @@
+import { decisionLog } from "../../../src/server/decisions/decision-log.js";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -64,14 +65,14 @@ describe("server/decisions/skill-records.ts", () => {
     saveSkillRecord(other, { skill: "debug", slug: "login", markdown: "another session" }, null, 20);
     // The second run continues s1: main.ts hands it s1's lines (findDecisionLines), not s9's.
     const second = run(root, "run-2", "s2");
-    second.inherited = readResultsLog(first.dir);
+    decisionLog(second).continue({ lineage: ["s1"], inherited: readResultsLog(first.dir) });
     expect(readSkillRecord(second, { skill: "debug", slug: "login" })).toMatchObject({ found: true, markdown: "h1 ruled out\n" });
     expect(sessionRecords(second).map((r) => r.markdown)).toEqual(["h1 ruled out\n"]);
     // A newer save in this run wins over the inherited one.
     saveSkillRecord(second, { skill: "debug", slug: "login", markdown: "h2 confirmed" }, null, 30);
     expect(readSkillRecord(second, { skill: "debug", slug: "login" })).toMatchObject({ found: true, markdown: "h2 confirmed\n" });
     // decisions.md names the earlier run's file relative to this folder, then the new one replaces it.
-    expect(renderDecisions(second.inherited, { dir: second.dir })).toContain("`../run-1/debug-login.md`");
+    expect(renderDecisions(decisionLog(second).lines("run").slice(0, 1), { dir: second.dir })).toContain("`../run-1/debug-login.md`");
   });
 
   it("ignores a skill-record line whose path is not <skill>-<slug>.md in a session folder", () => {

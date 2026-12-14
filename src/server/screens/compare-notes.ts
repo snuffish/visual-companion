@@ -1,4 +1,5 @@
 import type { ScreenResult } from "../../shared/protocol.js";
+import { arrowLines } from "./answer.js";
 
 type Comment = ScreenResult["comments"][number];
 type Drawing = NonNullable<ScreenResult["drawings"]>[number] & { image?: string };
@@ -18,7 +19,7 @@ export function compareNotesText(before: string, after: string, comments: Commen
     const shape = d.kind === "mark" ? "Marked" : "Boxed";
     const covers = d.elements.length ? `; covers ${d.elements.map((e) => `\`${e}\``).join(", ")}` : "";
     out.push(`${++n}. ${shape} an area ${Math.round(d.w)}×${Math.round(d.h)} px at (${Math.round(d.x)}, ${Math.round(d.y)})${d.note ? `: ${JSON.stringify(d.note)}` : ""}${covers}${d.image ? `; image ${++img} below` : ""}`);
-    for (const a of d.arrows ?? []) if (a.fromElement || a.toElement) out.push(`   - arrow: \`${a.fromElement ?? "?"}\` → \`${a.toElement ?? "?"}\``);
+    out.push(...arrowLines(d.arrows, "   "));
   }
   if (cropError) out.push("", `(The drawn areas could not be cropped: ${cropError}.)`);
   out.push("", `These are notes on a screen you showed, not an answer to it: when they call for changes, show a new version of it (show_screen with \`replaces: "${after}"\`).`);

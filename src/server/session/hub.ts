@@ -9,6 +9,7 @@ import { ScreenBroker } from "../screens/show-screen.js";
 import type { FoundScreens } from "../screens/screen-log.js";
 import { headSha } from "../util/git.js";
 import { ContractStore } from "../decisions/contract.js";
+import { decisionLog } from "../decisions/decision-log.js";
 import type { EditInput } from "../agent/agent.js";
 import type { HubCore } from "./hub-core.js";
 import { ScreenController } from "./screen-controller.js";
@@ -144,10 +145,6 @@ export class Hub {
     return this.contracts.stopCheck(input, this.tabs.size > 0);
   }
 
-  setLineage(ids: Iterable<string>): void {
-    this.screenCtl.setLineage(ids);
-  }
-
   /** The mixed-pick gate on project edits (ScreenController.onBeforeEdit). */
   onBeforeEdit(input: EditInput): SyncHookJSONOutput {
     return this.screenCtl.onBeforeEdit(input);
@@ -210,8 +207,7 @@ export class Hub {
     this.cards.cancelAll("The user switched to another session.");
     this.screens.cancel("switch");
     this.switcher.clear();
-    this.opts.files.inherited = [];
-    this.screenCtl.setLineage([]);
+    decisionLog(this.opts.files).reset();
     this.switcher.useSession(context.sessionId);
     this.contracts.clear();
     this.surfaces.clear();

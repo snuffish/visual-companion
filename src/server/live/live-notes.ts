@@ -1,4 +1,5 @@
 import type { LiveAnnotation, LiveDrawing, LiveElement } from "../../shared/live-protocol.js";
+import { arrowLines } from "../screens/answer.js";
 
 /** Drawn areas cropped per Send: each is an image block in the chat message. */
 export const LIVE_MAX_CROPS = 8;
@@ -43,7 +44,7 @@ export function liveNotesText(origin: string, items: LiveAnnotation[], message: 
       const img = images[i];
       const shape = a.drawing.kind === "mark" ? "Marked (pen or arrows)" : "Boxed";
       out.push(`${n} ${shape} an area on ${a.url}${note}`, `   - area: ${area(a.drawing)}${img ? `; image ${img} below` : ""}`);
-      for (const arrow of a.drawing.arrows ?? []) if (arrow.fromElement || arrow.toElement) out.push(`   - arrow: \`${arrow.fromElement ?? "?"}\` → \`${arrow.toElement ?? "?"}\``);
+      out.push(...arrowLines(a.drawing.arrows, "   "));
       if (a.elements.length) {
         out.push("   - elements in it:");
         for (const e of a.elements) out.push(...element(e, "     "));

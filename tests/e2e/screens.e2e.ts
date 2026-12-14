@@ -8,7 +8,7 @@ import { runShow } from "../../src/server/cli/show.js";
 import { readResultsLog } from "../../src/server/decisions/decisions.js";
 import { pendingMix } from "../../src/server/decisions/mix-gate.js";
 import { cropDrawings } from "../../src/server/screens/drawings.js";
-import { screenToolContent } from "../../src/server/screens/show-screen.js";
+import { outcomeToolResult } from "../../src/server/screens/answer.js";
 import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
 import { tempDir } from "../server/helpers.js";
 import { canRun, closeBrowser, frame, openApp, type App } from "./harness.js";
@@ -228,7 +228,7 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     const o = await outcome;
     const crop = (file: string, shapes: Parameters<typeof cropDrawings>[2]) =>
       cropDrawings({ shoot: app!.shoot, screenUrl: (f) => (hub.screens.idOf(f) ? server.screenUrl(hub.screens.idOf(f)!) : null), dir: files.dir }, file, shapes);
-    const content = await screenToolContent(o, crop);
+    const content = await outcomeToolResult(o, crop);
     const body = JSON.parse((content[0] as { text: string }).text);
     expect(body.result.drawings).toEqual([expect.objectContaining({ note: "make this calmer", elements: ["#target"], w: 220, h: 140, image: expect.stringMatching(/drawings\/draw-1\.png$/) })]);
     expect(content[1]).toMatchObject({ type: "image", mimeType: "image/png" });
@@ -268,7 +268,7 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     expect(mark!.strokes).toHaveLength(1);
     const crop = (file: string, shapes: Parameters<typeof cropDrawings>[2]) =>
       cropDrawings({ shoot: app!.shoot, screenUrl: (f) => (hub.screens.idOf(f) ? server.screenUrl(hub.screens.idOf(f)!) : null), dir: files.dir }, file, shapes);
-    const content = await screenToolContent(o, crop);
+    const content = await outcomeToolResult(o, crop);
     const body = JSON.parse((content[0] as { text: string }).text);
     expect(body.result.drawings[0].strokes).toBeUndefined();
     expect(body.result.drawings[0].arrows).toEqual([expect.objectContaining({ fromElement: "#a", toElement: "#b" })]);

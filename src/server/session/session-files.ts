@@ -89,9 +89,6 @@ export class SessionFiles {
 
   /** The Claude Code session the run is in now; stamped on every result and log line. */
   session: string | null = null;
-  /** Pick and compare lines from earlier runs of this session's chain, for `decisions.md`. */
-  inherited: Record<string, unknown>[] = [];
-
   private stamp(value: unknown): unknown {
     return this.session && value && typeof value === "object" && !Array.isArray(value) && !("session" in value) ? { ...value, session: this.session } : value;
   }

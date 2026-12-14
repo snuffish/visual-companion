@@ -1,10 +1,11 @@
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFrameSession } from "../frame/use-frame-session";
 import { Kbd } from "../chrome/Hotkeys";
 import { DrawTools, type DrawToolSpec } from "./DrawTools";
 import { CAPS, type ScreenCard } from "../../shared/protocol";
-import { DRAW_TOOLS, screenMessage, screenOrigin, type DrawTool, type ParentMsg, type ScreenState } from "../../shared/frame-protocol";
+import type { DrawTool, ScreenState } from "../../shared/frame-protocol";
 import type { DiffEntry } from "../state/state";
 import { earlierVersion, versionOf } from "../../shared/screen-versions";
 
@@ -100,22 +101,15 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
   const [mode, setMode] = useState<CompareMode>("side");
   const hotkeys = useAppHotkeys();
   const afterFrame = useRef<HTMLIFrameElement | null>(null);
-  const [notes, setNotes] = useState<ScreenState>(EMPTY);
-  const [commentMode, setCommentMode] = useState(false);
-  const [drawMode, setDrawMode] = useState(false);
-  const [tool, setTool] = useState<DrawTool>("box");
   const [note, setNote] = useState("");
   /** Bumped to load the newer screen again, clean, after Send. */
   const [reload, setReload] = useState(0);
-  const waiters = useRef<((s: ScreenState) => void)[]>([]);
-
-  const post = (m: ParentMsg) => afterFrame.current?.contentWindow?.postMessage(m, screenOrigin(after.url));
+  // The newer screen's frame: its comments and drawings are the notes; nothing is kept as a draft.
+  const { session, snap } = useFrameSession({ frame: afterFrame, url: after.url });
+  const { commentMode, drawMode, drawTool: tool } = snap;
+  const notes = useMemo(() => ({ ...EMPTY, comments: Array.isArray(snap.state.comments) ? snap.state.comments : [], ...(Array.isArray(snap.state.drawings) ? { drawings: snap.state.drawings } : {}) }), [snap.state]);
   // Another newer screen, or a clean reload: nothing annotated yet.
-  useEffect(() => {
-    setNotes(EMPTY);
-    setCommentMode(false);
-    setDrawMode(false);
-  }, [after.id, reload]);
+  useEffect(() => session.reset(), [after.id, reload, session]);
   const first = useRef(sentSignal);
   useEffect(() => {
     if (sentSignal === first.current) return;
@@ -123,39 +117,9 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
     setReload((n) => n + 1);
   }, [sentSignal]);
 
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      const m = screenMessage(e, afterFrame.current?.contentWindow, screenOrigin(after.url));
-      if (!m) return;
-      if (m.type === "state" || m.type === "collected") {
-        setNotes({ ...EMPTY, comments: Array.isArray(m.state.comments) ? m.state.comments : [], ...(Array.isArray(m.state.drawings) ? { drawings: m.state.drawings } : {}) });
-        if (m.type === "collected") for (const w of waiters.current.splice(0)) w(m.state);
-      } else if (m.type === "comment-mode") setCommentMode(m.on === true);
-      else if (m.type === "draw-mode") {
-        setDrawMode(m.on === true);
-        if ((DRAW_TOOLS as readonly unknown[]).includes(m.tool)) setTool(m.tool!);
-      }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [after.id, after.url]);
-
-  const toggleComments = () => {
-    const on = !commentMode;
-    setCommentMode(on);
-    if (on) setDrawMode(false);
-    post({ vc: "parent", type: "comment-mode", on });
-  };
-  const toggleDraw = () => {
-    const on = !drawMode;
-    setDrawMode(on);
-    if (on) setCommentMode(false);
-    post({ vc: "parent", type: "draw-mode", on, tool });
-  };
-  const pickTool = (t: DrawTool) => {
-    setTool(t);
-    post({ vc: "parent", type: "draw-mode", on: true, tool: t });
-  };
+  const toggleComments = () => session.toggleMode("comment");
+  const toggleDraw = () => session.toggleMode("draw");
+  const pickTool = (t: DrawTool) => session.pickTool(t);
   const summary = notesSummary(notes);
   const canSend = Boolean(onSend) && !disabled && (Boolean(summary) || note.trim().length > 0);
   /** A Send is waiting for the frame's answer: a second click or Enter before it lands sends nothing. */
@@ -164,19 +128,10 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
     if (!canSend || !onSend || sending.current) return;
     sending.current = true;
     // The frame's own state, asked for at Send; the last one it reported if it does not answer.
-    const done = (s: ScreenState) => {
+    void session.collect().then((s) => {
       sending.current = false;
       onSend({ ...EMPTY, comments: s.comments ?? [], ...(s.drawings?.length ? { drawings: s.drawings } : {}) }, note.trim());
-    };
-    const timer = setTimeout(() => {
-      waiters.current = [];
-      done(notes);
-    }, 1500);
-    waiters.current.push((s) => {
-      clearTimeout(timer);
-      done(s);
     });
-    post({ vc: "parent", type: "collect" });
   };
   if (sendRef) sendRef.current = send;
   useEffect(() => () => void (sendRef && (sendRef.current = null)), [sendRef]);

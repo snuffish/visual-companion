@@ -1,3 +1,4 @@
+import { decisionLog } from "../../../src/server/decisions/decision-log.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -764,15 +765,15 @@ describe("server/hub.ts mixed-pick gate", () => {
 
   it("inherited lines of the session lineage count, and so do this run's lines of a lineage session", () => {
     const { hub, files, project, edit, denied } = gate();
-    files.inherited = [{ screen: "layout.html", choices: ["b"], mix: { header: "c" }, session: OLD }];
+    decisionLog(files).continue({ lineage: [OLD], inherited: [{ screen: "layout.html", choices: ["b"], mix: { header: "c" }, session: OLD }] });
     expect(denied(edit(join(project, "a.ts")))).toBe(true);
-    files.inherited = [];
+    decisionLog(files).reset();
     // A line this run wrote under the session it continued (before a switch back, say).
     files.session = OLD;
     files.writeResult({ screen: "nav.html", mix: { menu: "a" } });
     files.session = S;
     expect(edit(join(project, "a.ts"))).toEqual({});
-    hub.setLineage([OLD]);
+    decisionLog(files).continue({ lineage: [OLD], inherited: [] });
     expect(denied(edit(join(project, "a.ts")))).toBe(true);
   });
 

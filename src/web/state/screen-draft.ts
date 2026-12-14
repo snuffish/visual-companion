@@ -1,7 +1,10 @@
 import type { ScreenState } from "../../shared/frame-protocol";
+import type { DraftStore, ScreenDraft } from "../../shared/frame-session";
 
-/** What the user did on a waiting screen so far, kept so a reload of the tab does not lose it. */
-export type ScreenDraft = { state: ScreenState; note: string };
+export type { ScreenDraft };
+
+/** The draft under `key` in this tab's session storage, as the frame session keeps it. */
+export const screenDraftStore = (key: string): DraftStore => ({ load: () => loadScreenDraft(key), save: (d) => saveScreenDraft(key, d) });
 
 const PREFIX = "vc.screen-draft.";
 

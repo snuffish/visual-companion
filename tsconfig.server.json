@@ -7,5 +7,5 @@
     "sourceMap": true
   },
   "include": ["src/server/**/*.ts", "src/shared/**/*.ts"],
-  "exclude": ["dist", "src/shared/frame-protocol.ts"]
+  "exclude": ["dist", "src/shared/frame-protocol.ts", "src/shared/frame-session.ts"]
 }
