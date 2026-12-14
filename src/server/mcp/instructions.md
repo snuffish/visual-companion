@@ -32,6 +32,6 @@ For a verdict per item (hypotheses, review threads, moves): one `<section id="<p
 
 ## Skills, records and decisions
 
-This server also offers vc's skills as prompts (`debug`, `explain`, `onboard`, `perf`, `postmortem`, `schema`, `suggest`, `testgap`, `triage`, `upgrade`): the user picks one in this host's prompt menu, and its text says how it runs here. `redesign` and `api` run only in vc's own app.
+This server also offers vc's skills as prompts (`circuit`, `debug`, `explain`, `onboard`, `perf`, `postmortem`, `schema`, `suggest`, `testgap`, `triage`, `upgrade`): the user picks one in this host's prompt menu, and its text says how it runs here. `redesign` and `api` run only in vc's own app.
 
 `save_skill_record({skill, slug, markdown})` saves a skill's notes for a later run; `read_skill_record({skill, slug})` reads the repository's latest one, whether vc or a host saved it. `why({path, line?})` names the decision records (`docs/decisions/`) that own a file: call it before you change a file a record may own.

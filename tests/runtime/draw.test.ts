@@ -307,6 +307,46 @@ describe("src/runtime: pen and arrow", () => {
     });
   });
 
+  describe("arrow ends on a schematic map (the /vc:circuit markup)", () => {
+    // A net chip strip, a lane with a part box holding pin rows, and the SVG net layer after them.
+    const MAP = `
+<main id="vc-screen">
+  <div class="nets"><span id="net-plus-3v3">+3V3</span><span id="net-sda">SDA</span></div>
+  <section id="l-mcu"><div id="n-u2"><b>U2</b><div id="n-u2--1">1 VDD</div><div id="n-u2--3">3 SDA</div></div></section>
+  <svg><line x1="200" y1="190" x2="200" y2="300"></line></svg>
+</main>`;
+    const rects: Record<string, Rect> = {
+      "#vc-screen": [0, 0, 1000, 800],
+      ".nets": [0, 0, 1000, 60],
+      "#net-plus-3v3": [20, 20, 60, 20],
+      "#net-sda": [100, 20, 60, 20],
+      "#l-mcu": [0, 100, 1000, 700],
+      "#n-u2": [20, 120, 300, 200],
+      "#n-u2 > b": [30, 125, 40, 20],
+      "#n-u2--1": [30, 150, 280, 30],
+      "#n-u2--3": [30, 190, 280, 30],
+      svg: [0, 0, 1000, 800],
+    };
+    const arrow = (from: [number, number], to: [number, number]) => {
+      const { rt, stroke } = fresh(MAP, rects);
+      rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "arrow" });
+      stroke(from, to);
+      return rt.state().drawings![0]!.arrows![0];
+    };
+
+    it("pin row to pin row names both pins", () => {
+      expect(arrow([40, 160], [40, 200])).toMatchObject({ fromElement: "#n-u2--1", toElement: "#n-u2--3" });
+    });
+
+    it("pin row to a net chip names the pin and the net", () => {
+      expect(arrow([40, 200], [120, 30])).toMatchObject({ fromElement: "#n-u2--3", toElement: "#net-sda" });
+    });
+
+    it("the part's title names the box, and the lane's gap names the lane", () => {
+      expect(arrow([40, 130], [700, 600])).toMatchObject({ fromElement: "#n-u2 > b", toElement: "#l-mcu" });
+    });
+  });
+
   it("a flat line comes back after a reload, as it was sent", () => {
     const a = fresh();
     a.rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "pen" });

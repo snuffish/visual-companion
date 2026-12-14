@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
  */
 
 /** Skills whose screens are cards a host can show: served as prompts. */
-export const HOST_SKILLS = ["debug", "explain", "onboard", "perf", "postmortem", "schema", "suggest", "testgap", "triage", "upgrade"] as const;
+export const HOST_SKILLS = ["circuit", "debug", "explain", "onboard", "perf", "postmortem", "schema", "suggest", "testgap", "triage", "upgrade"] as const;
 /**
  * Skills that need what only vc has: mockups, the build contract and Compare (`redesign`); the build
  * contract and its check board (`api`). Their prompts say to run them in vc.

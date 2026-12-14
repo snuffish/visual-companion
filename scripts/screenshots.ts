@@ -25,7 +25,8 @@ import { LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, tourCards } from "../t
 import * as testgap from "../tests/e2e/testgap-screens.js";
 import { CAUSES_REC, causesScreen, FACTORS, INCIDENT, TITLE, timelineEvents, timelineScreen } from "../tests/e2e/postmortem-screens.js";
 import { batches, CARD_INFO, packages, packagesPage, planScreen, type Outdated } from "../tests/e2e/upgrade-screens.js";
-import { CHANGES, CHANGES_WHY, changesScreen, LANES as SCHEMA_LANES, MAP_WHY as SCHEMA_WHY, mapScreen as schemaMap, TABLES } from "../tests/e2e/schema-screens.js";
+import { FINDINGS, FINDINGS_WHY, findingsScreen, fixtureModel, MAP_WHY as CIRCUIT_MAP_WHY, mapScreen as circuitMap } from "../tests/e2e/circuit-screens.js";
+import { CHANGES,CHANGES_WHY, changesScreen, LANES as SCHEMA_LANES, MAP_WHY as SCHEMA_WHY, mapScreen as schemaMap, TABLES } from "../tests/e2e/schema-screens.js";
 import { execFileSync } from "node:child_process";
 import { CHECK, IDEAS, IDEAS_WHY, ideasScreen } from "../tests/e2e/perf-screens.js";
 import { atPort, checkBoard, CHECKS, DESIGN_WHY, DESIGNS, FIRST_RUN, LABELS, optionsScreen, RESOURCE } from "../tests/e2e/api-screens.js";
@@ -1010,6 +1011,41 @@ const STAGES: Stage[] = [
       await page.mouse.move(session.x + session.width / 2, session.y + session.height + 70, { steps: 8 });
       await page.mouse.up();
       await frame.locator(".vc-box-note textarea").fill("The address belongs with the user");
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-circuit",
+    setup: (hub) => {
+      intro(hub, "/vc:circuit", "The board is on screen: one lane per sheet, one box per part with its pins and nets, signal nets as lines. Comment on a pin, or draw an arrow to propose a connection.", [
+        "Bash git ls-files | rg '\\.kicad_(pro|sch|pcb)$|\\.net$'",
+        "Bash node netlist.mjs board.net",
+      ]);
+      void hub.screens.show("circuit-board-map.html", circuitMap("The sensor board", fixtureModel(), CIRCUIT_MAP_WHY));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await page.getByRole("button", { name: /Comment/ }).click();
+      await frame.locator("#n-u1--3").click();
+      await frame.locator(".vc-comment textarea").fill("Is EN meant to float?");
+      await page.getByRole("button", { name: /Comment/ }).click();
+      // The comment scrolls U1 into view: go back up so the recommendation and the net chips show.
+      await frame.locator(".recommend").evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-circuit-findings",
+    setup: (hub) => {
+      intro(hub, "/vc:circuit", "Three findings are on screen, each with the pins and nets it rests on, its evidence and the risk of ordering as is. Nothing in KiCad changes: the agreed changes go in the record.");
+      void hub.screens.show("circuit-board-findings.html", findingsScreen(FINDINGS_WHY, FINDINGS));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="f1-do"]').click();
+      await frame.locator('[data-choice="f2-do"]').click();
+      await frame.locator('[data-choice="f3-do"]').click();
+      await frame.locator("#f1 .wf-title").scrollIntoViewIfNeeded();
       await page.mouse.move(100, 500);
     },
   },

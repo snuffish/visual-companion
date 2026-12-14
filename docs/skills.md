@@ -14,6 +14,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:postmortem <incident>`](#vcpostmortem) | Writing up an incident, blameless | A timeline, the causes you weighed, and actions with owners | No |
 | [`/vc:upgrade [<package>]`](#vcupgrade) | Bringing outdated dependencies up to date | Upgraded batches with green checks, and a record of what you pinned | Only the install commands on the plan you send |
 | [`/vc:schema [<area or table>]`](#vcschema) | Seeing the data model and planning a change to it | Changes you marked Do, Change or Drop, each with draft migration SQL and its risk | No, and it runs no migration |
+| [`/vc:circuit [<sheet, .kicad_pro or .net file>]`](#vccircuit) | Checking a KiCad schematic before you order the board | Findings you marked Do, Change or Drop, each with its pins, nets, evidence and risk | No |
 | [`/vc:perf <command>`](#vcperf) | Finding why a command, test or local URL is slow | A flame graph, ideas you marked, and the tries you kept with their gain | Only the diffs you mark Try; nothing committed |
 | [`/vc:api <route or resource>`](#vcapi) | Changing an HTTP API: paths, shapes, status codes | An agreed contract, and the build checked against it request by request | Yes, after the contract is agreed |
 
@@ -27,9 +28,9 @@ Every skill follows the same pattern as any other screen in vc (see [Screens](gu
 - **A recommendation on top.** Every screen that asks you to choose opens with Claude's pick and its cost, and tags that option **Recommended**. Picking another one is fine; `decisions.md` records whether you followed it.
 - **Defer and Ask someone else.** The menu next to **Send** leaves a question open. Claude lists it in chat as open, builds nothing that depends on it, and goes on with the rest.
 - **Your message counts.** The note beside **Send**, comments and drawings count as much as a chat message.
-- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`, `testgap-src-map.html`, `upgrade-plan-run.html`, `schema-all-map.html`, `perf-report-flame.html`), so `decisions.md` shows which page, area, PR, decision, bug, tour, folder, upgrade, data model or slow path each pick was for.
-- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade`, `/vc:schema`, `/vc:perf` and `/vc:api` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
-- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade`, `/vc:schema`, `/vc:perf` and `/vc:api` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
+- **Named screens.** Each skill starts its screen file names with what they are about (`settings-pains.html`, `explain-server-map.html`, `triage-42-p1.html`, `suggest-cart-totals.html`, `debug-cart-total-evidence.html`, `onboard-frontend-cart-tax-route.html`, `testgap-src-map.html`, `upgrade-plan-run.html`, `schema-all-map.html`, `circuit-board-map.html`, `perf-report-flame.html`), so `decisions.md` shows which page, area, PR, decision, bug, tour, folder, upgrade, data model, board or slow path each pick was for.
+- **A record of the run.** `/vc:redesign`, `/vc:explain`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade`, `/vc:schema`, `/vc:circuit`, `/vc:perf` and `/vc:api` end by saving a short note, `<skill>-<slug>.md` beside `decisions.md`: what you asked, what was decided and what is open. `decisions.md` lists these under **Records**, the export copies them after the screens, and **History**'s Decisions tab shows them under the repository's records. They are session notes, never written into the project.
+- **Run it again to resume.** `/vc:redesign`, `/vc:triage`, `/vc:debug`, `/vc:onboard`, `/vc:testgap`, `/vc:postmortem`, `/vc:upgrade`, `/vc:schema`, `/vc:circuit`, `/vc:perf` and `/vc:api` read `decisions.md` and their own record first, also from an earlier vc run of the same session, and skip what is already decided; `/vc:suggest` reads `decisions.md`. Claude says what it skipped.
 - **Mixed picks are shown first.** When you take a part from another option, press **Show combined** on your pick before you send and Claude goes straight on; otherwise it shows the combination before it builds anything. See [Mixed picks are shown before they are built](guide.md#mixed-picks-are-shown-before-they-are-built).
 
 ## /vc:redesign
@@ -241,6 +242,22 @@ Claude runs no install, update or script that was not on the plan you sent, read
 4. **After.** The map again with the **Do** changes applied, as a new version of the map screen.
 5. **Record.** `schema-<area>.md`: the schema sources read, and each change with its pick, note, draft SQL in order, the code that reads it and its risk. The draft SQL lives only there: writing it into the repo as a migration is a separate request. Run `/vc:schema` on the same area again and dropped changes stay out; changes the schema files now show are done.
 
+## /vc:circuit
+
+`/vc:circuit [<sheet, .kicad_pro or .net file>]` reviews a KiCad schematic before you order the board. It maps the parts as boxes in lanes with their pins and nets, then gives one card per finding. With a sheet name, it maps that sheet and shows the nets that leave it as chips. With a `.kicad_pro`, it picks that project when the repo has several. With a `.net` file exported from KiCad by hand, it reads that file. With no argument, it maps the whole board and says so. It edits no design file and orders nothing. It runs `kicad-cli` only on a copy of the design in a temp folder, so no file appears in your repo. When there is no KiCad project, or no `kicad-cli` and no `.net` file, it says so and stops.
+
+![The map of a 3.3 V sensor board: lanes power and mcu, parts as boxes with a row per pin, net chips above them, U1's EN row marked "not connected" and a comment on it](images/skill-circuit.png)
+
+1. **Read.** Claude finds the KiCad files, copies the project into a temp folder, and runs `kicad-cli` there for the netlist and the ERC report (and the board check, when there is a `.kicad_pcb`). A small script turns the netlist into JSON. Claude then checks that `git status` shows nothing new. ERC warnings about missing libraries on your machine get one line in chat, not a finding. No screen.
+2. **Map.** A recommendation names the two or three findings Claude would fix before ordering. One lane per sheet, or per block Claude names when there is one sheet. One box per part with its ref, value and footprint, and a row per pin with its number, name, type and net. A pin with no net says **not connected**. Net chips sit above the lanes; signal nets are lines up to 12 parts. Comment on a part, pin or net to question it; draw an arrow from one pin to another, or from a pin to a net chip, to propose a connection.
+3. **Findings.** One card per finding, from the ERC report, a checklist (floating inputs, decoupling, pull-ups, single-node nets, regulator load, board parity), your comments and your arrows.
+
+   ![Finding cards: f1 U1's EN pin is floating, f2 two IC power pins sharing one decoupling capacitor, f3 no pull-ups on SDA and SCL](images/skill-circuit-findings.png)
+
+   Each card has the finding in one line, the pins and nets it rests on, its evidence (**ERC**, **Netlist**, **Datasheet** or **Judgement**), the change in words, and the risk on four rows: spin, bodge, BOM and confidence. Pick **Do**, **Change** (say how in the note) or **Drop**.
+4. **After.** The map again with the **Do** changes applied, as a new version of the map screen: new parts as dashed boxes, new connections on their pin rows.
+5. **Record.** `circuit-<slug>.md`: the design files read, the `kicad-cli` version, the ERC counts by type, and each finding with its pick, note, evidence and change. Claude lists the **Do** changes as a checklist to work through in KiCad. Making them is your work. Run `/vc:circuit` on the same board again and dropped findings stay out; findings the netlist now shows fixed are done.
+
 ## /vc:perf
 
 `/vc:perf <command, test or local URL>` profiles what is slow, draws the profile as a flame graph, and tries the fixes you pick, measuring each. It runs no profile and changes no file that was not on a screen you sent, and it commits nothing.
@@ -293,6 +310,7 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `postmortem-<id>.md` | `/vc:postmortem` | The summary, timeline, causes with weights, and actions with owners; blameless |
 | `upgrade-plan.md` | `/vc:upgrade` | Per package: the verdict, the batch and its result; why a package is pinned |
 | `schema-<area>.md` | `/vc:schema` | The schema sources, and each change's pick, note, draft migration SQL and risk |
+| `circuit-<board>.md` | `/vc:circuit` | The design files and kicad-cli version read, the ERC counts, and each finding's pick, note, evidence and change in words |
 | `perf-<slug>.md` | `/vc:perf` | The profile command, the baseline, each idea's pick and sliders, each try's gain and whether it was kept |
 | `api-<slug>.md` | `/vc:api` | The design and mix, the agreed contract rows, each check with its result, accepted ✗ rows |
 
