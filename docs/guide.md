@@ -9,7 +9,7 @@ The images on this page come from `npm run docs:screenshots`, which runs the rea
 ```bash
 vc                                   # new session in the current folder
 vc --brief "Show me 3 header styles" # start with a first message (text, or a path to a file)
-vc --fork "$CLAUDE_CODE_SESSION_ID"  # continue the CLI session you are in, as a fork
+vc --fork "$CLAUDE_CODE_SESSION_ID"  # continue the session you are in as a copy; Back returns to it
 vc --continue                        # resume the last vc session of this folder, in place (--force after Back to CLI)
 vc --permission-mode acceptEdits     # default | acceptEdits | plan | auto
 vc --no-open --port 4321             # print the URL instead of opening a browser
@@ -291,5 +291,7 @@ To continue this session: cd ~/projects/shop-web && vc --continue
 ## Leaving
 
 **⟲ Back to CLI** denies anything still waiting, stops the turn and shows the `claude --resume` command that continues the session in a terminal.
+
+Started with `vc --fork`, vc runs a copy of your session and never writes to the original. **Back** returns to the original, not to the copy: vc writes `handback.md` in the session folder, with the copy's session id, the last pick, each build contract's state and file, the decision log and Claude's last reply, and prints one line that names it. When vc ran as a background job of that session, the line reaches it as soon as vc exits; otherwise copy the line from the hand-over page into the session. From the Claude desktop app, Back shows the original session where it is (`claude://code/continue`), so no second copy appears in the sidebar. `vc --back-to copy` hands over the copy instead; the original is then the older one.
 
 If you close the last tab, open approvals are denied and the screen is cancelled after 30 seconds. The server stops on its own after 4 hours idle.

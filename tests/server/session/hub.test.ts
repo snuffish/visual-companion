@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { Hub, type AgentLike, type Client, type SessionControl } from "../../../src/server/session/hub.js";
@@ -296,6 +296,55 @@ describe("server/hub.ts Back to CLI", () => {
     const h = await hub.backToCli();
     expect(openApp).not.toHaveBeenCalled();
     expect(h).toMatchObject({ returnTo: "cli", openedApp: false });
+  });
+
+  it("vc ran a copy: Back returns to the original, writes the hand-back note and opens the original in place", async () => {
+    const files = new SessionFiles(tempDir(), "s1");
+    const order: string[] = [];
+    const ORIG = "11111111-2222-3333-4444-555555555555";
+    const COPY = "99999999-8888-7777-6666-555555555555";
+    const hub = new Hub({
+      files,
+      context: { cwd: "/r", forkOf: ORIG, sessionId: null, returnTo: "desktop", origin: ORIG },
+      originApp: { sessionId: ORIG, url: `claude://code/continue?session=local_${ORIG}` },
+      screenUrl: (id) => `/cap/c/${id}`,
+      openApp: async (url) => {
+        order.push(`open ${url}`);
+        return true;
+      },
+    });
+    hub.attachAgent({ sessionId: COPY, send: vi.fn(), interrupt: vi.fn(async () => {}), close: () => order.push("close") });
+    void hub.screens.show("layout.html", "<p>x</p>");
+    const h = await hub.backToCli();
+    expect(order).toEqual(["close", `open claude://code/continue?session=local_${ORIG}`]);
+    expect(h).toMatchObject({ sessionId: ORIG, toOriginal: true, copyId: COPY, originalId: null, openedApp: true });
+    expect(h.command).toBe(`cd /r && claude --resume ${ORIG}`);
+    expect(h.handback?.path).toBe(join(files.dir, "handback.md"));
+    expect(h.handback?.message).toContain(h.handback!.path);
+    const note = readFileSync(h.handback!.path, "utf8");
+    expect(note).toContain(`copy of session ${ORIG}`);
+    expect(note).toContain(`Copy session: ${COPY}`);
+    expect(note).toContain("Screens shown: layout.html");
+    expect(statSync(h.handback!.path).mode & 0o777).toBe(0o600);
+  });
+
+  it("vc ran a copy and --back-to copy: hands over the copy as before, with no note", async () => {
+    const files = new SessionFiles(tempDir(), "s1");
+    const ORIG = "11111111-2222-3333-4444-555555555555";
+    const hub = new Hub({ files, context: { cwd: "/r", forkOf: ORIG, sessionId: null, origin: ORIG }, backTo: "copy", screenUrl: (id) => `/cap/c/${id}` });
+    hub.attachAgent({ sessionId: "99999999-8888-7777-6666-555555555555", send: vi.fn(), interrupt: vi.fn(async () => {}), close: vi.fn() });
+    const h = await hub.backToCli();
+    expect(h).toMatchObject({ sessionId: "99999999-8888-7777-6666-555555555555", toOriginal: false, copyId: null, handback: null, originalId: ORIG });
+    expect(existsSync(join(files.dir, "handback.md"))).toBe(false);
+  });
+
+  it("vc ran a copy but no turn yet: back to the original with no copy and no note", async () => {
+    const files = new SessionFiles(tempDir(), "s1");
+    const ORIG = "11111111-2222-3333-4444-555555555555";
+    const hub = new Hub({ files, context: { cwd: "/r", forkOf: ORIG, sessionId: null, returnTo: "desktop", origin: ORIG }, screenUrl: (id) => `/cap/c/${id}` });
+    hub.attachAgent({ sessionId: null, send: vi.fn(), interrupt: vi.fn(async () => {}), close: vi.fn() });
+    const h = await hub.backToCli();
+    expect(h).toMatchObject({ sessionId: ORIG, toOriginal: true, copyId: null, handback: null, appUrl: `claude://resume?session=${ORIG}` });
   });
 
   it("after hand-over, messages are refused", async () => {

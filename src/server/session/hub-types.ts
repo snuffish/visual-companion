@@ -1,7 +1,7 @@
 import type { UIMessage } from "@tanstack/ai";
 import type { Clock } from "../cli/lifecycle.js";
 import type { ShellFn } from "../agent/bash.js";
-import type { EffortLevel, ScreenResult, Handover, ImageInput, ModelOption, RateLimit, ScreenDiffResult, ServerMsg, SessionContext, SessionMatch, SessionSummary, UsageInfo, VcPermissionMode } from "../../shared/protocol.js";
+import type { BackTo, EffortLevel, ScreenResult, Handover, ImageInput, ModelOption, RateLimit, ScreenDiffResult, ServerMsg, SessionContext, SessionMatch, SessionSummary, UsageInfo, VcPermissionMode } from "../../shared/protocol.js";
 import type { SessionFiles } from "./session-files.js";
 
 /** One reading from the agent: fields to overwrite, and/or one rate-limit window. */
@@ -53,6 +53,13 @@ export type HubOptions = {
    * the OS took it. Absent: the page offers the link and the terminal command only.
    */
   openApp?: (url: string) => Promise<boolean>;
+  /** Which session Back hands over when vc runs a copy (context.origin set); default "original". */
+  backTo?: BackTo;
+  /**
+   * The desktop link that opens the session vc was started from where it already is (appContinueUrl),
+   * used while that session is the origin; absent: appResumeUrl.
+   */
+  originApp?: { sessionId: string; url: string } | null;
   /** Past sessions for the History panel. */
   history?: {
     list: () => Promise<SessionSummary[]>;

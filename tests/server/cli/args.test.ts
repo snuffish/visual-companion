@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { UsageError, missingBuild, parseArgs, readBrief, returnTargetOf } from "../../../src/server/cli/args.js";
+import { UsageError, missingBuild, originAppUrlOf, parseArgs, readBrief, returnTargetOf } from "../../../src/server/cli/args.js";
 import { tempDir } from "../helpers.js";
 
 const ID = "3f21c524-468e-4cbf-aa17-2f754f1e0709";
@@ -19,6 +19,7 @@ describe("server/args.ts vc", () => {
       doctor: false,
       permissionMode: null,
       returnTo: null,
+      backTo: null,
       dev: false,
       show: null,
       decisions: null,
@@ -37,6 +38,23 @@ describe("server/args.ts vc", () => {
     expect(returnTargetOf(null, { CLAUDE_CODE_ENTRYPOINT: "cli" })).toBe("cli");
     expect(returnTargetOf(null, {})).toBe("cli");
     expect(returnTargetOf("cli", { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" })).toBe("cli");
+  });
+
+  it("--back-to takes original or copy; absent it is null (the original)", () => {
+    expect(parseArgs(["--fork", "abc"]).backTo).toBeNull();
+    expect(parseArgs(["--fork", "abc", "--back-to", "copy"]).backTo).toBe("copy");
+    expect(parseArgs(["--back-to=original"]).backTo).toBe("original");
+    expect(() => parseArgs(["--back-to", "fork"])).toThrow(UsageError);
+  });
+
+  it("opens the original desktop session in place only when vc forks the session it was started from", () => {
+    const id = "11111111-2222-3333-4444-555555555555";
+    const env = { CLAUDE_CODE_SESSION_ID: id, CLAUDE_CODE_HOST_SESSION_ID: `local_${id}` };
+    expect(originAppUrlOf(id, env)).toBe(`claude://code/continue?session=local_${id}`);
+    expect(originAppUrlOf("99999999-8888-7777-6666-555555555555", env)).toBeNull();
+    expect(originAppUrlOf(id, { CLAUDE_CODE_SESSION_ID: id })).toBeNull();
+    expect(originAppUrlOf(id, { ...env, CLAUDE_CODE_HOST_SESSION_ID: "cse_x/../y" })).toBeNull();
+    expect(originAppUrlOf(null, env)).toBeNull();
   });
 
   it("--permission-mode takes the four safe modes and refuses bypassPermissions", () => {

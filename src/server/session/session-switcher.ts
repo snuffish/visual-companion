@@ -1,5 +1,5 @@
 import type { UIMessage } from "@tanstack/ai";
-import { appResumeUrl, type ClientMsg, type Handover, type SessionContext } from "../../shared/protocol.js";
+import { appResumeUrl, type BackTo, type ClientMsg, type Handback, type Handover, type SessionContext } from "../../shared/protocol.js";
 import { shellQuote } from "../util/shell-quote.js";
 import type { ScreenBroker } from "../screens/show-screen.js";
 import { promptText, SESSION_ID } from "./history.js";
@@ -15,21 +15,44 @@ export const RECORD_TYPES = new Set(["list-records", "open-record"]);
  * Back to where vc was started: the command that resumes the session in a terminal (or starts Claude
  * Code in the folder), and the link that opens it in the Claude desktop app. `openedApp` is set by the hub.
  */
-export function handoverFor(context: SessionContext, agentSession: string | null, resultPath: string): Handover {
+export function handoverFor(
+  context: SessionContext,
+  agentSession: string | null,
+  resultPath: string,
+  opts: HandoverOptions = {},
+): Handover {
   const { cwd, forkOf } = context;
-  const sessionId = agentSession ?? forkOf ?? "";
+  const backTo = opts.backTo ?? "original";
+  const own = agentSession ?? (forkOf ? null : context.sessionId);
+  const origin = backTo === "original" ? (context.origin ?? null) : null;
+  // To the original: vc's copy stays as it is; with no turn yet there is no copy to mention.
+  const sessionId = origin ?? own ?? forkOf ?? "";
+  const copyId = origin && own && own !== origin ? own : null;
   const command = sessionId ? `cd ${shellQuote(cwd)} && claude --resume ${sessionId}` : `cd ${shellQuote(cwd)} && claude`;
+  const appUrl = origin && opts.originAppUrl ? opts.originAppUrl : sessionId ? appResumeUrl(sessionId) : null;
   return {
     command,
     cwd,
     sessionId,
     resultPath,
-    originalId: sessionId && sessionId !== forkOf ? forkOf : null,
+    toOriginal: origin !== null,
+    originalId: !origin && sessionId && forkOf && sessionId !== forkOf ? forkOf : null,
+    copyId,
+    handback: copyId ? (opts.handback ?? null) : null,
     returnTo: context.returnTo ?? "cli",
-    appUrl: sessionId ? appResumeUrl(sessionId) : null,
+    appUrl,
     openedApp: false,
   };
 }
+
+export type HandoverOptions = {
+  /** Default "original". */
+  backTo?: BackTo;
+  /** The desktop link that opens the original session where it already is (appContinueUrl); else appResumeUrl. */
+  originAppUrl?: string | null;
+  /** The note written for the original session; kept only when there is a copy. */
+  handback?: Handback | null;
+};
 
 /** History, Resume, fork, new session and rewind, and which session this run's files belong to. */
 export class SessionSwitcher {

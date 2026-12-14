@@ -78,6 +78,21 @@ export class Transcript {
     this.trim();
   }
 
+  /** The text of the last assistant message that has any, for Back's hand-back note; null when there is none. */
+  lastAssistantText(): string | null {
+    const all = this.proc.getMessages();
+    for (let i = all.length - 1; i >= 0; i--) {
+      const m = all[i]!;
+      if (m.role !== "assistant") continue;
+      const text = m.parts
+        .map((p) => (p.type === "text" ? p.content : ""))
+        .join("")
+        .trim();
+      if (text) return text;
+    }
+    return null;
+  }
+
   /** Plain JSON, safe to send over the WebSocket. */
   snapshot(): unknown[] {
     return JSON.parse(JSON.stringify(this.proc.getMessages())) as unknown[];

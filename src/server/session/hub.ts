@@ -14,6 +14,7 @@ import type { HubCore } from "./hub-core.js";
 import { ScreenController } from "./screen-controller.js";
 import { SettingsController } from "./settings-controller.js";
 import { handoverFor, HISTORY_TYPES, RECORD_TYPES, SessionSwitcher } from "./session-switcher.js";
+import { writeHandback } from "./handback.js";
 import { RecordsView } from "./records-view.js";
 import { ChatController } from "./chat-controller.js";
 import { LiveController } from "./live-controller.js";
@@ -368,7 +369,8 @@ export class Hub {
   /**
    * Deny and cancel what is pending, interrupt the turn, then hand over to where vc was started: the
    * terminal, or the Claude desktop app, whose link is opened only after Claude Code has closed, since
-   * the app will not import a session another process is still writing.
+   * the app will not import a session another process is still writing. vc ran a copy of a session
+   * (`vc --fork`): by default Back returns to that original session, with a hand-back note of what the copy decided.
    */
   async backToCli(): Promise<Handover> {
     if (this.handover) return this.handover;
@@ -377,7 +379,26 @@ export class Hub {
     const cancelled = this.screens.cancel("back-to-cli");
     if (this.agent) await this.agent.interrupt();
     this.agent?.close();
-    const handover = handoverFor(this.opts.context, this.agent?.sessionId ?? null, this.opts.files.resultPath);
+    const agentSession = this.agent?.sessionId ?? null;
+    const app = this.opts.originApp;
+    const base = { backTo: this.opts.backTo, originAppUrl: app && app.sessionId === this.opts.context.origin ? app.url : null };
+    let handover = handoverFor(this.opts.context, agentSession, this.opts.files.resultPath, base);
+    if (handover.copyId) {
+      try {
+        const handback = writeHandback({
+          originalId: handover.sessionId,
+          copyId: handover.copyId,
+          dir: this.opts.files.dir,
+          resultPath: this.opts.files.resultPath,
+          screens: [...new Set(this.screens.history().map((s) => s.file))],
+          contracts: this.contracts.all(),
+          lastReply: this.transcript.lastAssistantText(),
+        });
+        handover = handoverFor(this.opts.context, agentSession, this.opts.files.resultPath, { ...base, handback });
+      } catch {
+        // The hand-over still goes to the original; only the note is missing.
+      }
+    }
     this.handover = handover;
     if (handover.returnTo === "desktop" && handover.appUrl && this.opts.openApp) {
       handover.openedApp = await this.opts.openApp(handover.appUrl).catch(() => false);

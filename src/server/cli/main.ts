@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent, editTarget, hasPluginCommands } from "../agent/agent.js";
-import { USAGE, UsageError, missingBuild, parseArgs, readBrief, returnTargetOf } from "./args.js";
+import { USAGE, UsageError, missingBuild, originAppUrlOf, parseArgs, readBrief, returnTargetOf } from "./args.js";
 import { startDevWatch } from "./dev.js";
 import { formatChecks, runChecks } from "./doctor.js";
 import { allDecisions, listRecords, latestDecisions, revokeRecord, runWhy } from "./decisions.js";
@@ -236,9 +236,16 @@ async function main(): Promise<number> {
   const askers = new AskerIndex();
   /** Where ⟲ Back hands over; it stays the same across session switches in this run. */
   const returnTo = returnTargetOf(args.returnTo);
+  /** Which session Back hands over when vc runs a copy: the original by default. */
+  const backTo = args.backTo ?? "original";
+  /** The session this run's copy came from; a fork from History changes it, a rewind or new session keeps it. */
+  let origin: string | null = startFork;
+  const originUrl = originAppUrlOf(args.fork);
   const hub = new Hub({
     files,
-    context: { cwd, forkOf: startFork, sessionId: startResume, returnTo, ...(startResume ? { resumed: true } : {}) },
+    context: { cwd, forkOf: startFork, sessionId: startResume, returnTo, origin, ...(startResume ? { resumed: true } : {}) },
+    backTo,
+    originApp: args.fork && originUrl ? { sessionId: args.fork, url: originUrl } : null,
     settings: { mode: args.permissionMode },
     screenUrl: (id) => server!.screenUrl(id),
     onClientsChanged: (n) => idle.setClients(n),
@@ -246,11 +253,16 @@ async function main(): Promise<number> {
     openApp: (url) => openAppLink(url),
     onHandover: (h) => {
       if (h.returnTo === "desktop" && h.appUrl) {
-        const how = h.openedApp ? "Opened it in the Claude app" : "Open it in the Claude app";
+        const what = h.toOriginal ? "the original session" : "it";
+        const how = h.openedApp ? `Opened ${what} in the Claude app` : `Open ${what} in the Claude app`;
         process.stdout.write(`\nHanded over. ${how}:\n  ${h.appUrl}\nor continue in a terminal:\n  ${h.command}\n`);
+      } else if (h.toOriginal) {
+        process.stdout.write(`\nHanded over. Go back to the session you started vc from (${h.sessionId.slice(0, 8)}); closed it? Run:\n  ${h.command}\n`);
       } else {
         process.stdout.write(`\nHanded over. Continue in your terminal:\n  ${h.command}\n`);
       }
+      // Started as a background job, this line reaches the original session when vc exits.
+      if (h.handback) process.stdout.write(`${h.handback.message}\n`);
       try {
         if (h.sessionId) markHandedOver(artifactRoot(h.cwd), h.sessionId);
       } catch {
@@ -355,7 +367,11 @@ async function main(): Promise<number> {
     process.stdout.write("Dev mode: src/web and src/runtime rebuild on save and the page reloads; restart vc for src/server changes.\n");
   }
   if (args.fork) {
-    process.stdout.write(`This app now continues session ${args.fork} as a fork. Stop using the original terminal session.\n`);
+    process.stdout.write(
+      backTo === "original"
+        ? `This app continues session ${args.fork} as a copy; the original is left as it was. ⟲ Back returns to it with a note of what was decided.\n`
+        : `This app now continues session ${args.fork} as a fork. Stop using the original terminal session.\n`,
+    );
   }
   if (cont) process.stdout.write(cont.note ? `${cont.note}\n` : `Resuming session ${cont.sessionId} in place.\n`);
   if (args.open && !openBrowser(server.url)) process.stdout.write("Open the URL above in your browser.\n");
@@ -596,6 +612,7 @@ async function main(): Promise<number> {
           // The fork still carries the whole conversation; only the visible history is missing.
         }
         // As with `vc --fork`: Claude Code already ran in that folder, so its settings are trusted.
+        origin = target.sessionId;
         next = { cwd: forkCwd, forkOf: target.sessionId, lockOn: target.sessionId, trusted: true, history, release, title: target.sessionId.slice(0, 8) };
       } else {
         const here = hub.context.cwd;
@@ -614,7 +631,7 @@ async function main(): Promise<number> {
         lockedId = next.lockOn ?? null;
       }
       const resumeId = next.resume && !next.resume.fork ? next.resume.id : null;
-      hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: resumeId, returnTo, ...(resumeId ? { resumed: true } : {}) }, next.history);
+      hub.reset({ cwd: next.cwd, forkOf: next.forkOf, sessionId: resumeId, returnTo, origin, ...(resumeId ? { resumed: true } : {}) }, next.history);
       // A fork from History may be another repo's session: vc show from there finds this app.
       runFile?.move(artifactRoot(next.cwd), next.cwd, gitCommonDir(next.cwd));
       // A fork or an in-place Resume continues that session: its screens come back, a waiting one waits again.

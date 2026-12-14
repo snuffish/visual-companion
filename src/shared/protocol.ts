@@ -145,6 +145,12 @@ export type RecordSummary = {
  */
 export type ReturnTarget = "cli" | "desktop";
 
+/**
+ * Which session Back hands over when vc runs a copy of one (`vc --fork`): the original, which vc's
+ * copy never wrote to, with a hand-back note of what was decided (the default); or the copy itself.
+ */
+export type BackTo = "original" | "copy";
+
 export type SessionContext = {
   cwd: string;
   forkOf: string | null;
@@ -153,17 +159,33 @@ export type SessionContext = {
   resumed?: boolean;
   /** Where vc was started from, so Back returns there. Absent: the terminal. */
   returnTo?: ReturnTarget;
+  /**
+   * The session vc was started to continue as a copy (`vc --fork <id>`, or a session forked from History):
+   * with BackTo "original", Back returns there. Null or absent: Back hands over the session vc runs.
+   */
+  origin?: string | null;
 };
+
+/** What Back leaves for the original session: a note file and the one-line message that points to it. */
+export type Handback = { path: string; message: string };
 
 export type Handover = {
   /** The terminal command; also the fallback when the app does not open. */
   command: string;
   cwd: string;
+  /** The session Back returns to. */
   sessionId: string;
   resultPath: string;
+  /** Back returns to the session vc was started to continue as a copy (BackTo "original"). */
+  toOriginal: boolean;
+  /** BackTo "copy": the original session, older than the copy, which the user should leave alone. */
   originalId: string | null;
+  /** BackTo "original": vc's own copy, kept with the app's conversation, which nobody continues by default. */
+  copyId: string | null;
+  /** BackTo "original" after vc's copy ran a turn: the note for the original session. */
+  handback: Handback | null;
   returnTo: ReturnTarget;
-  /** `claude://resume?session=<id>`: opens the session in the Claude desktop app; null with no session yet. */
+  /** Opens the session in the Claude desktop app (appResumeUrl or appContinueUrl); null with no session yet. */
   appUrl: string | null;
   /** vc asked the OS to open appUrl (returnTo desktop); false when it could not. */
   openedApp: boolean;
@@ -172,6 +194,17 @@ export type Handover = {
 /** The desktop app's deep link that imports a Claude Code session by id and opens it. */
 export function appResumeUrl(sessionId: string): string {
   return `claude://resume?session=${encodeURIComponent(sessionId)}`;
+}
+
+/** A desktop app session id (`CLAUDE_CODE_HOST_SESSION_ID`), the only kind `claude://code/continue` takes. */
+export const HOST_SESSION_ID = /^local_[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * The desktop app's deep link that opens one of its own sessions by its host id (`local_<id>`), without the
+ * transcript import the resume link runs (app.asar `claudeURLHandler`, `/continue` with `^local_[A-Za-z0-9-]{1,64}$`).
+ */
+export function appContinueUrl(hostSessionId: string): string {
+  return `claude://code/continue?session=${encodeURIComponent(hostSessionId)}`;
 }
 
 /** The button and dialog wording for a return target. */

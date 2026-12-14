@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CAPS, PERMISSION_MODES, type ReturnTarget, type VcPermissionMode } from "../../shared/protocol.js";
+import { CAPS, HOST_SESSION_ID, PERMISSION_MODES, appContinueUrl, type BackTo, type ReturnTarget, type VcPermissionMode } from "../../shared/protocol.js";
 
 export class UsageError extends Error {}
 
@@ -22,6 +22,8 @@ export type VcArgs = {
   permissionMode: VcPermissionMode | null;
   /** `--return-to`: where Back hands the session over; null: detected from how vc was started (returnTargetOf). */
   returnTo: ReturnTarget | null;
+  /** `--back-to`: with --fork, which session Back hands over; null: the original. */
+  backTo: BackTo | null;
   /** `--dev`: rebuild src/web and src/runtime on save and reload the open pages. */
   dev: boolean;
   /** `vc show <file>`: send one screen to the running vc and print the answer. */
@@ -46,7 +48,7 @@ export type CheckArgs = {
   json: boolean;
 };
 
-export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>] [--return-to cli|desktop] [--dev]
+export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--brief <text|path>] [--no-open] [--port <n>] [--permission-mode <mode>] [--return-to cli|desktop] [--back-to original|copy] [--dev]
        vc show <file.html> [--port <n>] [--timeout <seconds>]
        vc decisions [--all | --records]
        vc decisions revoke <NNNN> --reason <text>
@@ -78,7 +80,8 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
                   that off.
   doctor          Check this machine's setup (Node, build, token, Claude Code, Chrome, folders) and exit.
 
-  --fork <id>     Continue a Claude Code CLI session in the browser (it forks; stop using the original).
+  --fork <id>     Continue a Claude Code session in the browser as a copy; the original is left as it was, and
+                  ⟲ Back returns to it with a hand-back note (handback.md) of what was decided.
   --continue      Resume the last vc session of this folder in place. After Back to CLI it forks instead,
                   since the terminal may be using that session; --force resumes it in place anyway.
   --brief <x>     First message to Claude: text, or a path to a file holding it.
@@ -90,13 +93,15 @@ export const USAGE = `Usage: vc [--fork <session-id> | --continue [--force]] [--
   --return-to <x> Where ⟲ Back hands the session over: cli (a claude --resume command) or desktop (opens it
                   in the Claude desktop app). Default: desktop when vc is started from a desktop-app session
                   (CLAUDE_CODE_ENTRYPOINT=claude-desktop), else cli.
+  --back-to <x>   With --fork: original (default) returns to the session vc was started from; copy hands
+                  over vc's copy instead, and the original is then the older one.
   --dev          For working on vc itself: rebuilds the app and the screen runtime on save and reloads
                   the open page. Changes under src/server/ still need a restart.
 
 vc always binds 127.0.0.1; there is no --host.`;
 
 export function parseArgs(argv: string[]): VcArgs {
-  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, returnTo: null, dev: false, show: null, decisions: null, why: null, check: null, mcp: null };
+  const out: VcArgs = { fork: null, continue: false, force: false, brief: null, open: true, port: 0, help: false, doctor: false, permissionMode: null, returnTo: null, backTo: null, dev: false, show: null, decisions: null, why: null, check: null, mcp: null };
   if (argv[0] === "mcp") {
     out.mcp = parseMcp(argv.slice(1));
     return out;
@@ -168,6 +173,12 @@ export function parseArgs(argv: string[]): VcArgs {
         const t = take();
         if (t !== "cli" && t !== "desktop") throw new UsageError("--return-to must be cli or desktop");
         out.returnTo = t;
+        break;
+      }
+      case "--back-to": {
+        const t = take();
+        if (t !== "original" && t !== "copy") throw new UsageError("--back-to must be original or copy");
+        out.backTo = t;
         break;
       }
       case "--no-open":
@@ -317,6 +328,17 @@ function parseRevoke(argv: string[]): { id: string; reason: string } {
  */
 export function returnTargetOf(flag: ReturnTarget | null, env: NodeJS.ProcessEnv = process.env): ReturnTarget {
   return flag ?? (env.CLAUDE_CODE_ENTRYPOINT === "claude-desktop" ? "desktop" : "cli");
+}
+
+/**
+ * The desktop link that opens the original session in place: vc forks the desktop session it was started
+ * from, whose host id the app passes to its commands (CLAUDE_CODE_HOST_SESSION_ID=local_<id>). Null for
+ * another session, or outside the app: Back then uses the resume link.
+ */
+export function originAppUrlOf(fork: string | null, env: NodeJS.ProcessEnv = process.env): string | null {
+  const host = env.CLAUDE_CODE_HOST_SESSION_ID;
+  if (!fork || env.CLAUDE_CODE_SESSION_ID !== fork || !host || !HOST_SESSION_ID.test(host)) return null;
+  return appContinueUrl(host);
 }
 
 /** `--brief` is a file when such a file exists, else the text itself. */
