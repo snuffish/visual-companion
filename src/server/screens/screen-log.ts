@@ -1,6 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { ScreenStatus } from "../../shared/protocol.js";
+import { appSessionDirs, readJsonl, SCREENS_LOG, vcDir } from "../session/session-store.js";
+import { isRestorable } from "../session/pending-work.js";
 
 /**
  * Why a waiting screen was cancelled. Only the ones the user did not choose bring it back after a restart.
@@ -8,7 +10,6 @@ import type { ScreenStatus } from "../../shared/protocol.js";
  */
 /** `subagent-ended`: the subagent that showed it stopped, finished or failed. */
 export type CancelReason = "interrupt" | "back-to-cli" | "switch" | "stopped" | "tab-lost" | "caller-gone" | "subagent-ended";
-const RESTORABLE = new Set<string>(["switch", "stopped", "tab-lost"]);
 
 /**
  * One line of `screens.jsonl`: a screen shown under a Claude Code session, or how it closed.
@@ -31,36 +32,10 @@ export type FoundScreens = {
   pending: boolean;
 };
 
-/** Every app-session folder under the artifact roots: `<root>/.visual-companion/<id>/`. */
-export function appSessionDirs(roots: string[]): string[] {
-  const out: string[] = [];
-  for (const root of new Set(roots)) {
-    const base = resolve(root, ".visual-companion");
-    let dirs: string[];
-    try {
-      dirs = readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-    } catch {
-      continue;
-    }
-    for (const d of dirs) out.push(join(base, d));
-  }
-  return out;
-}
+/** A run's `screens.jsonl`; empty when the run showed no screen. */
+export const readScreenLog = (dir: string) => readJsonl<ScreenLogLine>(join(dir, SCREENS_LOG));
 
-export function readLog(path: string): ScreenLogLine[] {
-  const out: ScreenLogLine[] = [];
-  for (const line of readFileSync(path, "utf8").split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      out.push(JSON.parse(line) as ScreenLogLine);
-    } catch {
-      // a torn last line from a crash
-    }
-  }
-  return out;
-}
-
-const visualCompanionDirs = (roots: string[]) => [...new Set(roots)].map((r) => resolve(r, ".visual-companion"));
+const visualCompanionDirs = (roots: string[]) => [...new Set(roots)].map(vcDir);
 
 /** Only screens vc itself saved: a log line can't point the screen route at any other file. */
 const savedByVc = (bases: string[]) => (p: string) => bases.some((b) => resolve(p).startsWith(b + sep)) && p.endsWith(".html");
@@ -71,13 +46,7 @@ export function screenCounts(roots: string[]): Map<string, number> {
   const ours = savedByVc(bases);
   const paths = new Map<string, Set<string>>();
   for (const dir of appSessionDirs(roots)) {
-    let lines: ScreenLogLine[];
-    try {
-      lines = readLog(join(dir, "screens.jsonl"));
-    } catch {
-      continue; // no screens.jsonl in this run
-    }
-    for (const l of lines) {
+    for (const l of readScreenLog(dir)) {
       if (l.t !== "shown" || typeof l.session !== "string" || typeof l.path !== "string" || !ours(l.path) || !existsSync(l.path)) continue;
       paths.set(l.session, (paths.get(l.session) ?? new Set()).add(l.path));
     }
@@ -103,9 +72,7 @@ export function findScreens(roots: string[], sessionId: string): FoundScreens {
       continue;
     }
     for (const dir of dirs) {
-      const log = join(base, dir, "screens.jsonl");
-      if (!existsSync(log)) continue;
-      const lines = readLog(log);
+      const lines = readScreenLog(join(base, dir));
       const closed = new Map(lines.filter((l) => l.t === "closed").map((l) => [l.id, l]));
       for (const l of lines) {
         if (l.t !== "shown" || l.via || l.session !== sessionId || typeof l.path !== "string" || seen.has(l.path) || !ours(l.path) || !existsSync(l.path)) continue;
@@ -115,7 +82,7 @@ export function findScreens(roots: string[], sessionId: string): FoundScreens {
     }
   }
   // Each asker had at most one open screen: every one still waiting comes back, not only the last.
-  const waits = (s: (typeof shown)[number]) => !s.subagent && !s.done && (!s.closed || (s.closed.t === "closed" && s.closed.status === "cancelled" && RESTORABLE.has(s.closed.reason ?? "")));
+  const waits = (s: (typeof shown)[number]) => !s.subagent && !s.done && (!s.closed || (s.closed.t === "closed" && s.closed.status === "cancelled" && isRestorable(s.closed.reason)));
   const screens = shown.map((s) => ({ file: s.file, path: s.path, ...(waits(s) ? { waiting: true as const, ...(typeof s.at === "number" ? { at: s.at } : {}) } : {}) }));
   return { screens, pending: screens.some((s) => s.waiting) };
 }

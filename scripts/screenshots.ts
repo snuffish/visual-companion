@@ -348,15 +348,6 @@ type Stage = {
   query?: string;
 };
 
-/** The "screen" stage's session, for the phone shots: a chat with a waiting screen. */
-const headersSession = (hub: Hub) => {
-  intro(hub, "Show me 3 header styles for the account settings page", "On screen: three header styles for the account page, with my pick marked. Drag the slider to try heights.", [
-    "Read web/src/settings/AccountPage.tsx",
-    "Read web/src/components/Toolbar.tsx",
-  ]);
-  void hub.screens.show("headers.html", HEADERS);
-};
-
 /** The screen-navigation stages' session: nine screens in five topics, the last one waiting. */
 const screenNav = async (hub: Hub) => {
   intro(hub, "Mock the settings page pieces", "Nine screens so far in five topics; header styles is on its third version.");
@@ -1117,23 +1108,6 @@ const STAGES: Stage[] = [
     },
   },
   {
-    // Below 768px with a touch pointer: Chat and Screen tabs, comfortable density, no key hints.
-    name: "phone-chat",
-    viewport: { width: 375, height: 812 },
-    query: "?pointer=coarse",
-    setup: headersSession,
-  },
-  {
-    name: "phone-screen",
-    viewport: { width: 375, height: 812 },
-    query: "?pointer=coarse",
-    setup: headersSession,
-    after: async (page) => {
-      await page.getByRole("tab", { name: /Screen/ }).click();
-      await page.frameLocator("iframe").first().locator('[data-choice="b"]').click();
-    },
-  },
-  {
     name: "screen-strip",
     setup: screenNav,
     after: async (page) => {
@@ -1165,6 +1139,7 @@ const STAGES: Stage[] = [
     },
   },
   {
+    // Below 768px with a touch pointer: Chat and Screen tabs, comfortable density, no key hints.
     name: "phone-strip",
     viewport: { width: 375, height: 812 },
     query: "?pointer=coarse",
@@ -1172,17 +1147,6 @@ const STAGES: Stage[] = [
     after: async (page) => {
       await page.getByRole("tab", { name: /Screen/ }).click();
       await page.getByRole("button", { name: /show the strip/ }).click();
-    },
-  },
-  {
-    name: "phone-sheet",
-    viewport: { width: 375, height: 812 },
-    query: "?pointer=coarse",
-    setup: screenNav,
-    after: async (page) => {
-      await page.getByRole("tab", { name: /Screen/ }).click();
-      await page.getByRole("button", { name: /show the strip/ }).click();
-      await page.getByRole("button", { name: /Sheet/ }).click();
     },
   },
   {
@@ -1219,11 +1183,10 @@ const STAGES: Stage[] = [
     name: "decisions",
     hub: () => {
       const repo = recordsRepo();
-      return { repoRoot: async () => repo };
+      return { repoRoot: async () => repo, history: { list: async () => [], preview: async () => ({ cwd: "", messages: [] }) } };
     },
     setup: async (hub) => {
       intro(hub, "Redesign the account header", "The new header is approved. Save to repo writes its decision record; it supersedes 0003.");
-      hub.configure({ history: { list: async () => [], preview: async () => ({ cwd: "", messages: [] }) } });
       await new Promise((r) => setTimeout(r, 100));
       hub.contracts.save({ screen: "account-header-v4.html", version: 1, state: "approved", reminded: false, file: "contract-account-header-v4-1.html", rows: [], updatedAt: Date.now() });
     },
@@ -1262,9 +1225,8 @@ async function main(): Promise<void> {
     for (const stage of STAGES.filter((s) => !process.env.ONLY || process.env.ONLY.split(",").includes(s.name))) {
       const files = new SessionFiles(scratch, stage.name);
       let server: AppServer | null = null;
-      const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id), ...stage.hub?.() });
+      const hub = new Hub({ files, context: { cwd: "~/projects/shop-web", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id), frameCss: () => server!.frameCss(), ...stage.hub?.() });
       server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "dist", "web"), runtimeDist: join(root, "dist", "runtime") });
-      hub.configure({ frameCss: () => server!.frameCss() });
       await server.listen(0);
       // A started session: until auth is "subscription" the connecting overlay covers the page.
       hub.setAuth("subscription");

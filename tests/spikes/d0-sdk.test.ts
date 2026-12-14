@@ -1,4 +1,4 @@
-// Phase D spike D0 (docs/plans/implementation_plan-vc-phase-d.md): what the installed Agent SDK lets vc
+// Phase D spike D0: what the installed Agent SDK lets vc
 // do with subagents. The real `query()` runs against fake-cli.mjs, a stand-in for Claude Code that
 // speaks the SDK's stdin/stdout control protocol, so no model, network or token is involved.
 import { mkdtempSync, readFileSync } from "node:fs";

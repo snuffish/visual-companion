@@ -1,12 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { readSkillRecord, saveSkillRecord } from "../../src/server/decisions/skill-records.js";
-import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
 import { tempDir } from "../server/helpers.js";
 import { ACTIONS, ACTIONS_REC, actionsScreen, CAUSES_REC, causesScreen, FACTORS, INCIDENT, LOG_EVENTS, PASTED_LOG, TITLE, timelineEvents, timelineScreen } from "./postmortem-screens.js";
-import { canRun, closeBrowser, frame, openApp, type App } from "./harness.js";
+import { appPerTest, canRun, frame, send, sent, shotsDir } from "./harness.js";
 
 // /vc:postmortem on a fixture incident, without a model: the test plays Claude's part as the skill's
 // steps say (read-only git commands around the window, the pasted log, then each screen in its
@@ -41,20 +40,7 @@ function repo(): string {
   return dir;
 }
 
-let app: App | null = null;
-afterEach(async () => {
-  await app?.close();
-  app = null;
-});
-afterAll(closeBrowser);
-
-const shotsDir = process.env.VC_SHOTS_DIR;
-const sent = async (p: Promise<ScreenOutcome>) => {
-  const o = await p;
-  if (o.status !== "sent") throw new Error(`screen ${o.status}`);
-  return o.result;
-};
-const send = (a: App) => a.page.getByRole("button", { name: "Send to Claude" }).click();
+const openApp = appPerTest();
 
 describe.skipIf(!canRun)("end to end: /vc:postmortem on a fixture incident", () => {
   it("timeline edited in place, a cause arrow, weights and verdicts, owned actions; blameless screens, the record reads back, the project is untouched", async () => {
@@ -72,7 +58,7 @@ describe.skipIf(!canRun)("end to end: /vc:postmortem on a fixture incident", () 
     expect(LOG_EVENTS.map((e) => e.time)).toEqual(["14:09", "14:11", "14:14", "14:36"]);
     const events = timelineEvents({ badSha, revertSha, tag1: "deploy-2026-11-20.1", tag2: "deploy-2026-11-20.2" });
 
-    app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
+    const app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
     const { hub, page, files } = app;
     const f = frame(page);
 

@@ -174,8 +174,7 @@ describe("server/export.ts", () => {
 
   it("hub: export-session writes export.html (0600) and sends it to the tab, leaving generated screens out", async () => {
     const files = new SessionFiles(tempDir(), "app1");
-    const hub = new Hub({ files, context: { cwd: "/home/u/my shop", forkOf: null, sessionId: "s1" }, screenUrl: (id) => `/cap/c/${id}`, headSha: async () => null });
-    hub.configure({ frameCss: () => ".x{}" });
+    const hub = new Hub({ files, context: { cwd: "/home/u/my shop", forkOf: null, sessionId: "s1" }, screenUrl: (id) => `/cap/c/${id}`, headSha: async () => null, frameCss: () => ".x{}" });
     const got: ServerMsg[] = [];
     const tab: Client = { send: (m) => got.push(m) };
     hub.connect(tab);

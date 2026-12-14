@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { Hub, type AgentLike, type Client } from "../../../src/server/session/hub.js";
+import { Hub, type AgentLike, type Client, type HubOptions } from "../../../src/server/session/hub.js";
 import type { ServerMsg } from "../../../src/shared/protocol.js";
 import { findScreens } from "../../../src/server/screens/screen-log.js";
 import { showScreenServer } from "../../../src/server/screens/show-screen.js";
@@ -8,9 +8,9 @@ import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { EventType } from "@tanstack/ai";
 import { FakeClock, tempDir } from "../helpers.js";
 
-function setup() {
+function setup(opts: Partial<HubOptions> = {}) {
   const files = new SessionFiles(tempDir(), "app1");
-  const hub = new Hub({ files, context: { cwd: "/w", forkOf: null, sessionId: null }, screenUrl: (id) => `/cap/c/${id}`, clock: new FakeClock() });
+  const hub = new Hub({ files, context: { cwd: "/w", forkOf: null, sessionId: null }, screenUrl: (id) => `/cap/c/${id}`, clock: new FakeClock(), ...opts });
   const got: ServerMsg[] = [];
   const t: Client = { send: (m) => void got.push(m) };
   hub.connect(t);
@@ -47,11 +47,10 @@ describe("show_screen with wait: false", () => {
   });
 
   it("a drawn box on the answer brings its crop as an image, and strokes stay out of the text", async () => {
-    const { hub, t } = setup();
+    const { hub, t } = setup({ cropScreen: async (_f, s) => ({ shapes: s.map((d) => ({ drawing: { ...d, image: "/x/board-1.png" }, png: "QUJD" })) }) });
     const images: unknown[] = [];
     const texts: string[] = [];
     hub.attachAgent({ send: (text: string, _runId?: string, imgs?: unknown[]) => void (texts.push(text), images.push(...(imgs ?? []))), interrupt: async () => {}, close: () => {}, sessionId: "s1" } as AgentLike);
-    hub.configure({ cropScreen: async (_f, s) => ({ shapes: s.map((d) => ({ drawing: { ...d, image: "/x/board-1.png" }, png: "QUJD" })) }) });
     await hub.screens.show("board.html", "<p>x</p>", undefined, { wait: false });
     const drawing = { kind: "mark", x: 0, y: 0, w: 20, h: 20, width: 800, note: "n", elements: ["#a"], strokes: [[[1, 1], [9, 9]]], arrows: [] };
     hub.handle(t, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"], drawings: [drawing] } });
@@ -63,12 +62,11 @@ describe("show_screen with wait: false", () => {
   });
 
   it("answers are sent in the order they were given, also when an earlier one waits for its crop", async () => {
-    const { hub, t } = setup();
+    const { hub, t } = setup({ cropScreen: async (_f, s) => (await gate, { shapes: s.map((d) => ({ drawing: { ...d, image: "/x/c.png" }, png: "QUJD" })) }) });
     const texts: string[] = [];
     hub.attachAgent({ send: (text: string) => void texts.push(text), interrupt: async () => {}, close: () => {}, sessionId: "s1" } as AgentLike);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    hub.configure({ cropScreen: async (_f, s) => (await gate, { shapes: s.map((d) => ({ drawing: { ...d, image: "/x/c.png" }, png: "QUJD" })) }) });
     const drawing = { kind: "mark", x: 0, y: 0, w: 20, h: 20, width: 800, note: "n", elements: ["#a"], strokes: [[[1, 1], [9, 9]]], arrows: [] };
     await hub.screens.show("one.html", "<p>1</p>", undefined, { wait: false });
     hub.handle(t, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"], drawings: [drawing] } });
@@ -83,13 +81,12 @@ describe("show_screen with wait: false", () => {
   });
 
   it("an answer whose crops finish after the agent changed is not sent to the new one, and says so", async () => {
-    const { hub, t, got } = setup();
+    const { hub, t, got } = setup({ cropScreen: async (_f, s) => (await gate, { shapes: s.map((d) => ({ drawing: { ...d, image: "/x/c.png" }, png: "QUJD" })) }) });
     const first: string[] = [];
     const second: string[] = [];
     hub.attachAgent({ send: (text: string) => void first.push(text), interrupt: async () => {}, close: () => {}, sessionId: "s1" } as AgentLike);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    hub.configure({ cropScreen: async (_f, s) => (await gate, { shapes: s.map((d) => ({ drawing: { ...d, image: "/x/c.png" }, png: "QUJD" })) }) });
     const drawing = { kind: "mark", x: 0, y: 0, w: 20, h: 20, width: 800, note: "n", elements: ["#a"], strokes: [[[1, 1], [9, 9]]], arrows: [] };
     await hub.screens.show("one.html", "<p>1</p>", undefined, { wait: false });
     hub.handle(t, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"], drawings: [drawing] } });

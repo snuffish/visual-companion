@@ -10,6 +10,7 @@ import type { Client, Hub } from "../session/hub.js";
 import { LiveProxy } from "../live/live-proxy.js";
 import { CAPS } from "../../shared/protocol.js";
 import { RECORD_SCREEN } from "../session/records-view.js";
+import { escapeHtml } from "../util/escape-html.js";
 
 export const HOST = "127.0.0.1";
 
@@ -35,8 +36,6 @@ export type CliShowRoute = {
 /** Body cap of `POST /api/show`: the same as a WebSocket frame. */
 export const CLI_SHOW_MAX_BYTES = CAPS.wsPayload;
 
-const escapeAttr = (s: string) => s.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]!);
-
 function nonce(): string {
   return randomBytes(16).toString("base64");
 }
@@ -44,7 +43,7 @@ function nonce(): string {
 /** Wraps a screen fragment (or full document) in the frame CSS and the nonce'd runtime. */
 export function screenDocument(fragment: string, css: string, runtimeJs: string, scriptNonce: string): string {
   const style = `<style>${css}</style>`;
-  const script = `<script nonce="${escapeAttr(scriptNonce)}">${runtimeJs.replace(/<\/script/gi, "<\\/script")}</script>`;
+  const script = `<script nonce="${escapeHtml(scriptNonce)}">${runtimeJs.replace(/<\/script/gi, "<\\/script")}</script>`;
   if (/^\s*(<!doctype|<html)/i.test(fragment)) {
     // Function replacers: a `$&` or `$'` in the CSS or the runtime stays as written.
     let doc = /<\/head>/i.test(fragment) ? fragment.replace(/<\/head>/i, () => `${style}</head>`) : style + fragment;

@@ -1,4 +1,5 @@
 import { EMPTY_USAGE, type SurfaceCard, type LiveCard, type LiveWhyRecord, type RecordSummary, type SkillRecordSummary, type ScreenDiffResult, type AuthState, type Card, type ContractStatus, type SessionSettings, type Handover, type ScreenCard, type ServerMsg, type SessionContext, type SessionSummary, type SessionMatch, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol";
+import { follow, initialPane, paneReducer, type PaneEvent, type PaneState } from "./pane-view";
 
 /** A pixel diff of two screens in the compare view, keyed `before|after`. */
 export type DiffEntry = { loading: true } | { diff: ScreenDiffResult } | { error: string };
@@ -19,6 +20,8 @@ export type State = {
   started: boolean;
   /** AG-UI thread id from hello; empty until the first hello. The chat lives in useChat, not here. */
   threadId: string;
+  /** What the screen pane shows: the user's view choices, which the server's messages also move. */
+  pane: PaneState;
   cards: Card[];
   /** Every screen waiting for the user (the inbox), in arrival order. */
   inbox: ScreenCard[];
@@ -85,6 +88,7 @@ export const initialState: State = {
   authError: null,
   started: false,
   threadId: "",
+  pane: initialPane,
   cards: [],
   inbox: [],
   screen: null,
@@ -131,7 +135,9 @@ export type Action =
   | { type: "export-requested" }
   | { type: "preview-requested"; sessionId: string }
   /** The user opened an inbox screen in the pane. */
-  | { type: "view-screen"; id: string };
+  | { type: "view-screen"; id: string }
+  /** The user changed what the screen pane shows. */
+  | { type: "pane"; event: PaneEvent };
 
 /** Where a screen's confidence puts it in the inbox: unsure first, unmarked between medium and high. */
 const CONFIDENCE_RANK: Record<string, number> = { low: 0, medium: 1, high: 3 };
@@ -143,6 +149,19 @@ export function inboxOrder(list: ScreenCard[]): ScreenCard[] {
 }
 
 export function reduce(s: State, a: Action): State {
+  if (a.type === "pane") return { ...s, pane: paneReducer(s.pane, a.event) };
+  const n = reduceMsg(s, a);
+  const pane = follow(n.pane, {
+    screenChanged: s.screen?.id !== n.screen?.id,
+    liveRaised: n.liveRaised !== s.liveRaised && n.liveRaised > 0,
+    surfaceRaised: n.surfaceRaised !== s.surfaceRaised && n.surfaceRaised ? n.surfaceRaised.id : null,
+    surfacesGone: n.surfaces.length !== s.surfaces.length && !n.surfaces.length,
+    threadChanged: n.threadId !== s.threadId,
+  });
+  return pane === n.pane ? n : { ...n, pane };
+}
+
+function reduceMsg(s: State, a: Exclude<Action, { type: "pane" }>): State {
   switch (a.type) {
     case "connected":
       return { ...s, connected: a.connected, unreachable: !a.connected && (a.failures ?? 0) >= UNREACHABLE_AFTER };

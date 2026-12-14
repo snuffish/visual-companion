@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findInTranscript, historyMessages, listHistory, searchHistory, toUIMessages } from "../../../src/server/session/history.js";
-import { Hub, type Client } from "../../../src/server/session/hub.js";
+import { Hub, type Client, type HubOptions } from "../../../src/server/session/hub.js";
 import type { ServerMsg } from "../../../src/shared/protocol.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { FakeClock, tempDir } from "../helpers.js";
@@ -84,8 +84,8 @@ describe("server/history.ts", () => {
   });
 });
 
-function setup() {
-  const hub = new Hub({ files: new SessionFiles(tempDir(), "s1"), context: { cwd: "/w", forkOf: null, sessionId: ID }, screenUrl: (id) => `/cap/c/${id}`, clock: new FakeClock() });
+function setup(opts: Partial<HubOptions> = {}) {
+  const hub = new Hub({ files: new SessionFiles(tempDir(), "s1"), context: { cwd: "/w", forkOf: null, sessionId: ID }, screenUrl: (id) => `/cap/c/${id}`, clock: new FakeClock(), ...opts });
   const got: ServerMsg[] = [];
   const client: Client = { send: (m) => got.push(m) };
   hub.connect(client);
@@ -96,8 +96,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("server/hub.ts history", () => {
   it("answers list and preview, and errors for a bad id", async () => {
-    const { hub, client, got } = setup();
-    hub.configure({
+    const { hub, client, got } = setup({
       history: {
         list: async () => [{ sessionId: ID2, title: "t", cwd: "/b", lastModified: 1, gitBranch: null, screens: 0 }],
         preview: async () => ({ cwd: "/b", messages: [] }),
@@ -113,9 +112,8 @@ describe("server/hub.ts history", () => {
   });
 
   it("answers a conversation search with the words it was for", async () => {
-    const { hub, client, got } = setup();
     const search = vi.fn(async () => [{ sessionId: ID2, snippet: "s" }]);
-    hub.configure({ history: { list: async () => [], preview: async () => ({ cwd: "/", messages: [] }), search } });
+    const { hub, client, got } = setup({ history: { list: async () => [], preview: async () => ({ cwd: "/", messages: [] }), search } });
     hub.handle(client, { type: "search-sessions", query: "rewind" });
     await flush();
     expect(search).toHaveBeenCalledWith("rewind");
@@ -123,9 +121,8 @@ describe("server/hub.ts history", () => {
   });
 
   it("passes switches to onSwitch, and still lists sessions after the agent stopped", async () => {
-    const { hub, client, got } = setup();
     const onSwitch = vi.fn(async () => {});
-    hub.configure({ history: { list: async () => [], preview: async () => ({ cwd: "/", messages: [] }) }, onSwitch });
+    const { hub, client, got } = setup({ history: { list: async () => [], preview: async () => ({ cwd: "/", messages: [] }) }, onSwitch });
     hub.stop();
     hub.handle(client, { type: "switch-session", sessionId: ID2 });
     hub.handle(client, { type: "new-session" });

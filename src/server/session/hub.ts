@@ -16,6 +16,7 @@ import { ScreenController } from "./screen-controller.js";
 import { SettingsController } from "./settings-controller.js";
 import { handoverFor, HISTORY_TYPES, RECORD_TYPES, SessionSwitcher } from "./session-switcher.js";
 import { writeHandback } from "./handback.js";
+import { settle } from "./pending-work.js";
 import { RecordsView } from "./records-view.js";
 import { ChatController } from "./chat-controller.js";
 import { LiveController } from "./live-controller.js";
@@ -83,10 +84,7 @@ export class Hub {
       graceMs: opts.graceMs,
       onChanged: (n) => this.opts.onClientsChanged?.(n),
       // Last tab gone for the grace period: deny approvals and cancel the screen.
-      onLost: () => {
-        this.cards.cancelAll("The browser tab was closed before the user answered.");
-        this.screens.cancel("tab-lost");
-      },
+      onLost: () => void settle("tab-lost", this.cards, this.screens),
     });
     this.cards = new CardBroker({
       onCard: (card) => this.broadcast({ type: "card", card }),
@@ -204,8 +202,7 @@ export class Hub {
    * The caller has already stopped the old agent; it attaches the new one when it is ready.
    */
   reset(context: SessionContext, history: UIMessage[] = []): void {
-    this.cards.cancelAll("The user switched to another session.");
-    this.screens.cancel("switch");
+    settle("switch", this.cards, this.screens);
     this.switcher.clear();
     decisionLog(this.opts.files).reset();
     this.switcher.useSession(context.sessionId);
@@ -223,11 +220,6 @@ export class Hub {
     }
     this.records.forgetRoot();
     this.broadcast(this.hello());
-  }
-
-  /** History and switching are wired after construction: they need the agent launcher in main. */
-  configure(extra: Pick<HubOptions, "history" | "onSwitch" | "diffScreens" | "frameCss" | "cropScreen">): void {
-    Object.assign(this.opts, extra);
   }
 
   attachAgent(agent: AgentLike): void {
@@ -339,10 +331,7 @@ export class Hub {
       case "interrupt":
         if (this.chat.abortBash()) return;
         if (!this.agent || !this.busy) return;
-        this.cards.cancelAll("The user stopped the turn.");
-        // A screen no tool call waits for (wait: false, or brought back) is not part of the turn. A subagent's
-        // screens close when the tracker reports it ended (a background one goes on); `vc show`'s is another session's.
-        this.screens.cancel("interrupt", { keepDetached: true, only: (a) => a.kind === "main" });
+        settle("interrupt", this.cards, this.screens);
         void this.agent.interrupt();
         return;
       case "back-to-cli":
@@ -371,8 +360,7 @@ export class Hub {
   async backToCli(): Promise<Handover> {
     if (this.handover) return this.handover;
     this.handingOver = true;
-    const denied = this.cards.cancelAll("The user went back before answering.");
-    const cancelled = this.screens.cancel("back-to-cli");
+    const { denied, cancelled } = settle("back-to-cli", this.cards, this.screens);
     if (this.agent) await this.agent.interrupt();
     this.agent?.close();
     const agentSession = this.agent?.sessionId ?? null;
@@ -421,8 +409,7 @@ export class Hub {
       return;
     }
     this.stopped = true;
-    this.cards.cancelAll("The app stopped.");
-    this.screens.cancel("stopped");
+    settle("stopped", this.cards, this.screens);
     this.broadcast({ type: "server-stopped", resumable: this.resumable });
   }
 }

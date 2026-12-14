@@ -1,21 +1,19 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { readSkillRecord, saveSkillRecord } from "../../src/server/decisions/skill-records.js";
-import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
 import { tempDir } from "../server/helpers.js";
 import { evidenceScreen, HYPOTHESES } from "./debug-screens.js";
-import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.js";
+import { appPerTest, canRun, frame, git, ROOT, sent, shotsDir } from "./harness.js";
 
 // /vc:debug on the fixture bug, without a model: the test plays Claude's part as the skill's steps
 // say (read-only commands, then the evidence and hypotheses screens in its markup), and checks that
 // the user's corrections come back where the skill reads them. Whether Claude follows SKILL.md is
-// a real-session check (docs/plans/implementation_plan-vc-phase-e1.md, E1.4).
+// a real-session check (docs/plans/real-session-checks-e1.md, Check 3).
 // VC_SHOTS_DIR=<dir> also saves screenshots of both screens.
 
 const FIXTURE = join(ROOT, "tests", "fixtures", "debug-bug");
-const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" });
 
 /** The fixture in a fresh repository with two commits, the second one bringing the bug. */
 function repo(): string {
@@ -31,19 +29,7 @@ function repo(): string {
   return dir;
 }
 
-let app: App | null = null;
-afterEach(async () => {
-  await app?.close();
-  app = null;
-});
-afterAll(closeBrowser);
-
-const shotsDir = process.env.VC_SHOTS_DIR;
-const sent = async (p: Promise<ScreenOutcome>) => {
-  const o = await p;
-  if (o.status !== "sent") throw new Error(`screen ${o.status}`);
-  return o.result;
-};
+const openApp = appPerTest();
 
 describe.skipIf(!canRun)("end to end: /vc:debug on a fixture bug", () => {
   it("evidence screen: facts from read-only commands, a correction and a new fact come back; then hypotheses, record and resume", async () => {
@@ -57,7 +43,7 @@ describe.skipIf(!canRun)("end to end: /vc:debug on a fixture bug", () => {
     const source = readFileSync(join(cwd, "cart.js"), "utf8").split("\n").slice(1, 5).join("\n");
     expect(git(cwd, "status", "--porcelain")).toBe("");
 
-    app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
+    const app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
     const { hub, page, files } = app;
     const evidence = hub.screens.show(
       "debug-cart-total-evidence.html",

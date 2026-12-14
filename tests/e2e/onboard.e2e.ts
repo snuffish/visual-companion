@@ -1,13 +1,11 @@
-import { cpSync, existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { why } from "../../src/server/decisions/why.js";
 import { readSkillRecord, saveSkillRecord } from "../../src/server/decisions/skill-records.js";
-import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
-import { tempDir } from "../server/helpers.js";
 import { againScreen, GOAL, LANES, ROUTE_WHY, routeScreen, STOPS, stopsPage, taskScreen, tourCards, whoScreen } from "./onboard-screens.js";
-import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.js";
+import { appPerTest, canRun, fixtureRepo, frame, git, ROOT, send, sent, shotsDir } from "./harness.js";
 
 // /vc:onboard on the fixture repo, without a model: the test plays Claude's part as the skill's steps
 // say (read the repo and its import graph, then each screen in its markup), and checks that the
@@ -16,32 +14,9 @@ import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.
 // (docs/plans/real-session-checks-onboard.md). VC_SHOTS_DIR=<dir> also saves screenshots.
 
 const FIXTURE = join(ROOT, "tests", "fixtures", "onboard-repo");
-const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" });
+const repo = () => fixtureRepo("vc-e2e-onboard-", FIXTURE, "tiny-shop");
 
-/** The fixture in a fresh repository with one commit. */
-function repo(): string {
-  const dir = tempDir("vc-e2e-onboard-");
-  cpSync(FIXTURE, dir, { recursive: true });
-  git(dir, "init", "-q");
-  git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", "tiny-shop");
-  return dir;
-}
-
-let app: App | null = null;
-afterEach(async () => {
-  await app?.close();
-  app = null;
-});
-afterAll(closeBrowser);
-
-const shotsDir = process.env.VC_SHOTS_DIR;
-const sent = async (p: Promise<ScreenOutcome>) => {
-  const o = await p;
-  if (o.status !== "sent") throw new Error(`screen ${o.status}`);
-  return o.result;
-};
-const send = (a: App) => a.page.getByRole("button", { name: "Send to Claude" }).click();
+const openApp = appPerTest();
 
 describe.skipIf(!canRun)("end to end: /vc:onboard on a fixture repo", () => {
   it("who, route, stops, a confused stop again, first task; the record reads back and the project is untouched", async () => {
@@ -62,7 +37,7 @@ describe.skipIf(!canRun)("end to end: /vc:onboard on a fixture repo", () => {
     const records = (await why(cwd, "src/web/cart-view.js", null)).records;
     expect(records.map((r) => [r.id, r.topic, r.picked])).toEqual([["0001", "cart-rows", ["One row per item, total below (b)"]]]);
 
-    app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
+    const app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
     const { hub, page, files } = app;
     const f = frame(page);
 

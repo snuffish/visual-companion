@@ -1,6 +1,7 @@
-import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { latestRecords } from "./skill-record-lines.js";
+import { readJsonl, RESULTS_LOG } from "../session/session-store.js";
 import { logParts, mixText, namedMd, recommendationNote, scoreTable, verdictText, type ResultFieldValues } from "../../shared/result-fields.js";
 
 /** A pick line in `results.jsonl`, as ScreenBroker.submit writes it. Lines with a `type` are other events. */
@@ -36,26 +37,8 @@ export type RenderOptions = {
 
 type LogLine = Record<string, unknown>;
 
-/** Every parseable line of `results.jsonl`, oldest first; a torn last line is skipped. */
-export function readResultsLog(dir: string): LogLine[] {
-  let text = "";
-  try {
-    text = readFileSync(join(dir, "results.jsonl"), "utf8");
-  } catch {
-    return [];
-  }
-  const out: LogLine[] = [];
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const v = JSON.parse(line) as unknown;
-      if (v && typeof v === "object" && !Array.isArray(v)) out.push(v as LogLine);
-    } catch {
-      // half-written line: skip it
-    }
-  }
-  return out;
-}
+/** Every parseable line of a run's `results.jsonl`, oldest first; a torn last line is skipped. */
+export const readResultsLog = (dir: string): LogLine[] => readJsonl(join(dir, RESULTS_LOG));
 
 const named = namedMd;
 

@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "n
 import { join } from "node:path";
 import { SESSION_ID } from "./history.js";
 import { shellQuote } from "../util/shell-quote.js";
+import { VC_DIR } from "./session-store.js";
 
 /** The last Claude Code session vc ran in a repo, for `vc --continue` and the resume line. */
 export type LastSession = {
@@ -15,12 +16,12 @@ export type LastSession = {
 };
 
 export function lastSessionPath(artifactRoot: string): string {
-  return join(artifactRoot, ".visual-companion", "last-session.json");
+  return join(artifactRoot, VC_DIR, "last-session.json");
 }
 
 /** Written beside it and renamed over it, mode 0600: a crash mid-write never leaves half a file. */
 export function writeLastSession(artifactRoot: string, value: LastSession): void {
-  const dir = join(artifactRoot, ".visual-companion");
+  const dir = join(artifactRoot, VC_DIR);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const path = lastSessionPath(artifactRoot);
   const tmp = `${path}.${process.pid}.tmp`;

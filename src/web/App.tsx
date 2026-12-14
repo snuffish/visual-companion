@@ -1,5 +1,5 @@
 import { useChat } from "@tanstack/ai-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type UIEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type UIEvent } from "react";
 import type { Card, ClientMsg } from "../shared/protocol";
 import type { LiveAnnotation, ScreenState } from "../shared/frame-protocol";
 import { createToaster, Toast, ToastAction, ToastClose, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
@@ -40,6 +40,7 @@ import { LazySurfaces } from "./surfaces/lazy";
 const SurfacePane = lazy(() => import("./panes/SurfacePane").then((m) => ({ default: m.SurfacePane })));
 import { askerTag, InboxButton, INBOX_KEY } from "./panes/Inbox";
 import { connectingState, contextLine, diffKey, inboxOrder, initialState, reduce, type State } from "./state/state";
+import { paneShown, type PaneEvent } from "./state/pane-view";
 import { useAttention } from "./state/attention";
 import { AlertsToggle } from "./chrome/AlertsToggle";
 import { ContractChip, contractLine } from "./chrome/ContractChip";
@@ -386,6 +387,14 @@ function AppBody({ connect }: { connect: boolean }) {
     if (state.screen) send({ type: "screen-event", id: state.screen.id, event });
   }, [send, state.screen]);
 
+  /** What every Send carries besides its picks: the pane's note, then any composer text, and the pasted images. Empties the composer. */
+  const takeMessage = (note: string) => {
+    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+    setDraft("");
+    return { message, ...(images.length ? { images } : {}) };
+  };
+
   /** A screen Send is waiting for the frame's picks: a second click, Enter or hotkey before they land sends nothing. */
   const screenSending = useRef(false);
   /** Send to Claude: the frame's picks; the message is the footer's note, then any composer text. */
@@ -397,16 +406,14 @@ function AppBody({ connect }: { connect: boolean }) {
       const note = pane.current.note();
       const verdict = pane.current.verdict();
       const { combined, ...picks } = await pane.current.collect();
-      const message = [note, draft.trim()].filter(Boolean).join("\n\n");
-      const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+      const { message, ...images } = takeMessage(note);
       send({
         type: "screen-submit",
         id: screen.id,
         result: { ...picks, message, ...(verdict !== "decide" ? { verdict } : {}) },
-        ...(images.length ? { images } : {}),
+        ...images,
         ...(combined ? { combined } : {}),
       });
-      setDraft("");
     } finally {
       screenSending.current = false;
     }
@@ -419,29 +426,17 @@ function AppBody({ connect }: { connect: boolean }) {
     const got = await pane.current.accept();
     if (!got) return;
     const { combined: _combined, ...picks } = got;
-    const message = [pane.current.note(), draft.trim()].filter(Boolean).join("\n\n");
-    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
-    send({ type: "screen-submit", id: screen.id, result: { ...picks, message }, ...(images.length ? { images } : {}) });
-    setDraft("");
+    const { message, ...images } = takeMessage(pane.current.note());
+    send({ type: "screen-submit", id: screen.id, result: { ...picks, message }, ...images });
   };
 
   /** Send to Claude from the Live pane: its notes and note, then any composer text and pasted images. */
   const liveSend = useRef<(() => void) | null>(null);
-  const sendLive = (annotations: LiveAnnotation[], note: string) => {
-    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
-    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
-    send({ type: "live-submit", annotations, message, ...(images.length ? { images } : {}) });
-    setDraft("");
-  };
+  const sendLive = (annotations: LiveAnnotation[], note: string) => send({ type: "live-submit", annotations, ...takeMessage(note) });
 
   /** Send to Claude from the compare view: notes on the newer screen, then any composer text and images. */
   const compareSend = useRef<(() => void) | null>(null);
-  const sendCompare = (before: string, after: string, result: ScreenState, note: string) => {
-    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
-    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
-    send({ type: "compare-submit", before, after, result, message, ...(images.length ? { images } : {}) });
-    setDraft("");
-  };
+  const sendCompare = (before: string, after: string, result: ScreenState, note: string) => send({ type: "compare-submit", before, after, result, ...takeMessage(note) });
 
   const goBack = async () => {
     setConfirming(false);
@@ -461,48 +456,14 @@ function AppBody({ connect }: { connect: boolean }) {
         }
       : undefined;
 
-  // Stepping back through earlier screens: `viewing` is the earlier screen in view, null for the current one.
+  // What the pane shows lives in the reducer (`state.pane`, pane-view.ts): a new screen, open_live, a surface
+  // and a new session move it there, so no effect here resets it.
   const active = state.screen ?? state.sentScreen;
-  const [viewing, setViewing] = useState<string | null>(null);
-  /** Two screens in the compare view, older first; null when not comparing. */
-  const [comparing, setComparing] = useState<{ before: string; after: string } | null>(null);
-  /** The Live pane is in view (the user's running app); the screen stays mounted underneath. */
-  const [liveOpen, setLiveOpen] = useState(false);
-  /** The surfaces pane is in view (A2UI, experimental), and which surface; the screen stays mounted underneath. */
-  const [surfacesOpen, setSurfacesOpen] = useState(false);
-  const [surfacePick, setSurfacePick] = useState<string | null>(null);
-  // A new screen from Claude takes the pane back.
-  useEffect(() => {
-    setViewing(null);
-    setComparing(null);
-    setLiveOpen(false);
-    setSurfacesOpen(false);
-    setSheetOpen(false);
-    setFinderOpen(false);
-  }, [state.screen?.id]);
-  // Claude opening an app (open_live) brings the Live pane up; a closed app leaves it as it is.
-  useEffect(() => {
-    if (state.liveRaised) {
-      setLiveOpen(true);
-      setSurfacesOpen(false);
-    }
-  }, [state.liveRaised]);
-  // Claude showing a surface brings the surfaces pane up on it; the last one closing puts it away.
-  useEffect(() => {
-    if (!state.surfaceRaised) return;
-    setSurfacePick(state.surfaceRaised.id);
-    setSurfacesOpen(true);
-    setLiveOpen(false);
-  }, [state.surfaceRaised]);
-  useEffect(() => {
-    if (!state.surfaces.length) setSurfacesOpen(false);
-  }, [state.surfaces.length]);
-  const openSurfaces = state.surfaces.length
-    ? () => {
-        setSurfacesOpen(true);
-        setLiveOpen(false);
-      }
-    : undefined;
+  const paneView = state.pane;
+  const toPane = (event: PaneEvent) => dispatch({ type: "pane", event });
+  const { viewing, live: liveOpen, surfacePick } = paneView;
+  const setLiveOpen = (open: boolean | "toggle") => toPane({ type: "live", open });
+  const openSurfaces = state.surfaces.length ? () => toPane({ type: "surfaces", open: true }) : undefined;
   const viewIndex = viewing ? state.screens.findIndex((s) => s.id === viewing) : -1;
   const previewed = viewIndex >= 0 && state.screens[viewIndex]!.id !== active?.id ? state.screens[viewIndex]! : null;
   const shown = previewed ?? active;
@@ -511,7 +472,7 @@ function AppBody({ connect }: { connect: boolean }) {
   /** Opens a screen from the steps, strip, sheet or finder: one in the inbox to answer, any other read-only. */
   const openScreen = (id: string) => {
     if (state.inbox.some((c) => c.id === id)) dispatch({ type: "view-screen", id });
-    setViewing(id === active?.id || state.inbox.some((c) => c.id === id) ? null : id);
+    toPane({ type: "view", id: id === active?.id || state.inbox.some((c) => c.id === id) ? null : id });
   };
   const stepScreen = (d: -1 | 1) => {
     // From the empty pane, back goes to the last topic.
@@ -520,39 +481,30 @@ function AppBody({ connect }: { connect: boolean }) {
     openScreen(openTarget(topics[to]!, state.inbox).id);
   };
   /** The strip, the sheet and the finder: closed when a session starts, and in the app so both panes share them. */
-  const [stripOpen, setStripOpen] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [finderOpen, setFinderOpen] = useState(false);
-  useEffect(() => {
-    setStripOpen(false);
-    setSheetOpen(false);
-    setFinderOpen(false);
-  }, [state.threadId]);
-  // The sheet shrinks back to the strip, so opening either way leaves the strip open.
-  const showSheet = (open: boolean) => {
-    setStripOpen(true);
-    setSheetOpen(open);
-  };
+  const { strip: stripOpen, sheet: sheetOpen, finder: finderOpen } = paneView;
+  const showSheet = (open: boolean) => toPane({ type: "sheet", open });
   const toggleSheet = () => showSheet(!sheetOpen);
   const compareFrom = shown ? previousVersion(state.screens, shown) : null;
+  const setComparing = (pair: { before: string; after: string } | null) => toPane({ type: "compare", pair });
   const openCompare = shown && compareFrom ? () => setComparing({ before: compareFrom.id, after: shown.id }) : undefined;
-  const compareBefore = comparing ? state.screens.find((s) => s.id === comparing.before) : undefined;
-  const compareAfter = comparing ? state.screens.find((s) => s.id === comparing.after) : undefined;
-  const showSurfaces = surfacesOpen && !liveOpen && state.surfaces.length > 0 && surfaceStore !== null;
-  const inCompare = Boolean(compareBefore && compareAfter) && !liveOpen && !showSurfaces;
+  const compareBefore = paneView.compare ? state.screens.find((s) => s.id === paneView.compare!.before) : undefined;
+  const compareAfter = paneView.compare ? state.screens.find((s) => s.id === paneView.compare!.after) : undefined;
+  const view = paneShown(paneView, { surfaces: state.surfaces.length > 0 && surfaceStore !== null, compare: Boolean(compareBefore && compareAfter), screen: Boolean(shown) });
+  // The store check repeats paneShown's so TypeScript narrows surfaceStore where the pane renders.
+  const showSurfaces = view === "surfaces" && surfaceStore !== null;
+  const inCompare = view === "compare";
   const browse: ScreenBrowse = {
     topics,
     inbox: state.inbox,
     stripOpen,
     sheetOpen,
     finderOpen,
-    onStrip: setStripOpen,
+    onStrip: (open) => toPane({ type: "strip", open }),
     onSheet: showSheet,
-    onFinder: setFinderOpen,
+    onFinder: (open) => toPane({ type: "finder", open }),
     onOpen: (id) => {
       openScreen(id);
-      setSheetOpen(false);
-      setFinderOpen(false);
+      toPane({ type: "opened" });
     },
   };
   const nav: ScreenNav | undefined = shownTopic
@@ -565,7 +517,7 @@ function AppBody({ connect }: { connect: boolean }) {
       }
     : undefined;
   /** The screen view is up (not Live, Compare or the surfaces): the strip, sheet and finder keys work. */
-  const screenView = Boolean(shown) && !liveOpen && !inCompare && !showSurfaces;
+  const screenView = view === "screen";
 
   // App shortcuts. Each overlay mounts an exclusive hotkey scope, which suspends these while it is open.
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -597,7 +549,7 @@ function AppBody({ connect }: { connect: boolean }) {
     "Escape",
     (e) => {
       if (e.target instanceof Element && e.target.closest("[popover]")) return;
-      if (sheetOpen && screenView) setSheetOpen(false);
+      if (sheetOpen && screenView) toPane({ type: "close-sheet" });
       else setMaximized(false);
     },
     { enabled: inApp && (maximized || (sheetOpen && screenView)), preventDefault: false },
@@ -625,7 +577,7 @@ function AppBody({ connect }: { connect: boolean }) {
       [hotkeys["app.shortcuts"], () => setShowShortcuts(true), true],
     ];
     // The pane's own keys: Live on and off, from the screen frame or the live frame alike; the inbox list.
-    if (matchesKeyboardEvent(e, LIVE_KEY)) return setLiveOpen((o) => !o);
+    if (matchesKeyboardEvent(e, LIVE_KEY)) return setLiveOpen("toggle");
     if (state.inbox.length >= 2 && !liveOpen && matchesKeyboardEvent(e, INBOX_KEY)) return setInboxOpen((o) => !o);
     if (screenView && matchesKeyboardEvent(e, SHEET_KEY)) return toggleSheet();
     for (const [h, run, on] of views) {
@@ -720,11 +672,11 @@ function AppBody({ connect }: { connect: boolean }) {
           <HotkeysProvider scope="pane">
             <PaneHotkeys
               enabled={inApp && !state.stopped}
-              onLive={() => setLiveOpen((o) => !o)}
+              onLive={() => setLiveOpen("toggle")}
               onAccept={state.screen && live && !liveOpen && !inCompare && !previewed ? () => void acceptScreen() : undefined}
               onInbox={state.inbox.length >= 2 && !liveOpen && !inCompare && !previewed ? () => setInboxOpen((o) => !o) : undefined}
               onSheet={screenView && nav ? toggleSheet : undefined}
-              onFinder={screenView && nav ? () => setFinderOpen((o) => !o) : undefined}
+              onFinder={screenView && nav ? () => toPane({ type: "finder", open: "toggle" }) : undefined}
             />
           </HotkeysProvider>
           {active && (
@@ -799,9 +751,9 @@ function AppBody({ connect }: { connect: boolean }) {
                 store={surfaceStore}
                 surfaces={state.surfaces}
                 current={surfacePick}
-                onPick={setSurfacePick}
+                onPick={(id) => toPane({ type: "surface-pick", id })}
                 onClose={(id) => send({ type: "close-surface", id })}
-                onExit={() => setSurfacesOpen(false)}
+                onExit={() => toPane({ type: "surfaces", open: false })}
                 exitLabel={previewed ? "Back to the earlier screen" : active ? "Back to the current screen" : "Hide"}
                 sent={state.surfaceSent}
                 disabled={!live || !state.connected}
@@ -824,7 +776,7 @@ function AppBody({ connect }: { connect: boolean }) {
               onEvent={() => {}}
               onSelection={onScreenSelection}
               nav={nav}
-              preview={{ onExit: () => setViewing(null), exitLabel: active ? "Back to the current screen" : "Close" }}
+              preview={{ onExit: () => toPane({ type: "view", id: null }), exitLabel: active ? "Back to the current screen" : "Close" }}
             />
           )}
           {!active && !previewed && !liveOpen && !showSurfaces && (

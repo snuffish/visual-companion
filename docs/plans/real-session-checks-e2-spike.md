@@ -1,6 +1,6 @@
 # Real-session checks for E2: vc cards in Claude desktop and VS Code
 
-These checks cover what vc's tests cannot run: real MCP Apps hosts. The E2 spike's go verdict (`implementation_plan-vc-phase-e2-spike.md`) rests on the reference host (basic-host), and `tests/e2e/mcp-app.e2e.ts` runs `vc mcp`'s card in a minimal test host. Here you check the same card in **Claude desktop** and **VS Code** on your machine, with `vc mcp` (E2 step 1). Nothing below has been tried in either host yet.
+These checks cover what vc's tests cannot run: real MCP Apps hosts. The E2 spike's go verdict rests on the reference host (basic-host), and `tests/e2e/mcp-app.e2e.ts` runs `vc mcp`'s card in a minimal test host. Here you check the same card in **Claude desktop** and **VS Code** on your machine, with `vc mcp` (E2 step 1). Nothing below has been tried in either host yet.
 
 What to find out, per host:
 

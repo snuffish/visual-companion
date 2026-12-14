@@ -1,12 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { why } from "../../src/server/decisions/why.js";
 import { readSkillRecord, saveSkillRecord } from "../../src/server/decisions/skill-records.js";
-import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
-import { tempDir } from "../server/helpers.js";
-import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.js";
+import { appPerTest, canRun, fixtureRepo, frame, git, ROOT, sent, shotsDir } from "./harness.js";
 import { CHANGES, CHANGES_WHY, changesScreen, type Column, LANES, MAP_WHY, mapScreen, slug, type Table, TABLES } from "./schema-screens.js";
 
 // /vc:schema on the fixture repo, without a model: the test plays Claude's part as the skill's steps
@@ -17,18 +15,8 @@ import { CHANGES, CHANGES_WHY, changesScreen, type Column, LANES, MAP_WHY, mapSc
 // real-session check (docs/plans/real-session-checks-schema.md). VC_SHOTS_DIR=<dir> also saves screenshots.
 
 const FIXTURE = join(ROOT, "tests", "fixtures", "schema-repo");
-const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" });
 const sh = (cwd: string, cmd: string) => execFileSync("sh", ["-c", cmd], { cwd, encoding: "utf8" });
-
-/** The fixture in a fresh repository with one commit. */
-function repo(): string {
-  const dir = tempDir("vc-e2e-schema-");
-  cpSync(FIXTURE, dir, { recursive: true });
-  git(dir, "init", "-q");
-  git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", "tiny-shop-db");
-  return dir;
-}
+const repo = () => fixtureRepo("vc-e2e-schema-", FIXTURE, "tiny-shop-db");
 
 /** Prisma `model` blocks: scalar fields become columns; a relation field's `fields`/`references` mark the foreign key. */
 function parsePrisma(text: string, source: string): Table[] {
@@ -108,19 +96,7 @@ function parseSql(files: { path: string; text: string }[]): Table[] {
   return [...tables.values()].map(({ files: f, ...t }) => ({ ...t, source: f.map((p, i) => (i ? basename(p) : p)).join(", ") }));
 }
 
-let app: App | null = null;
-afterEach(async () => {
-  await app?.close();
-  app = null;
-});
-afterAll(closeBrowser);
-
-const shotsDir = process.env.VC_SHOTS_DIR;
-const sent = async (p: Promise<ScreenOutcome>) => {
-  const o = await p;
-  if (o.status !== "sent") throw new Error(`screen ${o.status}`);
-  return o.result;
-};
+const openApp = appPerTest();
 
 describe.skipIf(!canRun)("end to end: /vc:schema on a fixture repo", () => {
   it("tables from Prisma and SQL migrations; the map's comment and arrow and the change verdicts come back; the record reads back; nothing changes", async () => {
@@ -137,7 +113,7 @@ describe.skipIf(!canRun)("end to end: /vc:schema on a fixture repo", () => {
     // Step 0: no decision record owns the schema files in this repo.
     expect((await why(cwd, "prisma/schema.prisma", null)).records).toEqual([]);
 
-    app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
+    const app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
     const { hub, page, files } = app;
     const f = frame(page);
 

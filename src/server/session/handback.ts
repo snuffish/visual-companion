@@ -2,6 +2,7 @@ import { chmodSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Handback } from "../../shared/protocol.js";
 import type { Contract } from "../decisions/contract.js";
+import { contractFile } from "./session-store.js";
 
 export const HANDBACK_FILE = "handback.md";
 
@@ -44,7 +45,7 @@ export function renderHandback(i: HandbackInput): string {
     lines.push("", "## Build contracts", "");
     for (const c of i.contracts) {
       const open = c.rows.filter((r) => !r.agreed).length;
-      lines.push(`- ${c.screen}: ${c.state}, ${c.rows.length} rows${open ? `, ${open} not agreed` : ""} (${join(i.dir, `contract-${c.screen.replace(/\.html$/, "")}.json`)})`);
+      lines.push(`- ${c.screen}: ${c.state}, ${c.rows.length} rows${open ? `, ${open} not agreed` : ""} (${join(i.dir, contractFile(c.screen))})`);
     }
   }
   if (i.lastReply?.trim()) {

@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { readSkillRecord, saveSkillRecord } from "../../src/server/decisions/skill-records.js";
-import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
 import { tempDir } from "../server/helpers.js";
-import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.js";
+import { appPerTest, canRun, frame, ROOT, send, sent, shotsDir } from "./harness.js";
 import { AREA, FILES, GAPS, GAPS_WHY, gapsPage, LANES, MAP_NOTE, MAP_WHY, mapScreen, risk } from "./testgap-screens.js";
 
 // /vc:testgap on the fixture repo, without a model: the test plays Claude's part as the skill's steps
@@ -80,20 +79,7 @@ function count(out: string): Map<string, number> {
 type Summary = Record<string, { lines: { total: number; covered: number; pct: number } }>;
 type Final = Record<string, { path: string; fnMap: Record<string, { name: string; loc: { start: { line: number } } }>; f: Record<string, number>; branchMap: Record<string, { type: string; loc: { start: { line: number } } }>; b: Record<string, number[]> }>;
 
-let app: App | null = null;
-afterEach(async () => {
-  await app?.close();
-  app = null;
-});
-afterAll(closeBrowser);
-
-const shotsDir = process.env.VC_SHOTS_DIR;
-const sent = async (p: Promise<ScreenOutcome>) => {
-  const o = await p;
-  if (o.status !== "sent") throw new Error(`screen ${o.status}`);
-  return o.result;
-};
-const send = (a: App) => a.page.getByRole("button", { name: "Send to Claude" }).click();
+const openApp = appPerTest();
 
 describe.skipIf(!canRun)("end to end: /vc:testgap on a fixture repo", () => {
   it("data from the skill's commands, heat map with comments, gap cards with verdicts; the record reads back and the project is untouched", async () => {
@@ -155,7 +141,7 @@ describe.skipIf(!canRun)("end to end: /vc:testgap on a fixture repo", () => {
     expect(readFileSync(join(cwd, "tests/invoice.test.js"), "utf8")).toContain('from "vitest"');
     expect(GAPS.map((g) => g.testFile.split(" ")[0])).toEqual(["tests/tax.test.js", "tests/invoice.test.js", "tests/session.test.js"]);
 
-    app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
+    const app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
     const { hub, page, files } = app;
     const f = frame(page);
 

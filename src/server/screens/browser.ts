@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import type { Browser as PwBrowser, BrowserContext, Page } from "playwright-core";
+import { LOOPBACK_HOSTS, loopbackKey } from "../../shared/live-route.js";
 
 /** Where Chrome or Chromium usually lives; `playwright-core` brings no browser of its own. */
 export const CHROME_PATHS = [
@@ -23,8 +24,6 @@ export function resolveChrome(env: NodeJS.ProcessEnv = process.env, exists: (p: 
 export const NO_BROWSER =
   "No Chrome or Chromium found for compare_screen. Install Chrome, or set VC_CHROME to the browser's executable and restart vc.";
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
 /**
  * What a page in the compare browser may load. `page`: only loopback, never the app's own ports.
  * `mockup`: the screen origin, under the screen cap prefix only, and nothing else.
@@ -42,18 +41,9 @@ export function requestAllowed(raw: string, kind: ShotKind, policy: RequestPolic
   }
   if (kind === "mockup") return raw.startsWith(policy.mockupPrefix);
   if (u.protocol !== "http:" && u.protocol !== "https:" && u.protocol !== "ws:" && u.protocol !== "wss:") return false;
-  if (u.username || u.password || !LOOPBACK.has(u.hostname)) return false;
-  const origin = `${u.protocol === "wss:" ? "https:" : u.protocol === "ws:" ? "http:" : u.protocol}//${u.host}`;
-  return !policy.reservedOrigins.some((o) => sameOrigin(o, origin));
-}
-
-/** localhost and 127.0.0.1 on one port are one server. */
-function sameOrigin(a: string, b: string): boolean {
-  const norm = (o: string) => {
-    const u = new URL(o);
-    return `${u.protocol}//${LOOPBACK.has(u.hostname) ? "loopback" : u.hostname}:${u.port || (u.protocol === "https:" ? "443" : "80")}`;
-  };
-  return norm(a) === norm(b);
+  if (u.username || u.password || !LOOPBACK_HOSTS.includes(u.hostname)) return false;
+  const key = loopbackKey(u);
+  return !policy.reservedOrigins.some((o) => loopbackKey(new URL(o)) === key);
 }
 
 export type Probe = { text: string; luminance: number | null } | null;

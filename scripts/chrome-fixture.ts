@@ -139,9 +139,8 @@ async function main(): Promise<void> {
   for (const [name, setup] of Object.entries(STATES)) {
     const files = new SessionFiles(scratch, name);
     let server: AppServer | null = null;
-    const hub = new Hub({ files, context: { cwd: "~/Projects/visual-companion", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id) });
+    const hub = new Hub({ files, context: { cwd: "~/Projects/visual-companion", forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id), frameCss: () => server!.frameCss() });
     server = new AppServer({ hub, screenCap: newSecret(), webDist: join(root, "dist", "web"), runtimeDist: join(root, "dist", "runtime") });
-    hub.configure({ frameCss: () => server!.frameCss() });
     await server.listen(base ? base + i : 0);
     await setup(hub);
     servers.push({ hub, server });

@@ -1,12 +1,10 @@
-import { cpSync, readFileSync } from "node:fs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { readSkillRecord, saveSkillRecord } from "../../src/server/decisions/skill-records.js";
-import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
-import { tempDir } from "../server/helpers.js";
 import { batches, boardScreen, CARD_INFO, cmp, overviewScreen, packages, packagesPage, PARAM_USE, planScreen, REVERT, WILDCARD_USE, type Outdated } from "./upgrade-screens.js";
-import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.js";
+import { appPerTest, canRun, fixtureRepo, frame, git, ROOT, send, sent, shotsDir } from "./harness.js";
 
 // /vc:upgrade on the fixture repo, without a model and without the network: the test plays Claude's
 // part as the skill's steps say, with a canned `npm outdated --json` and canned release notes in place
@@ -18,32 +16,10 @@ import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.
 
 const FIXTURE = join(ROOT, "tests", "fixtures", "upgrade-repo");
 const CANNED = join(FIXTURE, "canned");
-const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" });
-
 /** The fixture, without the canned command outputs, in a fresh repository with one commit. */
-function repo(): string {
-  const dir = tempDir("vc-e2e-upgrade-");
-  cpSync(FIXTURE, dir, { recursive: true, filter: (src) => !src.startsWith(CANNED) });
-  git(dir, "init", "-q");
-  git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", "tiny-api");
-  return dir;
-}
+const repo = () => fixtureRepo("vc-e2e-upgrade-", FIXTURE, "tiny-api", (src) => !src.startsWith(CANNED));
 
-let app: App | null = null;
-afterEach(async () => {
-  await app?.close();
-  app = null;
-});
-afterAll(closeBrowser);
-
-const shotsDir = process.env.VC_SHOTS_DIR;
-const sent = async (p: Promise<ScreenOutcome>) => {
-  const o = await p;
-  if (o.status !== "sent") throw new Error(`screen ${o.status}`);
-  return o.result;
-};
-const send = (a: App) => a.page.getByRole("button", { name: "Send to Claude" }).click();
+const openApp = appPerTest();
 
 describe.skipIf(!canRun)("end to end: /vc:upgrade on a fixture repo", () => {
   it("overview, package cards, the plan screen and the run board; the board runs only the plan's commands, the record reads back, the project is untouched", async () => {
@@ -83,7 +59,7 @@ describe.skipIf(!canRun)("end to end: /vc:upgrade on a fixture repo", () => {
     const checks = ["test", "typecheck"].filter((s) => s in manifest.scripts).map((s) => (s === "test" ? "npm test" : `npm run ${s}`));
     expect(checks).toEqual(["npm test"]);
 
-    app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
+    const app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
     const { hub, page, files } = app;
     const f = frame(page);
 

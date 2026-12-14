@@ -1,6 +1,6 @@
 # Real-session checks for E1
 
-These checks cover what the unit and e2e tests could not: they need a real Claude model behind vc. They are the "Still open" list of `implementation_plan-vc-phase-e1.md`. Run them once on your machine and fill in the table at the end. It takes about 30–40 minutes and some usage (`/vc:explain` and `/vc:debug` read the most).
+These checks cover what the unit and e2e tests could not: they need a real Claude model behind vc. Run them once on your machine and fill in the table at the end. It takes about 30–40 minutes and some usage (`/vc:explain` and `/vc:debug` read the most).
 
 ## Setup (5 minutes)
 

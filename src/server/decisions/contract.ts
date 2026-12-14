@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CAPS, type Asker, type ContractState, type ContractStatus } from "../../shared/protocol.js";
 import type { SessionFiles } from "../session/session-files.js";
+import { contractFile } from "../session/session-store.js";
 import type { ScreenBroker } from "../screens/show-screen.js";
 import { escapeHtml } from "../util/escape-html.js";
 
@@ -106,7 +107,7 @@ export class ContractStore {
     const saved = { ...c, session: this.files.session ?? c.session ?? null };
     this.byScreen.set(c.screen, saved);
     this.active = c.screen;
-    this.files.writeJson(`contract-${c.screen.replace(/\.html$/, "")}.json`, saved);
+    this.files.writeJson(contractFile(c.screen), saved);
     this.onChange(this.status());
   }
 

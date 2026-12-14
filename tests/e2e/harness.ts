@@ -1,6 +1,8 @@
-import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
+import { afterAll, afterEach } from "vitest";
 import { newSecret } from "../../src/server/http/auth.js";
 import { CompareBrowser, resolveChrome, type ShootFn } from "../../src/server/screens/browser.js";
 import { AppServer } from "../../src/server/http/http.js";
@@ -8,6 +10,7 @@ import { Hub, type HubOptions } from "../../src/server/session/hub.js";
 import { diffScreens } from "../../src/server/screens/screen-diff.js";
 import { cliShow } from "../../src/server/screens/cli-show.js";
 import { cropDrawings } from "../../src/server/screens/drawings.js";
+import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
 import { SessionFiles } from "../../src/server/session/session-files.js";
 import { tempDir } from "../server/helpers.js";
 
@@ -38,18 +41,15 @@ export type App = { hub: Hub; files: SessionFiles; server: AppServer; page: Page
 export async function openApp(opts: Partial<HubOptions> = {}, app: { cliToken?: string } = {}): Promise<App> {
   const files = new SessionFiles(tempDir("vc-e2e-"), "e2e");
   let server: AppServer | null = null;
-  const hub = new Hub({ files, context: { cwd: tempDir(), forkOf: null, sessionId: null }, screenUrl: (id) => server!.screenUrl(id), headSha: async () => null, ...opts });
-  // `vc show`'s route as main.ts wires it, minus the drawing crops and the idle watch.
-  const cli = app.cliToken
-    ? { token: app.cliToken, pid: process.pid, handle: (body: unknown, signal: AbortSignal) => cliShow({ broker: hub.screens, files, notice: (t) => hub.notice(t), stopped: () => hub.isStopped }, body, signal) }
-    : undefined;
-  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(ROOT, "dist", "web"), runtimeDist: join(ROOT, "dist", "runtime"), ...(cli ? { cliShow: cli } : {}) });
-  await server.listen(0);
   const shots = new CompareBrowser(
     () => CHROME,
     () => ({ reservedOrigins: server!.ports.map((p) => `http://127.0.0.1:${p}`), mockupPrefix: server!.capPrefix }),
   );
-  hub.configure({
+  const hub: Hub = new Hub({
+    files,
+    context: { cwd: tempDir(), forkOf: null, sessionId: null },
+    screenUrl: (id) => server!.screenUrl(id),
+    headSha: async () => null,
     frameCss: () => server!.frameCss(),
     // The compare view's notes: boxes cropped as show_screen crops them (main.ts `drawings`).
     cropScreen: (file, shapes) => {
@@ -60,7 +60,14 @@ export async function openApp(opts: Partial<HubOptions> = {}, app: { cliToken?: 
       return cropDrawings({ shoot: shots.shoot, screenUrl: url, dir: files.dir }, file, shapes);
     },
     diffScreens: (before, after, width) => diffScreens({ shoot: shots.shoot, mockupUrl: (id) => (hub.screens.html(id) === null ? null : server!.screenUrl(id)) }, before, after, width),
+    ...opts,
   });
+  // `vc show`'s route as main.ts wires it, minus the drawing crops and the idle watch.
+  const cli = app.cliToken
+    ? { token: app.cliToken, pid: process.pid, handle: (body: unknown, signal: AbortSignal) => cliShow({ broker: hub.screens, files, notice: (t) => hub.notice(t), stopped: () => hub.isStopped }, body, signal) }
+    : undefined;
+  server = new AppServer({ hub, screenCap: newSecret(), webDist: join(ROOT, "dist", "web"), runtimeDist: join(ROOT, "dist", "runtime"), ...(cli ? { cliShow: cli } : {}) });
+  await server.listen(0);
   // The Live pane as main.ts wires it; the origin card is answered by `askOrigin` (allow by default).
   hub.live.configure({
     proxy: server.live,
@@ -90,3 +97,44 @@ export async function openApp(opts: Partial<HubOptions> = {}, app: { cliToken?: 
 
 /** The live screen frame (the first iframe in the pane). */
 export const frame = (page: Page) => page.frameLocator("iframe.screen-frame").first();
+
+/**
+ * For a test file that opens one app per test: returns the opener, closes the app after each test
+ * and the shared browser after the file. Call it at the top level. `cleanup` runs first after each test.
+ */
+export function appPerTest(cleanup?: () => void): (opts?: Partial<HubOptions>) => Promise<App> {
+  let app: App | null = null;
+  afterEach(async () => {
+    cleanup?.();
+    await app?.close();
+    app = null;
+  });
+  afterAll(closeBrowser);
+  return async (opts) => (app = await openApp(opts));
+}
+
+/** git in `cwd` with a throwaway committer. */
+export const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" });
+
+/** `fixture` in a fresh repository with one commit; `filter` leaves paths out of the copy. */
+export function fixtureRepo(prefix: string, fixture: string, message: string, filter?: (src: string) => boolean): string {
+  const dir = tempDir(prefix);
+  cpSync(fixture, dir, { recursive: true, ...(filter ? { filter } : {}) });
+  git(dir, "init", "-q");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", message);
+  return dir;
+}
+
+/** VC_SHOTS_DIR=<dir> makes the skill e2e tests save screenshots there. */
+export const shotsDir = process.env.VC_SHOTS_DIR;
+
+/** The picks of a screen the user sent; throws when it closed any other way. */
+export async function sent(p: Promise<ScreenOutcome>) {
+  const o = await p;
+  if (o.status !== "sent") throw new Error(`screen ${o.status}`);
+  return o.result;
+}
+
+/** Clicks the pane's Send to Claude. */
+export const send = (a: App) => a.page.getByRole("button", { name: "Send to Claude" }).click();

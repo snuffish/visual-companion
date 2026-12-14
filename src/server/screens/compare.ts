@@ -1,4 +1,5 @@
 import type { Asker } from "../../shared/protocol.js";
+import { checkLocalUrl, portOf } from "../../shared/live-route.js";
 import { z } from "zod";
 import { GENERATED_SCREEN, type ContractRowState, type ContractStore } from "../decisions/contract.js";
 import type { Shot } from "./browser.js";
@@ -18,28 +19,7 @@ export const CompareInputSchema = z.strictObject({
   widths: z.array(z.number().int().min(320).max(2560)).min(1).max(MAX_WIDTHS).optional(),
   themes: z.array(z.enum(["light", "dark"])).min(1).max(2).optional(),
 });
-export type CompareInput = z.infer<typeof CompareInputSchema>;
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/**
- * The page to compare must be a plain http(s) URL on this machine: no userinfo, and a hostname that is
- * exactly localhost, 127.0.0.1 or [::1]. Returns the parsed URL or throws with the reason.
- */
-export function checkCompareUrl(raw: string): URL {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    throw new Error(`"${raw}" is not a URL`);
-  }
-  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error(`url must be http or https, got ${u.protocol}`);
-  if (u.username || u.password) throw new Error("url must not carry a user name or password");
-  if (!LOOPBACK.has(u.hostname)) throw new Error(`url must be on this machine (localhost, 127.0.0.1 or [::1]), got ${u.hostname}`);
-  return u;
-}
-
-const portOf = (u: URL) => Number(u.port || (u.protocol === "https:" ? 443 : 80));
 
 export type RowCheck = { id: string; label: string; selector: string; ok: boolean; why: string; page: Probe; mockup: Probe };
 
@@ -89,7 +69,7 @@ export type RunCompareInput = {
   shoot: ShootFn;
   /** Where the browser opens the mockup. */
   mockupUrl: string;
-  /** The page, already checked with checkCompareUrl. */
+  /** The page, already checked with checkLocalUrl. */
   page: URL;
   widths: number[];
   themes: ("light" | "dark")[];
@@ -116,7 +96,7 @@ export async function runCompare(o: RunCompareInput): Promise<{ pairs: ShotPair[
       const page: Shot = await o.shoot(o.page.href, { ...opts, kind: "page" });
       const landed = (() => {
         try {
-          return checkCompareUrl(page.finalUrl);
+          return checkLocalUrl(page.finalUrl);
         } catch {
           return null;
         }
@@ -140,7 +120,7 @@ export async function compareScreen(deps: CompareDeps, raw: unknown, asker?: Ask
   if (GENERATED_SCREEN.test(screen)) throw new Error("screen must be a mockup you showed, not a contract or compare screen");
   const mockupId = deps.broker.idOf(screen);
   if (!mockupId) throw new Error(`${screen} has not been shown in this session`);
-  const target = checkCompareUrl(url);
+  const target = checkLocalUrl(url);
   if (deps.reservedPorts().includes(portOf(target))) throw new Error("url is vc's own app; point it at the page you built");
   if (!deps.approvedOrigins.has(target.origin)) {
     if (!(await deps.askOrigin(target.origin))) throw new Error(`The user did not allow screenshots of ${target.origin}.`);

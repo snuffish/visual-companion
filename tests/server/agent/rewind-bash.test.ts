@@ -221,8 +221,7 @@ describe("bashWriteTargets", () => {
 describe("rewind", () => {
   function setup() {
     const onSwitch = vi.fn(async (_t: SwitchTarget) => {});
-    const hub = new Hub({ files: new SessionFiles(tempDir(), "s"), context: { cwd: "/w", forkOf: null, sessionId: SID }, screenUrl: (id) => id, clock: new FakeClock() });
-    hub.configure({ onSwitch });
+    const hub = new Hub({ files: new SessionFiles(tempDir(), "s"), context: { cwd: "/w", forkOf: null, sessionId: SID }, screenUrl: (id) => id, clock: new FakeClock(), onSwitch });
     const agent: AgentLike = { sessionId: SID, send: vi.fn(), interrupt: async () => {}, close: () => {} };
     hub.attachAgent(agent);
     const got: ServerMsg[] = [];

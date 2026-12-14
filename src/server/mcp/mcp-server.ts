@@ -7,7 +7,7 @@ import type { SessionFiles } from "../session/session-files.js";
 import { followedRecommendation, readResultsLog } from "../decisions/decisions.js";
 import { decisionLog } from "../decisions/decision-log.js";
 import { latestRecords, readRecordFile, saveSkillRecord, SKILL_RECORD_NAME } from "../decisions/skill-records.js";
-import { appSessionDirs } from "../screens/screen-log.js";
+import { appSessionDirs } from "../session/session-store.js";
 import { cardHash } from "../../shared/card-hash.js";
 import type { ScreenResult } from "../../shared/protocol.js";
 import { CARD_URI, cardUri, MCP_APP_MIME } from "./card-document.js";

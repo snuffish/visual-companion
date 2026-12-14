@@ -1,15 +1,14 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { submitContract } from "../../src/server/decisions/contract.js";
 import { pendingMix } from "../../src/server/decisions/mix-gate.js";
 import { readSkillRecord, saveSkillRecord } from "../../src/server/decisions/skill-records.js";
 import { readResultsLog } from "../../src/server/decisions/decisions.js";
 import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
-import { tempDir } from "../server/helpers.js";
 import { AGREED, atPort, CHANGE, type Check, checkBoard, CHECKS, DESIGN_WHY, designScreen, DESIGNS, ENDPOINTS, endpointsScreen, FIRST_RUN, LABELS, optionsScreen, passed, RESOURCE, ROWS, START } from "./api-screens.js";
-import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.js";
+import { appPerTest, canRun, fixtureRepo, frame, git, ROOT, send, shotsDir } from "./harness.js";
 
 // /vc:api on the fixture app, without a model: the test plays Claude's part as the skill's steps say
 // (read the OpenAPI file and the callers, then the endpoints, designs and design screens in its markup,
@@ -20,17 +19,7 @@ import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.
 
 const FIXTURE = join(ROOT, "tests", "fixtures", "api-app");
 const BUILD = join(ROOT, "tests", "fixtures", "api-build", "server.mjs");
-const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" });
-
-/** The fixture in a fresh repository with one commit. */
-function repo(): string {
-  const dir = tempDir("vc-e2e-api-");
-  cpSync(FIXTURE, dir, { recursive: true });
-  git(dir, "init", "-q");
-  git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", "tiny-orders-api");
-  return dir;
-}
+const repo = () => fixtureRepo("vc-e2e-api-", FIXTURE, "tiny-orders-api");
 
 type OpenApi = { paths: Record<string, Record<string, { parameters?: { name: string }[]; requestBody?: unknown; responses: Record<string, unknown> }>> };
 
@@ -70,21 +59,13 @@ function run(c: Check): Check {
   return { ...c, got: { status: Number(out.slice(nl + 1)), fields: Array.isArray(body) ? [] : Object.keys(body as object).sort() } };
 }
 
-let app: App | null = null;
-afterEach(async () => {
-  running.splice(0).forEach(stopApi);
-  await app?.close();
-  app = null;
-});
-afterAll(closeBrowser);
+const openApp = appPerTest(() => running.splice(0).forEach(stopApi));
 
-const shotsDir = process.env.VC_SHOTS_DIR;
 const sent = async (p: Promise<ScreenOutcome>) => {
   const o = await p;
   if (o.status !== "sent") throw new Error(`screen ${o.status}`);
   return o;
 };
-const send = (a: App) => a.page.getByRole("button", { name: "Send to Claude" }).click();
 
 describe.skipIf(!canRun)("end to end: /vc:api on a fixture app", () => {
   it("endpoints, designs with a mix, the agreed design, a contract agreed on the second round, the build checked on the ✓/✗ board, record", async () => {
@@ -99,7 +80,7 @@ describe.skipIf(!canRun)("end to end: /vc:api on a fixture app", () => {
     const callers = execFileSync("rg", ["-l", "/orders", "--glob", "!src/**", "--glob", "!openapi.json", "--glob", "!README.md", "."], { cwd, encoding: "utf8" }).trim().split("\n");
     expect(callers).toEqual(["./client/orders-client.js"]);
 
-    app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
+    const app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
     const { hub, page, files } = app;
     const f = frame(page);
     const chat: string[] = [];

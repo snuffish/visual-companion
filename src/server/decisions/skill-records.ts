@@ -1,6 +1,7 @@
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isArtifactRoot } from "../util/artifact-base.js";
+import { VC_DIR } from "../session/session-store.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { readResultsLog } from "./decisions.js";
 import { decisionLog } from "./decision-log.js";
@@ -30,7 +31,7 @@ export function recordPath(l: SkillRecordLine, roots: string[]): string | null {
   if (!SKILL_RECORD_NAME.test(l.skill) || !SKILL_RECORD_NAME.test(l.slug)) return null;
   const path = resolve(l.path);
   const vc = dirname(dirname(path));
-  const ok = basename(path) === skillRecordFile(l.skill, l.slug) && basename(vc) === ".visual-companion" && isArtifactRoot(dirname(vc), roots);
+  const ok = basename(path) === skillRecordFile(l.skill, l.slug) && basename(vc) === VC_DIR && isArtifactRoot(dirname(vc), roots);
   return ok ? path : null;
 }
 

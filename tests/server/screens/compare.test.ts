@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
 import { CompareBrowser, requestAllowed, resolveChrome, type Shot, type ShotOptions } from "../../../src/server/screens/browser.js";
-import { checkCompareUrl, compareScreen, type CompareDeps } from "../../../src/server/screens/compare.js";
+import { compareScreen, type CompareDeps } from "../../../src/server/screens/compare.js";
+import { checkLocalUrl } from "../../../src/shared/live-route.js";
 import { diffPngs } from "../../../src/server/util/png-diff.js";
 import { Hub, type Client } from "../../../src/server/session/hub.js";
 import type { ServerMsg } from "../../../src/shared/protocol.js";
@@ -77,7 +78,7 @@ function agree(hub: Hub, screen = "layout.html") {
 
 describe("server/compare.ts URL guard", () => {
   it("accepts http(s) on loopback only", () => {
-    for (const ok of ["http://localhost:5173/settings", "https://127.0.0.1:8443/", "http://[::1]:3000/x?y=1", "http://LOCALHOST:80"]) expect(() => checkCompareUrl(ok)).not.toThrow();
+    for (const ok of ["http://localhost:5173/settings", "https://127.0.0.1:8443/", "http://[::1]:3000/x?y=1", "http://LOCALHOST:80"]) expect(() => checkLocalUrl(ok)).not.toThrow();
     for (const bad of [
       "http://localhost.evil.com/",
       "http://127.0.0.1＠evil.com/",
@@ -91,7 +92,7 @@ describe("server/compare.ts URL guard", () => {
       "http://127.0.0.2/",
       "not a url",
     ])
-      expect(() => checkCompareUrl(bad), bad).toThrow();
+      expect(() => checkLocalUrl(bad), bad).toThrow();
   });
 
   it("the browser lets a page load loopback only, never vc's ports; the mockup only the cap prefix", () => {

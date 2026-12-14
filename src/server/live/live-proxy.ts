@@ -4,8 +4,9 @@ import { request as httpsRequest } from "node:https";
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
-import { LOOPBACK_HOSTS, ROUTE_PREFIX, loopbackKey, parseRoute, routePath } from "../../shared/live-route.js";
+import { ROUTE_PREFIX, checkLocalUrl, loopbackKey, parseRoute, portOf, routePath } from "../../shared/live-route.js";
 import { pathnameOf } from "../http/auth.js";
+import { escapeHtml } from "../util/escape-html.js";
 
 export { loopbackKey, ROUTE_PREFIX };
 
@@ -18,24 +19,9 @@ export const LIVE_RUNTIME_PATH = `${LIVE_PREFIX}live.js`;
 /** Largest HTML page the proxy buffers to add the runtime; a larger one passes through unchanged. */
 export const LIVE_HTML_MAX = 10 * 1024 * 1024;
 
-const LOOPBACK = new Set(LOOPBACK_HOSTS);
-
-const portOf = (u: URL) => Number(u.port || (u.protocol === "https:" ? 443 : 80));
-
-/**
- * A URL the Live pane may open: http(s), no user name or password, hostname exactly localhost,
- * 127.0.0.1 or [::1], and never one of vc's own ports. Returns the parsed URL or throws with the reason.
- */
+/** A URL the Live pane may open: `checkLocalUrl`'s rule, and never one of vc's own ports. */
 export function checkLiveUrl(raw: string, reservedPorts: number[]): URL {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    throw new Error(`"${raw}" is not a URL`);
-  }
-  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error(`url must be http or https, got ${u.protocol}`);
-  if (u.username || u.password) throw new Error("url must not carry a user name or password");
-  if (!LOOPBACK.has(u.hostname)) throw new Error(`url must be on this machine (localhost, 127.0.0.1 or [::1]), got ${u.hostname}`);
+  const u = checkLocalUrl(raw);
   if (reservedPorts.includes(portOf(u))) throw new Error("url is one of vc's own ports; point it at your app");
   return u;
 }
@@ -177,7 +163,6 @@ function decode(body: Buffer, encoding: string | undefined): Buffer {
 const page = (title: string, text: string) =>
   `<!DOCTYPE html><meta charset="utf-8"><title>${title}</title><body style="font:14px system-ui,sans-serif;padding:24px;color:#1d1d1f"><h3 style="margin:0 0 8px">${title}</h3><p>${text}</p>`;
 
-const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 export type LiveProxyOptions = {
   /** The live runtime (dist/runtime/live.js); throws when the build is missing. */

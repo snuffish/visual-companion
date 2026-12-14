@@ -531,8 +531,10 @@ describe("server/hub.ts resume", () => {
     const files = new SessionFiles(tempDir(), "s1");
     const switches: unknown[] = [];
     let finish: () => void = () => {};
-    const hub = new Hub({ files, context: { cwd: "/repo", forkOf: null, sessionId: ID }, screenUrl: (id) => `/cap/c/${id}` });
-    hub.configure({
+    const hub = new Hub({
+      files,
+      context: { cwd: "/repo", forkOf: null, sessionId: ID },
+      screenUrl: (id) => `/cap/c/${id}`,
       onSwitch: (t) => {
         switches.push(t);
         return new Promise<void>((r) => (finish = r));

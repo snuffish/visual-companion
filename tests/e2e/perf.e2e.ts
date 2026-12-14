@@ -1,11 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { readSkillRecord, saveSkillRecord } from "../../src/server/decisions/skill-records.js";
-import type { ScreenOutcome } from "../../src/server/screens/show-screen.js";
 import { tempDir } from "../server/helpers.js";
-import { canRun, closeBrowser, frame, openApp, ROOT, type App } from "./harness.js";
+import { appPerTest, canRun, fixtureRepo, frame, git, ROOT, sent, shotsDir } from "./harness.js";
 import { CHECK, IDEAS, IDEAS_WHY, ideasScreen, PLAN_WHY, planScreen, tryBoard } from "./perf-screens.js";
 
 // /vc:perf on the fixture app, without a model: the test plays Claude's part as the skill's steps say.
@@ -18,16 +17,7 @@ const FIXTURE = join(ROOT, "tests", "fixtures", "perf-app");
 const FLAME = join(ROOT, "src", "plugin", "skills", "perf", "flame.mjs");
 /** The root the checked-in profile's file URLs were rewritten to. */
 const PROFILE_ROOT = "/work/sales-report";
-const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" });
-
-function repo(): string {
-  const dir = tempDir("vc-e2e-perf-");
-  cpSync(FIXTURE, dir, { recursive: true });
-  git(dir, "init", "-q");
-  git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", "sales report");
-  return dir;
-}
+const repo = () => fixtureRepo("vc-e2e-perf-", FIXTURE, "sales report");
 
 /** The helper as the skill runs it: stdout is the screen, stderr one summary line. */
 function helper(args: string[]): { html: string; summary: string } {
@@ -42,19 +32,7 @@ const box = (html: string, name: string) => {
 };
 const medianMs = (html: string) => Number(/(\d+) ms median wall time/.exec(html)![1]);
 
-let app: App | null = null;
-afterEach(async () => {
-  await app?.close();
-  app = null;
-});
-afterAll(closeBrowser);
-
-const shotsDir = process.env.VC_SHOTS_DIR;
-const sent = async (p: Promise<ScreenOutcome>) => {
-  const o = await p;
-  if (o.status !== "sent") throw new Error(`screen ${o.status}`);
-  return o.result;
-};
+const openApp = appPerTest();
 
 describe.skipIf(!canRun)("end to end: /vc:perf on a fixture app", () => {
   it("runs only the sent plan's command; the helper's flame screen, idea sliders and the try board come back; the tree holds only the approved diff", async () => {
@@ -63,7 +41,7 @@ describe.skipIf(!canRun)("end to end: /vc:perf on a fixture app", () => {
     const base = join(profiles, "base");
     const command = `node --cpu-prof --cpu-prof-dir=${base} report.js`;
 
-    app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
+    const app = await openApp({ context: { cwd, forkOf: null, sessionId: null } });
     const { hub, page, files } = app;
     const sentText: string[] = [];
     hub.attachAgent({ sessionId: null, isClosed: false, send: (t: string) => void sentText.push(t), interrupt: async () => {}, close: () => {} } as never);

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { alive, processStart } from "../util/process.js";
+import { VC_DIR } from "../session/session-store.js";
 
 /** The lock file's text: the owner's pid and its start time, so a pid reused after a crash is not taken for it. */
 const lockText = (pid: number) => `${pid} ${processStart(pid) ?? ""}`.trim();
@@ -38,7 +39,7 @@ function claim(file: string, text: string): boolean {
  * release function.
  */
 export function lockFork(root: string, id: string, pid = process.pid): () => void {
-  const dir = join(root, ".visual-companion", "locks");
+  const dir = join(root, VC_DIR, "locks");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, `${id}.pid`);
   const text = lockText(pid);

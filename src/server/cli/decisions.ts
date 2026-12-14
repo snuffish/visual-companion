@@ -5,7 +5,7 @@ import { repoRoot } from "../decisions/decision-record.js";
 import { findRecord, loadRecords, setRecordStatus } from "../decisions/records.js";
 import { summarize } from "../session/records-view.js";
 import { formatEntry, formatWhy, parseWhyTarget, repoPath, why, whyRecord, type WhyResult } from "../decisions/why.js";
-import { appSessionDirs } from "../screens/screen-log.js";
+import { appSessionDirs } from "../session/session-store.js";
 import { readLastSession } from "../session/last-session.js";
 import { findDecisionLines, lineage, parents } from "../session/session-history.js";
 

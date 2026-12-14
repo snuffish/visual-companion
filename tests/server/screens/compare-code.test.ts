@@ -131,8 +131,7 @@ describe("compare-code: the code beside the pixels", () => {
 describe("compare view notes: compare-submit", () => {
   function setupHub(crop?: (file: string, shapes: never[]) => Promise<{ shapes: { drawing: never; png?: string }[]; error?: string }>) {
     const files = new SessionFiles(tempDir(), "s1");
-    const hub = new Hub({ files, context: { cwd: "/r", forkOf: null, sessionId: null }, screenUrl: (id) => `http://127.0.0.1:2/cap/c/${id}`, headSha: async () => null });
-    if (crop) hub.configure({ cropScreen: crop as never });
+    const hub = new Hub({ files, context: { cwd: "/r", forkOf: null, sessionId: null }, screenUrl: (id) => `http://127.0.0.1:2/cap/c/${id}`, headSha: async () => null, ...(crop ? { cropScreen: crop as never } : {}) });
     const got: import("../../../src/shared/protocol.js").ServerMsg[] = [];
     const tab: Client = { send: (m) => got.push(m) };
     hub.connect(tab);

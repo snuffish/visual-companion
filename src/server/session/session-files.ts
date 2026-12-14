@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { nextVersion } from "../../shared/screen-versions.js";
 import type { ScreenLogLine } from "../screens/screen-log.js";
+import { RESULTS_LOG, SCREENS_LOG, VC_DIR } from "./session-store.js";
 
 const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}\.html$/;
 /**
@@ -32,7 +33,7 @@ export class SessionFiles {
     private eventsMax = EVENTS_MAX_BYTES,
   ) {
     this.root = root;
-    this.dir = join(root, ".visual-companion", appSessionId);
+    this.dir = join(root, VC_DIR, appSessionId);
     this.content = join(this.dir, "content");
     mkdirSync(this.content, { recursive: true, mode: 0o700 });
     chmodSync(this.dir, 0o700);
@@ -101,7 +102,7 @@ export class SessionFiles {
     chmodSync(tmp, 0o600);
     renameSync(tmp, this.resultPath);
     // result.json is the latest pick; results.jsonl keeps every one.
-    appendFileSync(join(this.dir, "results.jsonl"), JSON.stringify(value) + "\n", { mode: 0o600 });
+    appendFileSync(join(this.dir, RESULTS_LOG), JSON.stringify(value) + "\n", { mode: 0o600 });
   }
 
   /**
@@ -109,12 +110,12 @@ export class SessionFiles {
    * `result.json` keeps the latest pick only, so these go here alone.
    */
   appendLog(line: { type: string } & Record<string, unknown>): void {
-    appendFileSync(join(this.dir, "results.jsonl"), JSON.stringify(this.stamp(line)) + "\n", { mode: 0o600 });
+    appendFileSync(join(this.dir, RESULTS_LOG), JSON.stringify(this.stamp(line)) + "\n", { mode: 0o600 });
   }
 
   /** Which screens ran under which Claude Code session, so a later fork can bring them back. */
   appendScreenLog(line: ScreenLogLine): void {
-    appendFileSync(join(this.dir, "screens.jsonl"), JSON.stringify(line) + "\n", { mode: 0o600 });
+    appendFileSync(join(this.dir, SCREENS_LOG), JSON.stringify(line) + "\n", { mode: 0o600 });
   }
 
   appendEvent(value: unknown): void {

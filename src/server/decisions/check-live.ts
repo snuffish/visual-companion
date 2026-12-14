@@ -7,7 +7,8 @@ import { screenHeaders, plainHeaders } from "../http/auth.js";
 import { FILE_CSP, IMAGE_TYPES, safeFile } from "../http/files.js";
 import { screenDocument } from "../http/http.js";
 import { CompareBrowser, resolveChrome, type ShootFn } from "../screens/browser.js";
-import { checkCompareUrl, runCompare } from "../screens/compare.js";
+import { runCompare } from "../screens/compare.js";
+import { checkLocalUrl } from "../../shared/live-route.js";
 import { inRecordsDir, RECORDS_DIR, type JsonRecord } from "./records.js";
 import type { Finding } from "./check.js";
 
@@ -110,7 +111,7 @@ export class MockupServer {
 export async function liveCheck(root: string, records: JsonRecord[], origin: string, tolerance: number, deps: LiveDeps): Promise<{ live: LiveRecord[]; findings: Finding[] }> {
   let base: URL;
   try {
-    base = checkCompareUrl(origin);
+    base = checkLocalUrl(origin);
   } catch (e) {
     throw new LiveSetupError(`--url: ${(e as Error).message}`);
   }

@@ -2,17 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Contract } from "../decisions/contract.js";
 import { readResultsLog } from "../decisions/decisions.js";
-import { appSessionDirs, readLog } from "../screens/screen-log.js";
+import { readScreenLog } from "../screens/screen-log.js";
+import { appSessionDirs, isContractFile } from "./session-store.js";
 
 /** Session id → the session it continues, from the `continues` lines each vc run wrote to its `screens.jsonl`. */
 export function parents(roots: string[]): Map<string, string> {
   const parent = new Map<string, string>();
   for (const dir of appSessionDirs(roots)) {
-    try {
-      for (const l of readLog(join(dir, "screens.jsonl"))) if (l.t === "continues" && typeof l.from === "string") parent.set(l.session, l.from);
-    } catch {
-      // no screens.jsonl in this run
-    }
+    for (const l of readScreenLog(dir)) if (l.t === "continues" && typeof l.from === "string") parent.set(l.session, l.from);
   }
   return parent;
 }
@@ -34,7 +31,7 @@ export function findContracts(roots: string[], sessions: Set<string>): Contract[
   for (const dir of appSessionDirs(roots)) {
     let names: string[];
     try {
-      names = readdirSync(dir).filter((n) => /^contract-.+\.json$/.test(n));
+      names = readdirSync(dir).filter(isContractFile);
     } catch {
       continue;
     }

@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { alive } from "../util/process.js";
+import { VC_DIR } from "../session/session-store.js";
 
 /**
  * A running vc, as `vc show` finds it: `<artifact-root>/.visual-companion/running/<pid>.json`.
@@ -17,7 +18,7 @@ export type RunInfo = {
   at: number;
 };
 
-export const runningDir = (root: string) => join(root, ".visual-companion", "running");
+export const runningDir = (root: string) => join(root, VC_DIR, "running");
 
 function write(root: string, info: RunInfo): string {
   const dir = runningDir(root);
