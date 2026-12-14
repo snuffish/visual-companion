@@ -238,6 +238,35 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     expect(Array.from(png.data.subarray(mid, mid + 3))).toEqual([255, 0, 0]);
   });
 
+  it("a box drawn on a wait: false screen reaches Claude's chat message with its cropped image, strokes out", async () => {
+    app = await openApp();
+    const { hub, page } = app;
+    const sends: { text: string; images: { mimeType: string; data: string }[] }[] = [];
+    hub.attachAgent({ sessionId: null, isClosed: false, send: (text: string, _r?: string, images: { mimeType: string; data: string }[] = []) => void sends.push({ text, images }), interrupt: async () => {}, close: () => {} } as never);
+    const html = `<div style="padding:40px"><div id="target" style="width:200px;height:120px;background:rgb(255,0,0)"></div></div>`;
+    expect(await hub.screens.show("board-draw.html", html, undefined, { wait: false })).toEqual({ status: "shown", file: "board-draw.html" });
+    await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
+    const box = (await frame(page).locator("#target").boundingBox())!;
+    await page.mouse.move(box.x - 10, box.y - 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 10, box.y + box.height + 10, { steps: 5 });
+    await page.mouse.up();
+    await frame(page).locator(".vc-box-note textarea").fill("calmer here");
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("1 drawing");
+    await page.getByRole("button", { name: "Send to Claude" }).click();
+    await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1);
+    const [m] = sends;
+    expect(m!.text).toContain("The user answered screen `board-draw.html`, which you showed with `wait: false`");
+    expect(m!.text).toContain('"calmer here"');
+    expect(m!.text).toMatch(/"image": ".*drawings\/board-draw-1\.png"/);
+    expect(m!.text).not.toContain('"strokes"');
+    expect(m!.images).toHaveLength(1);
+    // The image is the crop: red at its centre, where the box was drawn around the block.
+    const png = PNG.sync.read(Buffer.from(m!.images[0]!.data, "base64"));
+    const mid = ((png.height >> 1) * png.width + (png.width >> 1)) * 4;
+    expect(Array.from(png.data.subarray(mid, mid + 3))).toEqual([255, 0, 0]);
+  });
+
   it("a pen circle and an arrow from one block to another reach Claude as one mark with from → to and a painted crop", async () => {
     app = await openApp();
     const { hub, page, files, server } = app;

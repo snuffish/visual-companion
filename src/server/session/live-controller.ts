@@ -1,13 +1,16 @@
-import { CAPS, type ClientMsg, type ImageInput, type LiveCard, type LiveWhyRecord } from "../../shared/protocol.js";
+import { CAPS, type ClientMsg, type LiveCard, type LiveWhyRecord } from "../../shared/protocol.js";
 import { repoRoot } from "../decisions/decision-record.js";
 import { liveWhyBySource, liveWhyCandidates } from "../decisions/live-why.js";
 import { checkAnnotation, LIVE_MAX_ANNOTATIONS, type LiveAnnotation, type LiveDrawing } from "../../shared/live-protocol.js";
 import { checkLiveUrl, loopbackKey, type RouteGate } from "../live/live-proxy.js";
-import { LIVE_MAX_CROPS, liveNotesText } from "../live/live-notes.js";
+import { notesMessage } from "../screens/answer.js";
 import { notCropped, type CroppedDrawings } from "../screens/drawings.js";
 import { checkImages } from "./caps.js";
 import { AGENT_STOPPED, replyError, type HubCore } from "./hub-core.js";
 import type { Client } from "./hub-types.js";
+
+/** Drawn areas cropped per Send: each is an image block in the chat message. */
+const LIVE_MAX_CROPS = 8;
 
 /** What the Live pane needs from the live port and the app (wired in main once the server listens). */
 export type LiveDeps = {
@@ -191,7 +194,7 @@ export class LiveController {
     if (!pasted.ok) throw new Error(pasted.error);
 
     // Drawn areas, cropped per page from a fresh full-page shot at the width they were drawn at.
-    const images: ImageInput[] = [];
+    const crops: string[] = [];
     const imageOf: (number | null)[] = items.map(() => null);
     let cropError: string | undefined;
     if (deps.crop) {
@@ -200,22 +203,22 @@ export class LiveController {
         if (a.kind === "draw" && byUrl.size <= LIVE_MAX_CROPS) byUrl.set(a.url, [...(byUrl.get(a.url) ?? []), i]);
       });
       for (const [url, at] of byUrl) {
-        const wanted = at.slice(0, LIVE_MAX_CROPS - images.length);
+        const wanted = at.slice(0, LIVE_MAX_CROPS - crops.length);
         if (!wanted.length) break;
         const shapes = wanted.map((i) => (items[i] as Extract<LiveAnnotation, { kind: "draw" }>).drawing);
         const c = await deps.crop(url, shapes).catch((e: Error) => notCropped(shapes, e.message));
         if (c.error) cropError = c.error;
         c.shapes.forEach((s, k) => {
           if (!s.png) return;
-          images.push({ mimeType: "image/png", data: s.png });
-          imageOf[wanted[k]!] = images.length;
+          crops.push(s.png);
+          imageOf[wanted[k]!] = crops.length;
         });
       }
     }
     if (this.card !== card) throw new Error("The app in the Live pane changed while sending; nothing was sent.");
-    const text = liveNotesText(card.origin, items, message, imageOf, cropError);
-    this.hub.opts.files.appendEvent({ type: "live-notes", origin: card.origin, notes: items.length, images: images.length, timestamp: Date.now() });
-    this.hub.submit(text, undefined, [...images, ...pasted.value]);
+    const m = notesMessage({ kind: "live-notes", origin: card.origin, items, message, imageOf, ...(cropError ? { cropError } : {}), crops, pasted: pasted.value });
+    this.hub.opts.files.appendEvent({ type: "live-notes", origin: card.origin, notes: items.length, images: crops.length, timestamp: Date.now() });
+    this.hub.submit(m.text, undefined, m.images);
     client.send({ type: "live-sent", count: items.length });
   }
 

@@ -10,12 +10,11 @@ import { decisionLog } from "../decisions/decision-log.js";
 import { renderExport, type ExportInput } from "../decisions/export.js";
 import { sessionRecords } from "../decisions/skill-records.js";
 import { mixGateReason, pendingMix } from "../decisions/mix-gate.js";
-import { answerContent, composeAnswer, needsCrop, toMessage, type AnswerContent, type MessageKind } from "../screens/answer.js";
+import { answerContent, composeAnswer, needsCrop, notesMessage, toMessage, type AnswerContent, type MessageKind } from "../screens/answer.js";
 import { croppedDrawings, croppedImages, notCropped } from "../screens/drawings.js";
 import type { FoundScreens } from "../screens/screen-log.js";
 import { combinedName, type BlockingOutcome, type ScreenBroker } from "../screens/show-screen.js";
 import { checkImages, checkScreenResult } from "./caps.js";
-import { compareNotesText } from "../screens/compare-notes.js";
 import { CAPS } from "../../shared/protocol.js";
 import { AGENT_STOPPED, replyError, type HubCore } from "./hub-core.js";
 import type { Client } from "./hub-types.js";
@@ -113,9 +112,9 @@ export class ScreenController {
       crops = croppedImages(c);
       cropError = c.error;
     }
-    const text = compareNotesText(beforeCard.file, afterCard.file, comments, drawings, message, cropError);
+    const m = notesMessage({ kind: "compare-notes", before: beforeCard.file, after: afterCard.file, comments, drawings, message, ...(cropError ? { cropError } : {}), crops, pasted: pasted.value });
     this.hub.opts.files.appendEvent({ type: "compare-notes", before: beforeCard.file, after: afterCard.file, comments: comments.length, drawings: drawings.length, timestamp: Date.now() });
-    this.hub.submit(text, undefined, [...crops.map((data) => ({ mimeType: "image/png", data })), ...pasted.value]);
+    this.hub.submit(m.text, undefined, m.images);
     client.send({ type: "compare-sent", after });
   }
 

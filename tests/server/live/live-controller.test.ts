@@ -6,7 +6,7 @@ import { showScreenServer } from "../../../src/server/screens/show-screen.js";
 import type { ImageInput, ServerMsg } from "../../../src/shared/protocol.js";
 import type { LiveDeps } from "../../../src/server/session/live-controller.js";
 import type { RouteGate } from "../../../src/server/live/live-proxy.js";
-import { liveNotesText } from "../../../src/server/live/live-notes.js";
+import { notesMessage } from "../../../src/server/screens/answer.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../helpers.js";
@@ -188,10 +188,18 @@ describe("LiveController: Send from the Live pane", () => {
   });
 
   it("the text names the element's source, the arrow ends and the HTML", () => {
-    const text = liveNotesText("http://localhost:3000", [
-      { kind: "comment", id: "c", url: "http://localhost:3000/a", note: " bigger ", element: EL },
-      { kind: "draw", id: "d", url: "http://localhost:3000/a", note: "", drawing: { kind: "mark", x: 0, y: 0, w: 5, h: 5, width: 800, note: "", elements: [], arrows: [{ from: [0, 0], to: [5, 5], fromElement: "#a", toElement: "#b" }] }, elements: [] },
-    ], "", [null, null]);
+    const { text } = notesMessage({
+      kind: "live-notes",
+      origin: "http://localhost:3000",
+      items: [
+        { kind: "comment", id: "c", url: "http://localhost:3000/a", note: " bigger ", element: EL },
+        { kind: "draw", id: "d", url: "http://localhost:3000/a", note: "", drawing: { kind: "mark", x: 0, y: 0, w: 5, h: 5, width: 800, note: "", elements: [], arrows: [{ from: [0, 0], to: [5, 5], fromElement: "#a", toElement: "#b" }] }, elements: [] },
+      ],
+      message: "",
+      imageOf: [null, null],
+      crops: [],
+      pasted: [],
+    });
     expect(text).toContain('1. Comment on http://localhost:3000/a: "bigger"');
     expect(text).toContain("source hint: src/Home.tsx:3 (from data-source)");
     expect(text).toContain("```html");
