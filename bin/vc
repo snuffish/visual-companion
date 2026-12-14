@@ -2,7 +2,7 @@
 // Visual Companion launcher. Node resolves the symlink in ~/.local/bin, so paths are the project's.
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const main = join(root, "dist", "server", "cli", "main.js");
@@ -10,5 +10,6 @@ if (!existsSync(main)) {
   process.stderr.write(`vc: the app is not built on this machine.\nBuild it once:\n  npm --prefix ${root} ci\n  npm --prefix ${root} run build\n`);
   process.exit(1);
 }
-const { run } = await import(main);
+// A file URL, not a path: import() reads `C:\…` as a URL scheme on Windows.
+const { run } = await import(pathToFileURL(main).href);
 run();

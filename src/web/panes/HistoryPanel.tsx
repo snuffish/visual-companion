@@ -4,6 +4,7 @@ import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Tree, TreeGroup, TreeItem, TreeItemLabel } from "@ui-sdk/react/tree";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { cssEscape } from "../../shared/css-escape";
 import { SEARCH_MIN, type RecordSummary, type SkillRecordSummary, type SessionMatch, type SessionSummary } from "../../shared/protocol";
 import { ChatItem } from "../chat/ChatItem";
 import { Kbd } from "../chrome/Hotkeys";
@@ -165,9 +166,9 @@ function useTalkOnly(): [boolean, (on: boolean) => void] {
 
 type Row = { kind: "group"; key: string } | { kind: "session"; id: string; group: string };
 
-const itemSelector = (id: string) => `.history-item[data-session-id="${id}"]`;
+const itemSelector = (id: string) => `.history-item[data-session-id="${cssEscape(id)}"]`;
 /** A group header's row; the group's own element holds its sessions, so scrolling goes to the row. */
-const groupSelector = (key: string) => `.history-group[data-group="${key}"] > .history-group-toggle`;
+const groupSelector = (key: string) => `.history-group[data-group="${cssEscape(key)}"] > .history-group-toggle`;
 /** The Tree's value for a group header: kept apart from the session ids. */
 const groupValue = (key: string) => `group:${key}`;
 const isGroupValue = (value: string) => value.startsWith("group:");

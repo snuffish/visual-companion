@@ -128,7 +128,7 @@ body.resizing iframe { pointer-events: none; }
 .msg-notice { font-size: var(--text-xs); color: var(--fg-3); text-align: center; }
 /* Rewind: a button that shows on hovering one of the user's messages, on the who line. */
 .msg-user { position: relative; }
-.msg-user .rewind { position: absolute; right: 0; top: calc(var(--space-3) - var(--space-half)); white-space: nowrap; background: var(--surface-raised); color: var(--fg-2); border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); padding: 0 var(--space-2); font-size: var(--text-xs); line-height: 18px; opacity: 0; pointer-events: none; transition: opacity .12s; }
+.msg-user .rewind { position: absolute; right: 0; top: calc(var(--space-3) - var(--space-half)); white-space: nowrap; background: var(--surface-raised); color: var(--fg-2); border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); padding: 0 var(--space-2); font-size: var(--text-xs); line-height: calc(var(--control-sm) - 2 * var(--rule)); opacity: 0; pointer-events: none; transition: opacity .12s; }
 .msg-user:hover .rewind, .msg-user .rewind:focus-visible { opacity: 1; pointer-events: auto; }
 .msg-user .rewind:hover { background: var(--surface-high); color: var(--fg); }
 /* ``` blocks in the user's own messages */
@@ -172,7 +172,7 @@ body.resizing iframe { pointer-events: none; }
 .menu-row select { flex: 1; max-width: 220px; height: var(--control-md); background: var(--surface); color: var(--fg); border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); padding: 0 var(--space-1); font: inherit; }
 .menu-warn { color: var(--warning); }
 /* Build contract chip (top bar): outline, square-ish, mono; done steps green, the rest amber. */
-.contract-chip { display: inline-flex; align-items: center; gap: var(--space-1); height: 20px; font: var(--text-xs)/18px var(--font-mono); padding: 0 var(--space-1); border-radius: var(--radius-1); border: var(--rule) solid var(--line-control); color: var(--fg-2); }
+.contract-chip { display: inline-flex; align-items: center; gap: var(--space-1); height: var(--control-sm); font: var(--text-xs)/calc(var(--control-sm) - 2 * var(--rule)) var(--font-mono); padding: 0 var(--space-1); border-radius: var(--radius-1); border: var(--rule) solid var(--line-control); color: var(--fg-2); }
 .contract-step { color: var(--warning); }
 .contract-step.done { color: var(--success); }
 .contract-save { margin-left: var(--space-1); font: var(--text-xs)/16px var(--font-ui); padding: 0 var(--space-2); border-radius: var(--radius-1); border: var(--rule) solid var(--success); background: transparent; color: var(--success); cursor: pointer; }
@@ -201,7 +201,7 @@ body.resizing iframe { pointer-events: none; }
 .md .code-block pre { margin: 0; }
 .code-actions { position: absolute; top: var(--space-1); right: var(--space-1); display: flex; gap: var(--space-1); opacity: 0; transition: opacity .15s; }
 .code-block:hover .code-actions, .code-actions:focus-within { opacity: 1; }
-.code-actions button { background: var(--surface-high); color: var(--fg-2); border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); padding: 0 var(--space-2); font-size: var(--text-xs); line-height: 18px; }
+.code-actions button { background: var(--surface-high); color: var(--fg-2); border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); padding: 0 var(--space-2); font-size: var(--text-xs); line-height: calc(var(--control-sm) - 2 * var(--rule)); }
 .code-actions button:hover { color: var(--fg); }
 /* A code block opened large: rendered Markdown or the raw text */
 .dialog.code-preview { width: 900px; height: calc(100vh - 100px); display: flex; flex-direction: column; padding: 0; }
@@ -343,6 +343,8 @@ body.resizing iframe { pointer-events: none; }
 .pane-h .pane-file { color: var(--fg); font-size: var(--text-md); line-height: var(--leading-md); font-weight: 600; flex: 0 1000 auto; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-h .pane-actions { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); row-gap: var(--space-1); }
 .pane-h .pane-actions > * { white-space: nowrap; }
+/* A pane header's group of pickers or tools (Compare's Before/After, Live's and Surfaces' actions). */
+.pane-h .pane-tools { align-items: center; gap: var(--space-3); }
 /* A narrow pane (the md breakpoint, by the pane's own width: a wide chat rail narrows it with no viewport change)
    gives the file name its own row and the actions a full row below, wrapping from the left. */
 @container pane (max-width: 767px) {
@@ -462,7 +464,7 @@ button.frame-no { color: var(--fg); text-decoration: underline dotted; text-unde
 .q-text { font-size: var(--text-lg); line-height: var(--leading-lg); letter-spacing: -0.005em; font-weight: 600; margin: 0 0 var(--space-3); color: var(--fg); }
 .q-opts { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 .q-opt { flex: 1 1 200px; background: var(--surface-raised); border: var(--rule) solid var(--line-control); border-radius: var(--radius-0); padding: var(--space-2); color: var(--fg); text-align: left; }
-.q-opt.sel { border: 2px solid var(--pick); background: var(--pick-surface); padding: calc(var(--space-2) - 1px); }
+.q-opt.sel { border: 2px solid var(--pick); background: var(--pick-surface); padding: calc(var(--space-2) - var(--rule)); }
 .q-opt b { font-size: var(--text-sm); display: block; }
 .q-opt p { font-size: var(--text-xs); color: var(--fg-2); margin: var(--space-half) 0 0; }
 .q-preview { width: 100%; height: 160px; border: var(--rule) solid var(--line-frame); border-radius: var(--radius-0); margin-bottom: var(--space-1); background: var(--surface-raised); pointer-events: none; }
@@ -537,7 +539,7 @@ button .kbd, [role="radio"] .kbd { margin: 0; color: var(--fg-3); border-color: 
 .shortcuts td { padding: var(--space-half) 0; }
 .shortcuts tr[data-status="inactive"] .shortcut-name, .shortcuts tr[data-status="disabled"] .shortcut-name { color: var(--fg-3); }
 .shortcut-keys { text-align: right; white-space: nowrap; }
-.btn-key { min-width: 64px; background: var(--surface); color: var(--fg); border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); padding: 0 var(--space-2); font: 400 var(--text-xs)/18px var(--font-mono); }
+.btn-key { min-width: 64px; background: var(--surface); color: var(--fg); border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); padding: 0 var(--space-2); font: 400 var(--text-xs)/calc(var(--control-sm) - 2 * var(--rule)) var(--font-mono); }
 .btn-key.recording { border-color: var(--accent); color: var(--accent); }
 .btn-key.fixed { display: inline-block; text-align: center; border-style: dashed; color: var(--fg-3); cursor: default; }
 .btn-link { background: none; border: none; color: var(--accent); font-size: var(--text-xs); margin-left: var(--space-1); padding: 0; }
@@ -684,7 +686,7 @@ button .kbd, [role="radio"] .kbd { margin: 0; color: var(--fg-3); border-color: 
 .subagent-step-row { display: flex; align-items: flex-start; gap: var(--space-1); }
 .subagent-step-row > :first-child { flex: 1; min-width: 0; }
 .subagent-step-row.pinned > :first-child { box-shadow: inset 2px 0 0 var(--pick); }
-.step-pin { flex: none; opacity: 0; background: transparent; border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); color: var(--fg-3); font-size: var(--text-xs); padding: 0 var(--space-1); line-height: 18px; }
+.step-pin { flex: none; opacity: 0; background: transparent; border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); color: var(--fg-3); font-size: var(--text-xs); padding: 0 var(--space-1); line-height: calc(var(--control-sm) - 2 * var(--rule)); }
 .subagent-step-row:hover .step-pin, .step-pin:focus-visible, .step-pin.on { opacity: 1; }
 .step-pin.on { border-color: var(--pick); color: var(--pick); }
 .subagent-note { border-top: var(--rule) solid var(--line); padding: var(--space-2) var(--space-4) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
@@ -849,3 +851,5 @@ button .kbd, [role="radio"] .kbd { margin: 0; color: var(--fg-3); border-color: 
 @media (max-width: 479px) { .bar-title, .bar-context { display: none; } }
 /* Touch: no keyboard, so no key hints and no shortcuts button (agreed departure P5 from the Kbd rule). */
 :root[data-pointer="coarse"] :is(.kbd, .draw-undo, .btn-shortcuts) { display: none; }
+/* Touch: no hover, so the controls that wait for one (Rewind, a code block's actions, a step's pin) always show. */
+:root[data-pointer="coarse"] :is(.msg-user .rewind, .code-actions, .step-pin) { opacity: 1; pointer-events: auto; }

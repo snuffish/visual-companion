@@ -1,13 +1,33 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { ContractStore, type Contract } from "../../../src/server/decisions/contract.js";
-import { buildFiles, buildRecord, CONFIRM_TOOL, SUPERSEDE_TOOL, supersedeTarget, copyMockup, MOCKUP_MAX_BYTES, mockupFiles, nextNumber, saveDecision, writeRecordFiles } from "../../../src/server/decisions/decision-record.js";
+import {
+  allowedRecordRoots,
+  buildFiles,
+  buildRecord,
+  CONFIRM_TOOL,
+  SUPERSEDE_TOOL,
+  supersedeTarget,
+  copyMockup,
+  MOCKUP_MAX_BYTES,
+  mockupFiles,
+  nextNumber,
+  saveAllowedRecordRoots,
+  saveDecision,
+  writeRecordFiles,
+} from "../../../src/server/decisions/decision-record.js";
 import { loadRecords, renderRecordMd, validateRecord, type DecisionRecord } from "../../../src/server/decisions/records.js";
 import { Hub, type Client } from "../../../src/server/session/hub.js";
 import type { ServerMsg } from "../../../src/shared/protocol.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { tempDir } from "../helpers.js";
+
+// The real readdirSync, wrapped so one test can show a folder read that missed a racing save's file.
+vi.mock("node:fs", async (orig) => {
+  const fs = await orig<typeof import("node:fs")>();
+  return { ...fs, readdirSync: vi.fn(fs.readdirSync) };
+});
 
 const contract = (over: Partial<Contract> = {}): Contract => ({
   screen: "layout-v2.html",
@@ -97,6 +117,46 @@ describe("server/decision-record.ts", () => {
     expect(readFileSync(join(dir, "0004-new.md"), "utf8")).toBe("taken");
     expect(readFileSync(join(dir, "0005-new.md"), "utf8")).toContain("# 0005. New");
     expect(JSON.parse(readFileSync(join(dir, "0005-new.json"), "utf8")).id).toBe("0005");
+  });
+
+  it("gives up a number another slug took at the same time", () => {
+    const repo = tempDir();
+    const dir = join(repo, "docs", "decisions");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "0001-other.md"), "the other save");
+    // The other save's file was not there yet when this save read the folder for its number.
+    vi.mocked(readdirSync).mockImplementationOnce((() => []) as never);
+    const make = (id: string): { record: DecisionRecord } => ({
+      record: buildRecord({ id, contract: contract({ screen: "New.html" }), pick: null, approved: null, session: null, date: new Date(0), files: [], mockup: { screen: "New.html", contractVersion: 1, path: null } }),
+    });
+    expect(writeRecordFiles(repo, "New.html", make)).toBe(join("docs", "decisions", "0002-new.md"));
+    expect(readdirSync(dir).sort()).toEqual(["0001-other.md", "0002-new.json", "0002-new.md"]);
+  });
+
+  it("removes the claimed .md and the mockup copy when the record cannot be written", () => {
+    const repo = tempDir();
+    const dir = join(repo, "docs", "decisions");
+    const src = tempDir();
+    writeFileSync(join(src, "p.png"), "png");
+    const failing = (_id: string, base: string): { record: DecisionRecord } => {
+      copyMockup(dir, base, { html: '<img src="files/p.png">', dir: src });
+      throw new Error("disk full");
+    };
+    expect(() => writeRecordFiles(repo, "New.html", failing)).toThrow("disk full");
+    expect(readdirSync(dir)).toEqual([]);
+    // The number is free again for the next save.
+    const make = (id: string): { record: DecisionRecord } => ({
+      record: buildRecord({ id, contract: contract({ screen: "New.html" }), pick: null, approved: null, session: null, date: new Date(0), files: [], mockup: { screen: "New.html", contractVersion: 1, path: null } }),
+    });
+    expect(writeRecordFiles(repo, "New.html", make)).toBe(join("docs", "decisions", "0001-new.md"));
+  });
+
+  it("saves the allowed repositories by temp file and rename, private to the user", () => {
+    const state = join(tempDir(), "decision-records.json");
+    saveAllowedRecordRoots(state, new Set(["/a", "/b"]));
+    expect([...allowedRecordRoots(state)]).toEqual(["/a", "/b"]);
+    expect(statSync(state).mode & 0o777).toBe(0o600);
+    expect(readdirSync(join(state, ".."))).toEqual(["decision-records.json"]);
   });
 
   it("copies the mockup and the files it uses, and leaves it out over the cap", () => {

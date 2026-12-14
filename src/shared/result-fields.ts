@@ -7,7 +7,7 @@
 // Read by the server, the web app and the screen runtime: no server code, no DOM. Renderers that
 // need escaping or files get them passed in (HtmlKit).
 
-import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "./limits.js";
+import { MAX_DRAW_SIZE, MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS, TOKEN_NAME, TOKEN_VALUE } from "./limits.js";
 import { CAPS, type Verdict } from "./protocol.js";
 
 /**
@@ -253,8 +253,8 @@ const drawings = {
       const shape: ResultDrawing = {
         x: px(d.x, `${what} x`),
         y: px(d.y, `${what} y`),
-        w: px(d.w, `${what} w`, 10_000),
-        h: px(d.h, `${what} h`, 10_000),
+        w: px(d.w, `${what} w`, MAX_DRAW_SIZE),
+        h: px(d.h, `${what} h`, MAX_DRAW_SIZE),
         width: px(d.width, `${what} width`, 4000),
         note: checkStr(d.note, CAPS.value, `${what} note`),
         elements: checkList(d.elements, `${what} elements`).slice(0, 10).map((e, j) => checkStr(e, CAPS.value, `${what} element ${j + 1}`)),
@@ -370,9 +370,6 @@ const edits = {
     return { block: `<p class="h">Edits</p><ol>${rows}</ol>` };
   },
 } satisfies ResultField<"edits">;
-
-const TOKEN_NAME = /^--[A-Za-z0-9_-]{1,80}$/;
-const TOKEN_VALUE = /^[^;{}<>\n\r]{1,200}$/;
 
 const tokens = {
   name: "tokens",

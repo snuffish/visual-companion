@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import type { LiveAnnotation, LiveMsg } from "../../src/shared/frame-protocol";
+import { checkAnnotation, type LiveAnnotation, type LiveMsg } from "../../src/shared/frame-protocol";
 import { installLive } from "../../src/runtime/live";
 import { describeElement, liveSelector, sourceHint } from "../../src/runtime/live-element";
 
@@ -44,8 +44,19 @@ describe("live runtime: modes, notes and the pane's messages", () => {
   const key = (k: string, target: EventTarget = document.body) => target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
   const click = (el: Element, shift = false) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: shift }));
 
+  /** The last annotations of one load: earlier tests' runtimes still listen on this document and post too. */
+  const itemsOf = (load: string): LiveAnnotation[] => posted.filter((m): m is Extract<LiveMsg, { type: "annotations" }> => m.type === "annotations" && m.load === load).at(-1)?.items ?? [];
+  const type = (text: string) => {
+    const note = Array.from(document.querySelectorAll<HTMLTextAreaElement>(".vc-comment textarea")).at(-1)!;
+    note.value = text;
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
   beforeEach(() => {
+    // Earlier tests' runtimes take Escape one at a time (each prevents the default): leave every mode.
+    for (let i = 0; i < 8; i++) key("Escape");
     document.body.innerHTML = APP;
+    history.replaceState(null, "", "/");
     posted = [];
   });
 
@@ -94,6 +105,55 @@ describe("live runtime: modes, notes and the pane's messages", () => {
     rt.handle({ vc: "parent", type: "live-clear" });
     expect(items()).toEqual([]);
     expect(document.querySelector(".vc-comment")).toBeNull();
+  });
+
+  it("cuts a URL and a note over 2000 characters, so the pane keeps the page's notes", () => {
+    history.replaceState(null, "", `/search?q=${"x".repeat(3000)}`);
+    const rt = installLive(document, (m) => posted.push(m), "long");
+    const ready = posted.filter((m): m is Extract<LiveMsg, { type: "ready" }> => m.type === "ready" && m.load === "long").at(-1)!;
+    expect(ready.url.length).toBe(2000);
+    rt.handle({ vc: "parent", type: "live-mode", mode: "comment" });
+    click(document.querySelector("h1")!);
+    type("y".repeat(2500));
+    const [c] = itemsOf("long");
+    expect(c).toMatchObject({ kind: "comment", url: ready.url });
+    expect(c!.note.length).toBe(2000);
+    // The pane's own check takes it.
+    expect(checkAnnotation(c)).not.toBeNull();
+    rt.handle({ vc: "parent", type: "live-clear" });
+  });
+
+  it("a route change keeps earlier notes with the URL and element they were made on", () => {
+    history.replaceState(null, "", "/a");
+    const rt = installLive(document, (m) => posted.push(m), "spa");
+    rt.handle({ vc: "parent", type: "live-mode", mode: "comment" });
+    click(document.querySelector("h1")!);
+    type("on a");
+    rt.handle({ vc: "parent", type: "live-mode", mode: "pick" });
+    click(document.querySelector(".save")!);
+    // The app moves to /b and renders another page in place of the first.
+    history.pushState(null, "", "/b");
+    document.querySelector("main")!.innerHTML = "<section><h2>Other page</h2></section>";
+    rt.handle({ vc: "parent", type: "live-mode", mode: "comment" });
+    click(document.querySelector("h2")!);
+    type("on b");
+    const at = (path: string) => `${location.origin}${path}`;
+    const got = itemsOf("spa");
+    expect(got.map((a) => [a.id, a.url, a.note])).toEqual([
+      ["comment-1", at("/a"), "on a"],
+      ["comment-2", at("/b"), "on b"],
+      ["pick-1", at("/a"), ""],
+    ]);
+    // The element as it was on /a, though the app has taken it out.
+    expect(got[0]).toMatchObject({ element: { selector: "body > main > div > h1", text: "Welcome", source: { file: "src/pages/Home.tsx" } } });
+    expect(got[2]).toMatchObject({ element: { text: "Save", source: { file: "src/Save.tsx" } } });
+    // The pane's × on the first leaves the second with its own URL.
+    rt.handle({ vc: "parent", type: "live-remove", id: "comment-1" });
+    expect(itemsOf("spa").map((a) => [a.id, a.url, a.note])).toEqual([
+      ["comment-1", at("/b"), "on b"],
+      ["pick-1", at("/a"), ""],
+    ]);
+    rt.handle({ vc: "parent", type: "live-clear" });
   });
 
   it("Dark sets color-scheme, the dark class and data-theme, and takes them off again", () => {

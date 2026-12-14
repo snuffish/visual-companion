@@ -1,5 +1,6 @@
 // Wire types shared by the server and the web client. Type-only imports: the web build reads this file too.
 
+import { MAX_ENTRIES, MAX_LABEL, MAX_VALUE } from "./limits.js";
 import type { CarriedFieldName, Confidence, ResultFieldValues } from "./result-fields.js";
 
 export type ScreenResult = {
@@ -495,11 +496,11 @@ export const NOTICE_FLAG = "vcNotice";
 export const BASH_FLAG = "vcBash";
 export type BashResult = { command: string; output: string; exitCode: number | null; timedOut: boolean };
 
-/** Caps ported from the old server (server.cjs:475-481) and applied to every input kind. */
+/** Caps applied to every input kind. The ones the screen runtime also enforces live in `limits.ts`. */
 export const CAPS = {
-  entries: 50,
-  label: 200,
-  value: 2000,
+  entries: MAX_ENTRIES,
+  label: MAX_LABEL,
+  value: MAX_VALUE,
   message: 20_000,
   wsPayload: 10 * 1024 * 1024,
   /** Pasted images per message. */

@@ -205,8 +205,18 @@ export class LiveProxy {
   private routeGate: RouteGate | null = null;
 
   constructor(private opts: LiveProxyOptions) {
-    this.server = createServer((req, res) => void this.onRequest(req, res));
-    this.server.on("upgrade", (req, socket, head) => void this.onUpgrade(req, socket, head));
+    this.server = createServer((req, res) =>
+      this.onRequest(req, res).catch((e: Error) => {
+        if (res.headersSent || res.destroyed) return void res.destroy();
+        req.resume();
+        try {
+          this.reply(res, 502, "vc could not forward this", escapeHtml(e.message));
+        } catch {
+          res.destroy();
+        }
+      }),
+    );
+    this.server.on("upgrade", (req, socket: Duplex, head) => this.onUpgrade(req, socket, head).catch(() => socket.destroy()));
   }
 
   async listen(): Promise<number> {
@@ -306,6 +316,8 @@ export class LiveProxy {
       return void res.end(js);
     }
     const dest = await this.destination(req.url ?? "/");
+    // The browser went away while a route card was open: nothing to forward.
+    if (res.destroyed) return;
     if ("refused" in dest) {
       req.resume();
       return this.reply(res, ...dest.refused);
@@ -327,13 +339,23 @@ export class LiveProxy {
       (upRes) => this.onResponse(req, res, upRes, target, routed),
     );
     up.on("error", (e) => {
+      if (res.destroyed) return;
       if (!res.headersSent) this.reply(res, 502, routed ? "The server did not answer" : "The app did not answer", `${escapeHtml(to.origin)}: ${escapeHtml(e.message)}. Is ${routed ? "it" : "its dev server"} running?`);
       else res.destroy();
+    });
+    // The browser went away (a reload, a closed event stream) before the answer was through: close the
+    // upstream request too, so a stream or long poll does not stay open per reload.
+    res.on("close", () => {
+      if (!res.writableFinished) up.destroy();
     });
     req.pipe(up);
   }
 
   private onResponse(req: IncomingMessage, res: ServerResponse, upRes: IncomingMessage, target: URL, routed: URL | null): void {
+    upRes.on("error", () => res.destroy());
+    res.on("close", () => {
+      if (!res.writableFinished) upRes.destroy();
+    });
     const status = upRes.statusCode ?? 502;
     const nonce = randomBytes(16).toString("base64");
     const appOrigins = this.opts.appOrigins();
@@ -383,7 +405,6 @@ export class LiveProxy {
       res.writeHead(status, { ...downstreamHeaders(upRes.headers, { appOrigins, nonce, dropLength: true }), "content-length": String(body.length) });
       res.end(body);
     });
-    upRes.on("error", () => res.destroy());
   }
 
   /**
@@ -391,7 +412,11 @@ export class LiveProxy {
    * checks, then the two sockets piped together.
    */
   private async onUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    // Node's server drops its own error listener on upgrade; a browser reset while a route card waits
+    // would otherwise be an uncaught exception that shuts vc down.
+    socket.on("error", () => socket.destroy());
     const refuse = (status: string) => {
+      if (socket.destroyed) return;
       socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
     };
@@ -399,6 +424,7 @@ export class LiveProxy {
     const path = pathnameOf(req.url ?? "/");
     if (path.startsWith(LIVE_PREFIX) && !path.startsWith(ROUTE_PREFIX)) return refuse("404 Not Found");
     const dest = await this.destination(req.url ?? "/");
+    if (socket.destroyed) return;
     if ("refused" in dest) return refuse(dest.refused[0] === 503 ? "404 Not Found" : `${dest.refused[0]} ${dest.refused[1]}`);
     const target = this.forwardTo()!;
     const { to } = dest;
@@ -416,7 +442,12 @@ export class LiveProxy {
       headers,
       ...(to.protocol === "https:" ? { rejectUnauthorized: false } : {}),
     });
+    // The browser went away before the upstream answered: drop the upstream request too.
+    const drop = () => up.destroy();
+    socket.once("close", drop);
     up.on("upgrade", (upRes, upSocket: Socket, upHead) => {
+      socket.off("close", drop);
+      if (socket.destroyed) return void upSocket.destroy();
       const lines = [`HTTP/1.1 ${upRes.statusCode ?? 101} ${upRes.statusMessage ?? "Switching Protocols"}`];
       for (let i = 0; i < upRes.rawHeaders.length; i += 2) lines.push(`${upRes.rawHeaders[i]}: ${upRes.rawHeaders[i + 1]}`);
       socket.write(lines.join("\r\n") + "\r\n\r\n");

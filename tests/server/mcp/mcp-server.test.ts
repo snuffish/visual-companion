@@ -22,10 +22,10 @@ afterEach(async () => {
 });
 
 /** A server on `root` and a client that does (or does not) say it renders MCP Apps. */
-async function connect(root: string, apps = true, id = "mcp-test", inbox?: InboxFn) {
+async function connect(root: string, apps = true, id = "mcp-test", inbox?: InboxFn, head: () => Promise<string | null> = async () => "abc123") {
   const files = new SessionFiles(root, id);
   files.session = id;
-  const server = createMcpServer({ files, cardHtml: () => "<!DOCTYPE html><p>card</p>", head: async () => "abc123", now: () => 1_700_000_000_000, ...(inbox ? { inbox } : {}) });
+  const server = createMcpServer({ files, cardHtml: () => "<!DOCTYPE html><p>card</p>", head, now: () => 1_700_000_000_000, ...(inbox ? { inbox } : {}) });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   const client = new Client({ name: "test-host", version: "0" }, { capabilities: apps ? { extensions: { [UI_EXTENSION]: { mimeTypes: [MCP_APP_MIME] } } } : {} });
@@ -81,6 +81,16 @@ describe("vc mcp server", () => {
     expect(line).toMatchObject({ screen: "pick.html", choices: ["a"], followedRecommendation: true, head: "abc123", via: VIA_MCP, session: "mcp-test", timestamp: 1_700_000_000_000 });
     expect(readFileSync(join(files.dir, "decisions.md"), "utf8")).toContain("pick.html");
     expect((await submit({})).isError).toBe(true);
+  });
+
+  it("two Sends at once (a double click) write one pick line", async () => {
+    const slowHead = () => new Promise<string>((resolve) => setTimeout(() => resolve("abc123"), 30));
+    const { client, files } = await connect(tempDir(), true, "mcp-test", undefined, slowHead);
+    await client.callTool({ name: "show_card", arguments: { file: "pick.html", html: CARD } });
+    const submit = () => client.callTool({ name: "submit_card", arguments: { file: "pick.html", card: cardHash(CARD), result: RESULT } }) as Promise<Text>;
+    const [one, two] = await Promise.all([submit(), submit()]);
+    expect([one.isError ?? false, two.isError ?? false].sort()).toEqual([false, true]);
+    expect(readFileSync(join(files.dir, "results.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
   });
 
   it("a card's draft is kept for a rebuilt card until it is answered", async () => {
@@ -224,6 +234,20 @@ describe("card document", () => {
     page.parent = {}; // a page in a frame: its parent is another window
     const run = new Function("window", `${runtimeWithoutAutostart("var vcRuntime = { started: window.parent !== window };")}; return window.__vcRuntime;`);
     expect(run(page)).toEqual({ started: false });
+  });
+
+  it("allows only its own two scripts, by the hash of their text as inlined", async () => {
+    const { createHash } = await import("node:crypto");
+    const html = cardDocument({ frameCss: "", viewCss: "", runtimeJs: "var vcRuntime={};</script>", viewJs: "start()" });
+    const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)?.[1];
+    expect(csp).toMatch(/^default-src 'none'; script-src 'sha256-[^']+' 'sha256-[^']+'; style-src 'unsafe-inline';/);
+    expect(csp).not.toContain("unsafe-eval");
+    // The meta comes before any script, and each hash is of the script's text after the </script escape.
+    expect(html.indexOf("Content-Security-Policy")).toBeLessThan(html.indexOf("<script>"));
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+    expect(scripts).toHaveLength(2);
+    for (const s of scripts) expect(csp).toContain(`'sha256-${createHash("sha256").update(s).digest("base64")}'`);
+    expect(csp!.match(/'sha256-/g)).toHaveLength(2);
   });
 
   it("host style variables map only onto tokens frame.css declares", () => {

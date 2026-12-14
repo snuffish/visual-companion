@@ -5,13 +5,11 @@
 // The pane lists them and sets new values live; the result carries the ones the user changed.
 
 import type { TokenInfo, TokenKind } from "../shared/frame-protocol";
+import { MAX_ENTRIES, TOKEN_NAME, TOKEN_VALUE } from "../shared/limits";
 import { isRecord, type RuntimeCtx } from "./dom";
 
 /** Most tokens a screen offers; the server checks the same number of changes (CAPS.entries). */
-export const MAX_TOKENS = 50;
-const TOKEN_NAME = /^--[A-Za-z0-9_-]{1,80}$/;
-/** A token value: one CSS value, no declarations or blocks smuggled in. */
-export const TOKEN_VALUE = /^[^;{}<>\n\r]{1,200}$/;
+export const MAX_TOKENS = MAX_ENTRIES;
 
 const KINDS: readonly TokenKind[] = ["color", "length", "font", "text"];
 

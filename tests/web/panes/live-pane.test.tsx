@@ -134,6 +134,30 @@ describe("Live pane: the notes queue and Send", () => {
     expect((screen.getByLabelText("Message about the app") as HTMLInputElement).value).toBe("");
   });
 
+  it("past 50 notes Send waits and says how many to remove, instead of dropping the rest", async () => {
+    const { container, sock } = await mount({ live: LIVE });
+    fireEvent.click(screen.getByText("● Open your app live"));
+    const picks = (n: number, from = 1) => Array.from({ length: n }, (_, i) => ({ kind: "pick", id: `pick-${from + i}`, url: "http://127.0.0.1:7000/", note: "", element: { ...EL, source: undefined } }));
+    // 30 on the first page, 30 on the next: 60 in the queue.
+    await fromFrame(container, { vc: "live", type: "annotations", load: "a", items: picks(30) });
+    await fromFrame(container, { vc: "live", type: "annotations", load: "b", items: picks(30) });
+    const button = () => screen.getByText("Send to Claude").closest("button") as HTMLButtonElement;
+    expect(container.querySelectorAll(".live-queue li")).toHaveLength(60);
+    expect(button().disabled).toBe(true);
+    expect(container.querySelector(".live-over")?.textContent).toBe("✗ 60 notes: Send takes 50 at a time. Remove 10 to send.");
+    fireEvent.click(button());
+    expect(sent.filter((m) => m.type === "live-submit")).toEqual([]);
+    // The page drops 10 of its own: 50 left, all of them sent, none lost.
+    await fromFrame(container, { vc: "live", type: "annotations", load: "b", items: picks(20) });
+    expect(container.querySelector(".live-over")).toBeNull();
+    fireEvent.click(button());
+    const submits = sent.filter((m): m is { type: string; annotations: unknown[] } => m.type === "live-submit");
+    expect(submits).toHaveLength(1);
+    expect(submits[0]!.annotations).toHaveLength(50);
+    await sock.push({ type: "live-sent", count: 50 });
+    expect(container.querySelectorAll(".live-queue li")).toHaveLength(0);
+  });
+
   it("mode buttons carry their keys, and the frame's mode shows in the pane", async () => {
     const { container } = await mount({ live: LIVE });
     fireEvent.click(screen.getByText("● Open your app live"));
@@ -142,7 +166,10 @@ describe("Live pane: the notes queue and Send", () => {
       expect(b.lastElementChild?.textContent).toBe(key);
     }
     await fromFrame(container, { vc: "live", type: "mode", mode: "draw", tool: "pen" });
-    expect(screen.getByText("▭ Drawing (Esc to stop)")).toBeTruthy();
+    // The key goes in the chip, not the label text (CLAUDE.md).
+    const on = screen.getByText("▭ Drawing").closest("button")!;
+    expect(on.lastElementChild?.className).toBe("kbd");
+    expect(on.textContent).not.toMatch(/Esc/);
     expect(screen.getByRole("radio", { name: /Pen/ }).getAttribute("aria-checked")).toBe("true");
     expect((screen.getByText("Send to Claude").closest("button") as HTMLButtonElement).disabled).toBe(true);
   });

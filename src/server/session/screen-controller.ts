@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import type { ClientMsg, ScreenDiffResult, ServerMsg } from "../../shared/protocol.js";
-import { editTarget, insideProject, type EditInput } from "../agent/agent.js";
+import { insideProject, writeTargets, type EditInput } from "../agent/agent.js";
 import type { CardBroker } from "../agent/permissions.js";
 import { GENERATED_SCREEN, type ContractStore } from "../decisions/contract.js";
 import { saveDecision } from "../decisions/decision-record.js";
@@ -46,19 +46,21 @@ export class ScreenController {
   }
 
   /**
-   * The agent's PreToolUse hook on edits: a project file edit waits until the user has seen their last
-   * mixed pick combined (decisions/mix-gate.ts). Artifact files stay writable. A vc error lets the edit through.
+   * The agent's PreToolUse hook on edits and Bash: a project file edit, or a Bash command that plainly
+   * writes a project file (agent/bash.ts bashWriteTargets), waits until the user has seen their last mixed
+   * pick combined (decisions/mix-gate.ts). Artifact files stay writable. A vc error lets the call through.
    */
   onBeforeEdit(input: EditInput): SyncHookJSONOutput {
     try {
       const { files, context } = this.hub.opts;
-      const target = editTarget(input.toolName, input.toolInput);
-      if (target === null) return {};
+      const targets = writeTargets(input.toolName, input.toolInput);
+      if (!targets.length) return {};
       const sessions = new Set(this.lineageIds);
       if (files.session) sessions.add(files.session);
-      const own = readResultsLog(files.dir).filter((l) => typeof l.session === "string" && sessions.has(l.session));
+      // A line with no session (written before one was known) counts as this lineage's, as skill-records.ts reads it.
+      const own = readResultsLog(files.dir).filter((l) => l.session === undefined || (typeof l.session === "string" && sessions.has(l.session)));
       const mix = pendingMix([...files.inherited, ...own]);
-      if (!mix || !insideProject(target, context.cwd, [files.root])) return {};
+      if (!mix || !targets.some((t) => insideProject(t, context.cwd, [files.root]))) return {};
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: mixGateReason(mix, (name) => files.hasScreen(name)) } };
     } catch (e) {
       process.stderr.write(`vc: the mixed-pick check failed, so the edit goes through: ${(e as Error).message}\n`);

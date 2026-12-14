@@ -29,14 +29,20 @@ export type LiveOpened = { status: "opened"; url: string; origin: string; note: 
  * open_live, the user by typing a URL. Each origin is approved once per run: on a card when Claude
  * asks, by the typing itself when the user does. Another local server the app calls (its API) is
  * routed through the live port once the user allows its origin on a card; a refusal holds until the
- * app is opened again, so a page that keeps calling does not ask again.
+ * app is opened again, so a page that keeps calling does not ask again. The two approvals are apart:
+ * a routed origin still asks on a card when Claude opens it.
  */
 export class LiveController {
   private card: LiveCard | null = null;
   private rev = 0;
   private deps: LiveDeps | null = null;
-  /** Origins (localhost and 127.0.0.1 alike) the user allowed in this run. */
-  private approved = new Set<string>();
+  /** Origins (localhost and 127.0.0.1 alike) the user allowed to open in the pane in this run. */
+  private framed = new Set<string>();
+  /**
+   * Origins the user allowed the open app to call through the live port in this run. Kept apart from
+   * `framed`: allowing an app's API as a route does not let Claude open that origin without a card.
+   */
+  private routed = new Set<string>();
   /** Routed origins the user refused since the app was last opened. */
   private refused = new Set<string>();
   /** One card per routed origin, however many calls wait on it. */
@@ -54,14 +60,14 @@ export class LiveController {
     const deps = this.deps;
     const key = loopbackKey(origin);
     if (!deps || !this.card) return Promise.resolve(false);
-    if (this.approved.has(key)) return Promise.resolve(true);
+    if (this.routed.has(key)) return Promise.resolve(true);
     if (this.refused.has(key)) return Promise.resolve(false);
     let answer = this.asking.get(key);
     if (!answer) {
       answer = (deps.askRoute ?? deps.askOrigin)(origin.origin)
         .catch(() => false)
         .then((ok) => {
-          (ok ? this.approved : this.refused).add(key);
+          (ok ? this.routed : this.refused).add(key);
           this.asking.delete(key);
           return ok;
         });
@@ -81,9 +87,9 @@ export class LiveController {
     if (typeof raw !== "string" || raw.length > 2000) throw new Error("url must be a string of at most 2000 characters");
     const url = checkLiveUrl(raw.trim(), deps.reservedPorts());
     const key = loopbackKey(url);
-    if (!this.approved.has(key)) {
+    if (!this.framed.has(key)) {
       if (by === "claude" && !(await deps.askOrigin(url.origin))) throw new Error(`The user did not allow ${url.origin} in the Live pane.`);
-      this.approved.add(key);
+      this.framed.add(key);
     }
     deps.proxy.setTarget(url);
     this.refused.clear();

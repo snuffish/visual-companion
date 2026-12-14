@@ -125,7 +125,7 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      const m = screenMessage(e, afterFrame.current?.contentWindow);
+      const m = screenMessage(e, afterFrame.current?.contentWindow, screenOrigin(after.url));
       if (!m) return;
       if (m.type === "state" || m.type === "collected") {
         setNotes({ ...EMPTY, comments: Array.isArray(m.state.comments) ? m.state.comments : [], ...(Array.isArray(m.state.drawings) ? { drawings: m.state.drawings } : {}) });
@@ -138,7 +138,7 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [after.id]);
+  }, [after.id, after.url]);
 
   const toggleComments = () => {
     const on = !commentMode;
@@ -158,10 +158,16 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
   };
   const summary = notesSummary(notes);
   const canSend = Boolean(onSend) && !disabled && (Boolean(summary) || note.trim().length > 0);
+  /** A Send is waiting for the frame's answer: a second click or Enter before it lands sends nothing. */
+  const sending = useRef(false);
   const send = () => {
-    if (!canSend || !onSend) return;
+    if (!canSend || !onSend || sending.current) return;
+    sending.current = true;
     // The frame's own state, asked for at Send; the last one it reported if it does not answer.
-    const done = (s: ScreenState) => onSend({ ...EMPTY, comments: s.comments ?? [], ...(s.drawings?.length ? { drawings: s.drawings } : {}) }, note.trim());
+    const done = (s: ScreenState) => {
+      sending.current = false;
+      onSend({ ...EMPTY, comments: s.comments ?? [], ...(s.drawings?.length ? { drawings: s.drawings } : {}) }, note.trim());
+    };
     const timer = setTimeout(() => {
       waiters.current = [];
       done(notes);
@@ -208,7 +214,7 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
   return (
     <div className="pane compare">
       <div className="pane-h">
-        <span className="row" style={{ alignItems: "center", gap: 10 }}>
+        <span className="row pane-tools">
           {pick("Before", before, (id) => onChange(id, after.id))}
           {pick("After", after, (id) => onChange(before.id, id))}
         </span>
@@ -219,8 +225,8 @@ export function ComparePane({ screens, before, after, onChange, onExit, exitLabe
               <Kbd hotkey="C" />
             </button>
             <button className={drawMode ? "mode-on" : "mode-off"} title={`Drag a box over an area of ${after.file}; Claude gets the note and a cropped image`} onClick={toggleDraw}>
-              {drawMode ? "▭ Drawing (Esc to stop)" : "▭ Draw"}
-              <Kbd hotkey="D" />
+              {drawMode ? "▭ Drawing" : "▭ Draw"}
+              <Kbd hotkey={drawMode ? "Escape" : "D"} />
             </button>
             {drawMode && <DrawTools tools={TOOLS} value={tool} onPick={pickTool} />}
           </span>

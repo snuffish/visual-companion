@@ -191,6 +191,7 @@ export function startMcpApp(doc: Document): void {
   };
 
   const show = (html: string) => {
+    // Handlers and scripts in the card's html do not run: the shell's CSP allows its own two scripts only (card-document.ts).
     screen.innerHTML = html;
     const mod = win.__vcRuntime;
     if (!mod) return say("vc's screen runtime is missing from this card.", "error");

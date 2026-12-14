@@ -1,3 +1,4 @@
+import { cssEscape } from "../shared/css-escape";
 import type { FrameMsg } from "../shared/frame-protocol";
 
 export type Post = (m: FrameMsg) => void;
@@ -17,7 +18,7 @@ export const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x
 /** Stable CSS selector: #id when unique, else a :nth-of-type path from the nearest id'd ancestor or the screen root. */
 export function selectorFor(el: Element, root: Element): string {
   const doc = el.ownerDocument;
-  const esc = (s: string) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(s) : s.replace(/[^\w-]/g, "\\$&"));
+  const esc = cssEscape;
   const parts: string[] = [];
   let cur: Element | null = el;
   while (cur && cur !== root && cur !== doc.documentElement) {

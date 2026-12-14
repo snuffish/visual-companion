@@ -4,11 +4,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join } from "node:path";
 import { screenHeaders, plainHeaders } from "../http/auth.js";
-import { MIME_TYPES, safeFile } from "../http/files.js";
+import { FILE_CSP, IMAGE_TYPES, safeFile } from "../http/files.js";
 import { screenDocument } from "../http/http.js";
 import { CompareBrowser, resolveChrome, type ShootFn } from "../screens/browser.js";
 import { checkCompareUrl, runCompare } from "../screens/compare.js";
-import { RECORDS_DIR, type JsonRecord } from "./records.js";
+import { inRecordsDir, RECORDS_DIR, type JsonRecord } from "./records.js";
 import type { Finding } from "./check.js";
 
 // `vc check --url`: each active record's committed mockup and its page on the given origin, shot again
@@ -55,12 +55,15 @@ export class MockupServer {
       if (!m || m[1] !== this.cap) return send(404, plainHeaders(), "Not found");
       const rec = this.records.get(m[2]!);
       const rel = rec?.record.mockup.path;
-      if (!rel) return send(404, plainHeaders(), "Not found");
-      const htmlPath = join(this.root, RECORDS_DIR, rel);
+      const htmlPath = rel ? inRecordsDir(this.root, rel) : null;
+      if (!htmlPath) return send(404, plainHeaders(), "Not found");
       if (m[3] !== undefined) {
+        // Images only, each with a CSP of its own, as the app's screen port serves them (http/files.ts):
+        // a committed mockup's files/ cannot hold a page or script that runs.
         const file = safeFile(join(dirname(htmlPath), "files"), m[3]);
-        if (!file) return send(404, plainHeaders(), "Not found");
-        const headers = plainHeaders(MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream");
+        const type = file ? IMAGE_TYPES[extname(file).toLowerCase()] : undefined;
+        if (!file || !type) return send(404, plainHeaders(), "Not found");
+        const headers: Record<string, string> = { ...plainHeaders(type), "Content-Security-Policy": FILE_CSP };
         delete headers["X-Frame-Options"];
         return send(200, headers, readFileSync(file));
       }
@@ -119,10 +122,13 @@ export async function liveCheck(root: string, records: JsonRecord[], origin: str
   const shootable = new Map<string, JsonRecord>();
   for (const f of records) {
     const r = f.record;
+    const mockup = r.mockup.path ? inRecordsDir(root, r.mockup.path) : null;
     const skip = !r.mockup.path
       ? `it has no mockup copy (${r.mockup.omitted ?? "left out"})`
-      : !existsSync(join(root, RECORDS_DIR, r.mockup.path))
-        ? "its mockup copy is missing"
+      : !mockup
+        ? `its mockup path leaves ${RECORDS_DIR}`
+        : !existsSync(mockup)
+          ? "its mockup copy is missing"
         : !r.compare
           ? "it has no approved compare"
           : r.compare.path === null

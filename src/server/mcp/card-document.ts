@@ -35,17 +35,25 @@ export function runtimeWithoutAutostart(runtimeJs: string): string {
   return `var __vcStub = {}; __vcStub.parent = __vcStub;\nwindow.__vcRuntime = (function (window) {\n${runtimeJs}\n;return vcRuntime;\n})(__vcStub);`;
 }
 
+/** A CSP source for one inline script: the hash of its text exactly as it sits between the tags. */
+const scriptHash = (text: string) => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
+
 /**
  * The card resource: one fixed shell for every card. The card's own html is not in it; the host hands
  * it to the View as tool input. No network: the host's default CSP (no `ui.csp`) is all it needs.
+ * The shell adds a CSP of its own on top of the host's: only its two scripts run (by hash), so a
+ * handler or script in a card's html (`<img onerror>`) never does, whatever the host allows.
  */
 export function cardDocument(p: CardParts): string {
+  const runtime = inline(runtimeWithoutAutostart(p.runtimeJs));
+  const view = inline(p.viewJs);
+  const csp = `default-src 'none'; script-src ${scriptHash(runtime)} ${scriptHash(view)}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:`;
   return [
-    `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light">`,
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="color-scheme" content="light">`,
     `<style>${p.frameCss}</style><style>${p.viewCss}</style></head><body>`,
     `<main id="vc-screen"></main>`,
-    `<script>${inline(runtimeWithoutAutostart(p.runtimeJs))}</script>`,
-    `<script>${inline(p.viewJs)}</script>`,
+    `<script>${runtime}</script>`,
+    `<script>${view}</script>`,
     `</body></html>`,
   ].join("\n");
 }

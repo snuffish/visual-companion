@@ -1,5 +1,6 @@
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { isArtifactRoot } from "../util/artifact-base.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { readResultsLog, writeDecisions } from "./decisions.js";
 import { isRecordLine, latestRecords, SKILL_RECORD, SKILL_RECORD_NAME, SKILL_RECORD_MAX_BYTES, skillRecordFile, type SkillRecordLine } from "./skill-record-lines.js";
@@ -24,15 +25,22 @@ function linesOf(files: SessionFiles): (LogLine & SkillRecordLine)[] {
   return [...files.inherited, ...own].filter(isRecordLine);
 }
 
-/** A record line's path, if it names `<skill>-<slug>.md` directly in an app-session folder; null otherwise. */
-export function recordPath(l: SkillRecordLine): string | null {
-  const ok = basename(l.path) === skillRecordFile(l.skill, l.slug) && basename(dirname(dirname(l.path))) === ".visual-companion";
-  return ok && SKILL_RECORD_NAME.test(l.skill) && SKILL_RECORD_NAME.test(l.slug) ? l.path : null;
+/**
+ * A record line's path, if it names `<skill>-<slug>.md` directly in an app-session folder
+ * (`<root>/.visual-companion/<id>/`) of an artifact root: one of `roots`, or any root vc keeps
+ * (`isArtifactRoot`), since a continued run may be in another repo's. Null otherwise.
+ */
+export function recordPath(l: SkillRecordLine, roots: string[]): string | null {
+  if (!SKILL_RECORD_NAME.test(l.skill) || !SKILL_RECORD_NAME.test(l.slug)) return null;
+  const path = resolve(l.path);
+  const vc = dirname(dirname(path));
+  const ok = basename(path) === skillRecordFile(l.skill, l.slug) && basename(vc) === ".visual-companion" && isArtifactRoot(dirname(vc), roots);
+  return ok ? path : null;
 }
 
-/** The record's Markdown, or null when the file is gone or the line is not a record's. */
-export function readRecordFile(l: SkillRecordLine): string | null {
-  const path = recordPath(l);
+/** The record's Markdown, or null when the file is gone or the line is not a record's (see `recordPath`). */
+export function readRecordFile(l: SkillRecordLine, roots: string[]): string | null {
+  const path = recordPath(l, roots);
   if (!path) return null;
   try {
     return readFileSync(path, "utf8");
@@ -66,7 +74,7 @@ export function saveSkillRecord(files: SessionFiles, input: { skill: unknown; sl
 export function readSkillRecord(files: SessionFiles, input: { skill: unknown; slug: unknown }) {
   const { skill, slug } = checkNames(input.skill, input.slug);
   const line = latestRecords(linesOf(files)).find((l) => l.skill === skill && l.slug === slug);
-  const markdown = line ? readRecordFile(line) : null;
+  const markdown = line ? readRecordFile(line, [files.root]) : null;
   if (!line || markdown === null) return { found: false as const, skill, slug };
   return { found: true as const, skill, slug, file: basename(line.path), saved: new Date(line.timestamp).toISOString(), head: line.head, markdown };
 }
@@ -74,7 +82,7 @@ export function readSkillRecord(files: SessionFiles, input: { skill: unknown; sl
 /** Every record this session or one it continues holds, latest per skill and slug, with its Markdown. */
 export function sessionRecords(files: SessionFiles): (SkillRecordLine & { markdown: string })[] {
   return latestRecords(linesOf(files)).flatMap((l) => {
-    const markdown = readRecordFile(l);
+    const markdown = readRecordFile(l, [files.root]);
     return markdown === null ? [] : [{ ...l, markdown }];
   });
 }

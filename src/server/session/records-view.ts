@@ -5,7 +5,7 @@ import type { ClientMsg, RecordSummary, SkillRecordSummary } from "../../shared/
 import { sessionRecords } from "../decisions/skill-records.js";
 import type { Contract } from "../decisions/contract.js";
 import { repoRoot, supersedeTarget } from "../decisions/decision-record.js";
-import { loadRecords, RECORDS_DIR, type FoundRecord } from "../decisions/records.js";
+import { inRecordsDir, loadRecords, RECORDS_DIR, type FoundRecord } from "../decisions/records.js";
 import { replyError, type HubCore } from "./hub-core.js";
 import type { Client } from "./hub-types.js";
 
@@ -99,7 +99,8 @@ export class RecordsView {
     if (!m || !this.root) return null;
     const f = loadRecords(this.root).find((r) => r.id === m[1]);
     if (f?.kind !== "json" || !f.record.mockup.path) return null;
-    const path = join(this.root, RECORDS_DIR, f.record.mockup.path);
+    const path = inRecordsDir(this.root, f.record.mockup.path);
+    if (!path) return null;
     try {
       return { html: readFileSync(path, "utf8"), dir: join(dirname(path), "files") };
     } catch {

@@ -28,6 +28,14 @@ export function headSha(cwd: string, timeoutMs = 2000): Promise<string | null> {
   });
 }
 
+/**
+ * Whether `ref` can go to git as a revision argument: non-empty, and not starting with `-`, which git
+ * would parse as an option (`--output=<file>` writes a file). git itself still judges whether it exists.
+ */
+export function isRefArg(ref: string): boolean {
+  return ref.length > 0 && !ref.startsWith("-") && !/[\0\n]/.test(ref);
+}
+
 /** `git -C cwd <args>` output lines; null when git fails (not a checkout, unknown commit, git missing). */
 export function gitLines(cwd: string, args: string[], timeoutMs = 5000): Promise<string[] | null> {
   return new Promise((resolve) => {
@@ -48,6 +56,7 @@ export function gitLines(cwd: string, args: string[], timeoutMs = 5000): Promise
  * committed yet. null when git cannot tell.
  */
 export async function changedSince(root: string, base: string): Promise<string[] | null> {
+  if (!isRefArg(base)) return null;
   const committed = await gitLines(root, ["log", "--first-parent", "--no-merges", "--no-renames", "--name-only", "--format=", `${base}..HEAD`, "--"]);
   const uncommitted = await gitLines(root, ["diff", "--name-only", "--no-renames", "HEAD", "--"]);
   if (committed === null || uncommitted === null) return null;

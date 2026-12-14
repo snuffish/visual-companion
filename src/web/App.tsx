@@ -386,23 +386,30 @@ function AppBody({ connect }: { connect: boolean }) {
     if (state.screen) send({ type: "screen-event", id: state.screen.id, event });
   }, [send, state.screen]);
 
+  /** A screen Send is waiting for the frame's picks: a second click, Enter or hotkey before they land sends nothing. */
+  const screenSending = useRef(false);
   /** Send to Claude: the frame's picks; the message is the footer's note, then any composer text. */
   const sendScreen = async () => {
     const screen = state.screen;
-    if (!screen || !pane.current) return;
-    const note = pane.current.note();
-    const verdict = pane.current.verdict();
-    const { combined, ...picks } = await pane.current.collect();
-    const message = [note, draft.trim()].filter(Boolean).join("\n\n");
-    const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
-    send({
-      type: "screen-submit",
-      id: screen.id,
-      result: { ...picks, message, ...(verdict !== "decide" ? { verdict } : {}) },
-      ...(images.length ? { images } : {}),
-      ...(combined ? { combined } : {}),
-    });
-    setDraft("");
+    if (!screen || !pane.current || screenSending.current) return;
+    screenSending.current = true;
+    try {
+      const note = pane.current.note();
+      const verdict = pane.current.verdict();
+      const { combined, ...picks } = await pane.current.collect();
+      const message = [note, draft.trim()].filter(Boolean).join("\n\n");
+      const images = attachments.take().map(({ mimeType, data }) => ({ mimeType, data }));
+      send({
+        type: "screen-submit",
+        id: screen.id,
+        result: { ...picks, message, ...(verdict !== "decide" ? { verdict } : {}) },
+        ...(images.length ? { images } : {}),
+        ...(combined ? { combined } : {}),
+      });
+      setDraft("");
+    } finally {
+      screenSending.current = false;
+    }
   };
 
   /** Accept recommended: the frame picks the recommendation; it goes to Claude with the note, like Send. */

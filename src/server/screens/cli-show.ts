@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { CAPS, type ImageInput } from "../../shared/protocol.js";
 import { GENERATED_SCREEN } from "../decisions/contract.js";
 import type { SessionFiles } from "../session/session-files.js";
@@ -30,6 +31,12 @@ export const SHOW_IMAGE_EXTS = Object.keys(IMAGE_TYPES);
 export const showImageName = (file: string, n: number, ext: string) => `${file.replace(/\.html$/, "")}-img${n}.${ext}`;
 
 const PASTED_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
+
+/**
+ * `vc show` calls waiting per broker. Each request brings its own deps, so the count lives here: a call
+ * superseded by the next one must not clear `setWaiting` while the newer one still waits.
+ */
+const WAITING = new WeakMap<ScreenBroker, number>();
 
 export type CliShowDeps = {
   broker: ScreenBroker;
@@ -87,12 +94,23 @@ export async function cliShow(deps: CliShowDeps, body: unknown, signal: AbortSig
     throw new CliShowError(400, (e as Error).message);
   }
   if (signal.aborted) throw new CliShowError(499, "the caller went away");
-  req.images.forEach((img, i) => files.writeFile(showImageName(req.file, i + 1, img.ext), img.bytes));
 
   let id = "";
-  const outcome = broker.show(req.file, req.html, req.replaces, { via: "cli", onOpen: (card) => (id = card.id) });
+  const written: string[] = [];
+  const outcome = (() => {
+    try {
+      req.images.forEach((img, i) => written.push(files.writeFile(showImageName(req.file, i + 1, img.ext), img.bytes)));
+      return broker.show(req.file, req.html, req.replaces, { via: "cli", onOpen: (card) => (id = card.id) });
+    } catch (e) {
+      // Written with wx: left behind, they would block the same names on the next try.
+      for (const path of written) rmSync(path, { force: true });
+      throw e;
+    }
+  })();
   deps.notice(`A terminal session sent ${req.file} with vc show. Send answers it there; Claude here does not see it.`);
-  deps.setWaiting?.(true);
+  const waiting = (WAITING.get(broker) ?? 0) + 1;
+  WAITING.set(broker, waiting);
+  if (waiting === 1) deps.setWaiting?.(true);
   const onAbort = () => broker.cancelIf(id, "caller-gone");
   signal.addEventListener("abort", onAbort, { once: true });
   try {
@@ -113,6 +131,8 @@ export async function cliShow(deps: CliShowDeps, body: unknown, signal: AbortSig
     return { ...sent, result, ...(drawingImages ? { drawingImages } : {}), ...(pastedImages.length ? { pastedImages } : {}) };
   } finally {
     signal.removeEventListener("abort", onAbort);
-    deps.setWaiting?.(false);
+    const left = (WAITING.get(broker) ?? 1) - 1;
+    WAITING.set(broker, left);
+    if (left === 0) deps.setWaiting?.(false);
   }
 }

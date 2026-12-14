@@ -1,7 +1,7 @@
 import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { StreamChunk } from "@tanstack/ai";
 import { describe, expect, it, vi } from "vitest";
-import { Agent, buildOptions, editTarget, EDIT_TOOLS, hasPluginCommands, insideProject, modelOptions, settingSourcesFor, type AgentConfig, type AgentEvents, type QueryFn } from "../../../src/server/agent/agent.js";
+import { Agent, buildOptions, editTarget, EDIT_TOOLS, GATED_TOOLS, hasPluginCommands, insideProject, modelOptions, settingSourcesFor, type AgentConfig, type AgentEvents, type QueryFn } from "../../../src/server/agent/agent.js";
 import { mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ContractStore } from "../../../src/server/decisions/contract.js";
@@ -319,7 +319,8 @@ describe("server/agent.ts hooks", () => {
     const seen: unknown[] = [];
     const options = buildOptions(config({ beforeEdit: (i) => (seen.push(i), i.toolName === "Write" ? deny : {}) }));
     const pre = options.hooks!.PreToolUse![0]!;
-    expect(pre.matcher).toBe(EDIT_TOOLS);
+    expect(pre.matcher).toBe(GATED_TOOLS);
+    expect(new RegExp(`^(${pre.matcher})$`).test("Bash")).toBe(true);
     const run = (tool: string) => pre.hooks[0]!({ hook_event_name: "PreToolUse", tool_name: tool, tool_input: { file_path: "a.ts" } } as never, "t", { signal: new AbortController().signal });
     expect(await run("Write")).toEqual(deny);
     expect(await run("Edit")).toEqual({});

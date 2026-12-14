@@ -116,9 +116,9 @@ export function setLoad(q: Queue, load: string, items: LiveAnnotation[]): Queue 
 }
 
 const MODES: { mode: LiveMode; label: string; on: string; key: Hotkey; title: string }[] = [
-  { mode: "comment", label: "✎ Comment", on: "✎ Commenting (Esc to stop)", key: "C", title: "Click any element of your app and say what to change" },
-  { mode: "draw", label: "▭ Draw", on: "▭ Drawing (Esc to stop)", key: "D", title: "Drag a box over an area, or draw with the pen and arrows; Claude gets a cropped image" },
-  { mode: "pick", label: "⌖ Pick", on: "⌖ Picking (Esc to stop)", key: "P", title: "Click elements to point Claude at them; Shift-click adds more" },
+  { mode: "comment", label: "✎ Comment", on: "✎ Commenting", key: "C", title: "Click any element of your app and say what to change" },
+  { mode: "draw", label: "▭ Draw", on: "▭ Drawing", key: "D", title: "Drag a box over an area, or draw with the pen and arrows; Claude gets a cropped image" },
+  { mode: "pick", label: "⌖ Pick", on: "⌖ Picking", key: "P", title: "Click elements to point Claude at them; Shift-click adds more" },
 ];
 // The frame handles these keys itself (src/runtime/live.ts), so they are labels here, not app hotkeys.
 const TOOLS: DrawToolSpec[] = [
@@ -248,9 +248,12 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
     if (load === queue.current) post({ vc: "parent", type: "live-remove", id: item.id });
     else setQueue((q) => ({ ...q, byLoad: { ...q.byLoad, [load]: (q.byLoad[load] ?? []).filter((x) => x.id !== item.id) } }));
   };
-  const canSend = !disabled && Boolean(live) && (items.length > 0 || note.trim().length > 0);
+  // The server takes at most LIVE_MAX_ANNOTATIONS notes per Send, and a Send empties the whole queue:
+  // past the cap Send waits until the user removes some, rather than dropping the rest unseen.
+  const over = Math.max(0, items.length - LIVE_MAX_ANNOTATIONS);
+  const canSend = !disabled && Boolean(live) && over === 0 && (items.length > 0 || note.trim().length > 0);
   const send = () => {
-    if (canSend) onSend(items.slice(0, LIVE_MAX_ANNOTATIONS).map((x) => x.item), note.trim());
+    if (canSend) onSend(items.map((x) => x.item), note.trim());
   };
   if (sendRef) sendRef.current = send;
   useEffect(() => () => void (sendRef && (sendRef.current = null)), [sendRef]);
@@ -266,7 +269,7 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
             Open
           </button>
         </form>
-        <span className="row" style={{ alignItems: "center", gap: 10 }}>
+        <span className="row pane-tools">
           {live && (
             <button className="mode-off" title="Load the page again" onClick={reload}>
               ↻ Reload
@@ -278,7 +281,7 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
             </button>
           )}
           {onMaximize && (
-            <button className={maximized ? "mode-on" : "mode-off"} aria-pressed={Boolean(maximized)} title={maximized ? "Bring the chat back (F or Esc)" : "Hide the chat so the app fills the window"} onClick={onMaximize}>
+            <button className={maximized ? "mode-on" : "mode-off"} aria-pressed={Boolean(maximized)} title={maximized ? "Bring the chat back" : "Hide the chat so the app fills the window"} onClick={onMaximize}>
               {maximized ? "⤡ Restore" : "⤢ Maximize"}
               <Kbd hotkey={hotkeys["layout.maximize"]} />
             </button>
@@ -361,6 +364,11 @@ export function LivePane({ live, onOpen, onCloseApp, onExit, exitLabel, onSend, 
                 }
               }}
             />
+            {over > 0 && (
+              <span className="live-over" role="status">
+                ✗ {items.length} notes: Send takes {LIVE_MAX_ANNOTATIONS} at a time. Remove {over} to send.
+              </span>
+            )}
             <button className="send" onClick={send} disabled={!canSend}>
               Send to Claude
               <Kbd hotkey={hotkeys["screen.send"]} />

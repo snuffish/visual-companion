@@ -105,6 +105,34 @@ describe("server/export.ts", () => {
     expect(html).toContain("Not sent:");
   });
 
+  it("inlines a crop from the session it continues, beside it under the same root, and nothing else there", () => {
+    const root = tempDir();
+    const sessionDir = join(root, "run-2");
+    const earlier = join(root, "run-1", "drawings");
+    mkdirSync(join(sessionDir, "content"), { recursive: true });
+    mkdirSync(earlier, { recursive: true });
+    writeFileSync(join(earlier, "layout-1.png"), png());
+    writeFileSync(join(root, "run-1", "other.png"), png());
+    const shape = { x: 0, y: 0, w: 10, h: 10, width: 800, elements: [] };
+    const i = input({
+      sessionDir,
+      contentDir: join(sessionDir, "content"),
+      lines: [
+        {
+          screen: "layout.html",
+          choices: [],
+          drawings: [
+            { ...shape, note: "inherited", image: join(earlier, "layout-1.png") },
+            { ...shape, note: "outside", image: join(root, "run-1", "other.png") },
+          ],
+        },
+      ],
+    });
+    const html = renderExport(i);
+    expect(html).toMatch(/<img src="data:image\/png;base64,[^"]+" alt=""><figcaption>inherited<\/figcaption>/);
+    expect(html.match(/data:image\/png/g)).toHaveLength(1);
+  });
+
   it("inlines a restored screen's files/ images from its own folder", () => {
     const i = input();
     const old = join(tempDir(), "content");

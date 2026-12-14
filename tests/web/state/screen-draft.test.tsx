@@ -21,7 +21,7 @@ function mount(props: Partial<Parameters<typeof ScreenPane>[0]> = {}) {
   const toParent = vi.spyOn(win, "postMessage").mockImplementation(() => {});
   /** The frame reports its state, as the runtime does on load and after every change. */
   const report = (state: ScreenState) =>
-    act(() => window.dispatchEvent(new MessageEvent("message", { source: win, data: { vc: "screen", type: "state", state, summary: "" } })));
+    act(() => window.dispatchEvent(new MessageEvent("message", { source: win, origin: "http://127.0.0.1:5001", data: { vc: "screen", type: "state", state, summary: "" } })));
   return { report, toParent };
 }
 
@@ -67,6 +67,15 @@ describe("screen picks survive a reload", () => {
     expect(loadScreenDraft(KEY)).toBeNull();
     sessionStorage.setItem(KEY, "{not json");
     expect(loadScreenDraft(KEY)).toBeNull();
+  });
+
+  it("a stored draft missing its required parts reads with them filled in, and restores without throwing", () => {
+    sessionStorage.setItem(KEY, JSON.stringify({ state: { choices: ["b"], comments: [{ selector: "#a", note: "x" }, { note: 5 }] }, note: "n" }));
+    expect(loadScreenDraft(KEY)).toEqual({ state: { ...EMPTY, choices: ["b"], comments: [{ selector: "#a", note: "x" }] }, note: "n" });
+    sessionStorage.setItem(KEY, JSON.stringify({ state: { choices: ["b"] }, note: "" }));
+    const { report, toParent } = mount({ screen: { ...card, carry: { from: "layout.html", state: PICKED } } });
+    report(EMPTY);
+    expect(toParent).toHaveBeenCalledWith({ vc: "parent", type: "restore", state: { ...EMPTY, choices: ["b"] }, from: "layout.html" }, "http://127.0.0.1:5001");
   });
 });
 

@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -180,9 +180,10 @@ describe("server/http.ts files", () => {
     writeFileSync(join(files.content, "shot.png"), "png");
     writeFileSync(join(files.content, ".secret"), "s");
     writeFileSync(join(files.dir, "outside.txt"), "o");
-    symlinkSync(join(files.dir, "outside.txt"), join(files.content, "link.txt"));
-    writeFileSync(join(files.content, "hard-src.txt"), "h");
-    linkSync(join(files.content, "hard-src.txt"), join(files.content, "hard.txt"));
+    writeFileSync(join(files.dir, "outside.png"), "o");
+    symlinkSync(join(files.dir, "outside.png"), join(files.content, "link.png"));
+    writeFileSync(join(files.content, "hard-src.png"), "h");
+    linkSync(join(files.content, "hard-src.png"), join(files.content, "hard.png"));
     void hub.screens.show("a.html", '<img src="files/shot.png">');
     const id = hub.screens.current()!.id;
     const f = (n: string) => sget(`/cap/${CAP}/${id}/files/${n}`).then((r) => r.status);
@@ -194,11 +195,61 @@ describe("server/http.ts files", () => {
     expect((await sget(`/cap/wrong-cap/${id}/files/shot.png`)).status).toBe(403);
     expect((await sget(`/cap/${CAP}/unknown-id/files/shot.png`)).status).toBe(404);
     expect((await sget(`/cap/${CAP}/files/shot.png`)).status).toBe(404);
-    expect(await f("..%2Foutside.txt")).toBe(404);
+    expect(await f("..%2Foutside.png")).toBe(404);
     expect(await f(".secret")).toBe(404);
-    expect(await f("link.txt")).toBe(404);
-    expect(await f("hard.txt")).toBe(404);
+    expect(await f("link.png")).toBe(404);
+    expect(await f("hard.png")).toBe(404);
     expect([403, 404]).toContain(await f(""));
+    hub.screens.cancel("stopped");
+  });
+  it("serves images only, each under a sandboxing CSP: a saved screen or script is a 404", async () => {
+    void hub.screens.show("earlier.html", "<script>alert(1)</script>");
+    writeFileSync(join(files.content, "app.js"), "alert(1)");
+    writeFileSync(join(files.content, "data.json"), "{}");
+    writeFileSync(join(files.content, "shot.png"), "png");
+    writeFileSync(join(files.content, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>");
+    void hub.screens.show("b.html", '<img src="files/shot.png">');
+    const id = hub.screens.current()!.id;
+    const f = (n: string) => sget(`/cap/${CAP}/${id}/files/${n}`);
+    // A screen that jumps to files/earlier.html would otherwise load it as a plain page, scripts on.
+    expect((await f("earlier.html")).status).toBe(404);
+    expect((await f("app.js")).status).toBe(404);
+    expect((await f("data.json")).status).toBe(404);
+    for (const [name, type] of [
+      ["shot.png", "image/png"],
+      ["logo.svg", "image/svg+xml"],
+    ] as const) {
+      const r = await f(name);
+      expect(r.status).toBe(200);
+      expect(r.headers.get("content-type")).toBe(type);
+      expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    }
+    hub.screens.cancel("stopped");
+  });
+  it("a screen file deleted while open answers 404 and vc keeps serving", async () => {
+    void hub.screens.show("gone.html", "<p>x</p>");
+    const id = hub.screens.current()!.id;
+    expect((await sget(`/cap/${CAP}/${id}/`)).status).toBe(200);
+    rmSync(join(files.content, "gone.html"));
+    expect((await sget(`/cap/${CAP}/${id}/`)).status).toBe(404);
+    // The listener is still up: the next request is answered, not refused.
+    expect((await sget(`/cap/${CAP}/${id}/`)).status).toBe(404);
+    expect((await get("/")).status).toBe(200);
+    hub.screens.cancel("stopped");
+  });
+  it("a read that throws in the screen route answers 500 instead of reaching the process", async () => {
+    void hub.screens.show("boom.html", "<p>x</p>");
+    const id = hub.screens.current()!.id;
+    const html = hub.screens.html.bind(hub.screens);
+    hub.screens.html = () => {
+      throw new Error("EIO");
+    };
+    try {
+      expect((await sget(`/cap/${CAP}/${id}/`)).status).toBe(500);
+    } finally {
+      hub.screens.html = html;
+    }
+    expect((await sget(`/cap/${CAP}/${id}/`)).status).toBe(200);
     hub.screens.cancel("stopped");
   });
   it("a screen brought back from an earlier run reads files from that run's folder", async () => {
@@ -243,6 +294,11 @@ describe("server/http.ts screenDocument", () => {
     const full = screenDocument("<!DOCTYPE html><html><head></head><body><p>y</p></body></html>", "c", "j", "n");
     expect(full).toContain("<style>c</style></head>");
     expect(full).toContain('<script nonce="n">j</script></body>');
+  });
+  it("puts a runtime or CSS holding $& or $' in as written", () => {
+    const full = screenDocument("<html><head></head><body><p>y</p></body></html>", "a::before{content:\"$&\"}", "s.replace(/x/, \"$&$'\")", "n");
+    expect(full).toContain("<style>a::before{content:\"$&\"}</style></head>");
+    expect(full).toContain("<script nonce=\"n\">s.replace(/x/, \"$&$'\")</script></body>");
   });
 });
 

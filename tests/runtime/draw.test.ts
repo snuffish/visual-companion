@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FrameMsg } from "../../src/shared/frame-protocol";
 import { elementsIn, install, MAX_DRAWINGS, simplify } from "../../src/runtime/index";
+import { MAX_DRAW_SIZE } from "../../src/shared/limits";
+import { CAPS } from "../../src/shared/protocol";
 
 const SCREEN = `
 <main id="vc-screen">
@@ -48,7 +50,7 @@ beforeEach(() => {
   posted = [];
 });
 
-describe("web/src/screen-runtime/runtime.ts drawings", () => {
+describe("src/runtime: drawings", () => {
   it("elementsIn: the outermost elements wholly inside, else the smallest holder", () => {
     const root = document.getElementById("vc-screen")!;
     expect(elementsIn(root, { x: 0, y: 200, w: 200, h: 70 }, { x: 0, y: 0 }).map((e) => e.id)).toEqual(["p1", "p2"]);
@@ -103,6 +105,26 @@ describe("web/src/screen-runtime/runtime.ts drawings", () => {
     expect(rt.state().drawings![0]).toMatchObject({ x: 0, width: 800, note: "n0" });
     expect(document.querySelectorAll(".vc-box")).toHaveLength(MAX_DRAWINGS);
   });
+
+  it("a cancelled pointer drops the drag: no box, no ghost, and the next drag starts clean", () => {
+    const rt = install(document, (m) => posted.push(m));
+    rt.setDrawMode(true);
+    document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 0, clientY: 0 }));
+    document.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100, clientY: 100 }));
+    document.dispatchEvent(new MouseEvent("pointercancel", { bubbles: true }));
+    expect(document.querySelector(".vc-box-ghost")).toBeNull();
+    document.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 100, clientY: 100 }));
+    expect(rt.state().drawings).toBeUndefined();
+    drag(0, 200, 200, 270);
+    expect(rt.state().drawings).toHaveLength(1);
+  });
+
+  it("a note takes at most CAPS.value characters, and a box is at most MAX_DRAW_SIZE across", () => {
+    const rt = install(document, (m) => posted.push(m));
+    rt.apply({ drawings: [{ x: 0, y: 0, w: MAX_DRAW_SIZE + 500, h: 20, width: 800, note: "x".repeat(CAPS.value + 5) }] });
+    expect(document.querySelector<HTMLTextAreaElement>(".vc-box-note textarea")!.maxLength).toBe(CAPS.value);
+    expect(rt.state().drawings![0]).toMatchObject({ w: MAX_DRAW_SIZE, note: "x".repeat(CAPS.value) });
+  });
 });
 
 type Rect = [number, number, number, number];
@@ -146,7 +168,7 @@ function fresh(html = SCREEN, rects: Record<string, Rect> = byId(boxes)) {
   return { rt, doc, sent, key, stroke, note };
 }
 
-describe("web/src/screen-runtime/runtime.ts pen and arrow", () => {
+describe("src/runtime: pen and arrow", () => {
   it("B, W and A switch the tool in draw mode; D keeps the last tool; outside draw mode B is forwarded", () => {
     const { rt, doc, sent, key } = fresh();
     key("b");

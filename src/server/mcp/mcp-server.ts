@@ -129,14 +129,21 @@ export function createMcpServer(deps: McpDeps): McpServer {
       const checked = checkScreenResult(result);
       if (!checked.ok) return text(checked.error, true);
       const v = checked.value;
+      // Taken before the first await, so a second Send (a double click, a rebuilt frame) is refused above.
+      c.answered = "here";
       // The line is on disk before anything reaches Claude, as for vc's own screens.
-      files.writeResult({ screen: c.file, ...v, followedRecommendation: followedRecommendation(v.choices, v.recommended), head: await head(), via: VIA_MCP, timestamp: now() });
+      try {
+        files.writeResult({ screen: c.file, ...v, followedRecommendation: followedRecommendation(v.choices, v.recommended), head: await head(), via: VIA_MCP, timestamp: now() });
+      } catch (e) {
+        // Nothing was saved: the card can be sent again.
+        c.answered = null;
+        throw e;
+      }
       try {
         writeDecisions(files.dir, files.inherited);
       } catch (e) {
         process.stderr.write(`vc mcp: could not write decisions.md: ${(e as Error).message}\n`);
       }
-      c.answered = "here";
       delete c.draft;
       // Answered here: the copy in vc's inbox is withdrawn (vc cancels it as the caller's gone).
       c.stopVc?.abort();
@@ -314,7 +321,7 @@ export function readRepoRecord(root: string, skill: string, slug: string) {
     .flatMap((d) => readResultsLog(d))
     .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
   const line = latestRecords(lines).find((l) => l.skill === skill && l.slug === slug);
-  const markdown = line ? readRecordFile(line) : null;
+  const markdown = line ? readRecordFile(line, [root]) : null;
   if (!line || markdown === null) return { found: false as const, skill, slug };
   return { found: true as const, skill, slug, file: basename(line.path), saved: new Date(line.timestamp).toISOString(), head: line.head, markdown };
 }

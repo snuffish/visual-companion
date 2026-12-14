@@ -105,12 +105,27 @@ export class CompareBrowser {
       const exe = this.executable();
       if (!exe) throw new Error(NO_BROWSER);
       const { chromium } = await import("playwright-core");
+      let browser: PwBrowser;
       try {
-        this.browser = await chromium.launch({ executablePath: exe, headless: true });
+        browser = await chromium.launch({ executablePath: exe, headless: true });
       } catch (e) {
         throw new Error(`Could not start the browser at ${exe}: ${(e as Error).message.split("\n")[0]}. Set VC_CHROME to a working Chrome.`);
       }
-      const ctx = await this.browser.newContext({ deviceScaleFactor: 1, serviceWorkers: "block" });
+      this.browser = browser;
+      // Chromium gone (OOM-killed on a heavy shot, crashed): forget it, so the next shot launches a new one.
+      browser.on("disconnected", () => {
+        if (this.browser !== browser) return;
+        this.browser = null;
+        this.context = null;
+        this.starting = null;
+      });
+      let ctx: BrowserContext;
+      try {
+        ctx = await browser.newContext({ deviceScaleFactor: 1, serviceWorkers: "block" });
+      } catch (e) {
+        await browser.close().catch(() => undefined);
+        throw e;
+      }
       const kindOf = (page: Page | null | undefined): ShotKind => (page && this.kinds.get(page)) ?? "page";
       await ctx.route("**/*", (route) => {
         let page: Page | null = null;
@@ -125,6 +140,7 @@ export class CompareBrowser {
         if (requestAllowed(ws.url(), "page", this.policy())) ws.connectToServer();
         else void ws.close({ code: 1008, reason: "blocked by vc" });
       });
+      if (this.browser !== browser) throw new Error("The browser closed while it was starting.");
       this.context = ctx;
       return ctx;
     })();

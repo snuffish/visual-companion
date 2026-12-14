@@ -138,9 +138,13 @@ export function frameKeyEvent(m: { key?: unknown; code?: unknown; shift?: unknow
   return new KeyboardEvent("keydown", { key: m.key, code: m.code, shiftKey: m.shift === true, altKey: m.alt === true });
 }
 
-/** Accept only messages whose source is the current screen frame's window and whose type is a screen type. */
-export function screenMessage(e: MessageEvent, frame: Window | null | undefined): FrameMsg | null {
-  if (!frame || e.source !== frame) return null;
+/**
+ * Accept only messages whose source is the current screen frame's window, whose origin is the
+ * screen's (`screenOrigin`), and whose type is a screen type. A frame that navigates keeps its
+ * window on a new origin, so the window alone is not enough.
+ */
+export function screenMessage(e: MessageEvent, frame: Window | null | undefined, origin: string): FrameMsg | null {
+  if (!frame || e.source !== frame || e.origin !== origin) return null;
   const d = e.data as { vc?: unknown; type?: unknown } | null;
   if (!d || typeof d !== "object" || d.vc !== "screen" || typeof d.type !== "string" || !FRAME_TYPES.has(d.type)) return null;
   return d as FrameMsg;
@@ -210,8 +214,9 @@ export function liveMessage(e: MessageEvent, frame: Window | null | undefined, l
       return str(d.load, 100) && str(d.url, 2000) && str(d.title, 500) ? { vc: "live", type: "ready", load: d.load, url: d.url, title: d.title } : null;
     case "annotations": {
       if (!str(d.load, 100) || !Array.isArray(d.items) || d.items.length > LIVE_MAX_ANNOTATIONS) return null;
-      const items = d.items.map(checkAnnotation);
-      return items.every(Boolean) ? { vc: "live", type: "annotations", load: d.load, items: items as LiveAnnotation[] } : null;
+      // Keep the items that pass; one bad item must not lose the user's other notes of this load.
+      const items = d.items.map(checkAnnotation).filter((a): a is LiveAnnotation => Boolean(a));
+      return { vc: "live", type: "annotations", load: d.load, items };
     }
     case "match":
       return str(d.pick, 100) && Array.isArray(d.hits) && d.hits.length <= LIVE_MATCH_MAX && d.hits.every((h) => str(h, 200))

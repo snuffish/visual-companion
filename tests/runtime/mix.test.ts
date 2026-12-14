@@ -23,7 +23,7 @@ beforeEach(() => {
   posted = [];
 });
 
-describe("web/src/screen-runtime/runtime.ts mix and match", () => {
+describe("src/runtime: mix and match", () => {
   it("adds a Use button only to parts that two or more options share", () => {
     install(document, (m) => posted.push(m));
     expect(document.querySelectorAll(".vc-part-use")).toHaveLength(5);

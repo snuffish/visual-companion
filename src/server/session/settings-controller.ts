@@ -49,11 +49,12 @@ export class SettingsController {
 
   /**
    * set-model, set-mode, set-effort: checked here, applied through the SDK, and broadcast as the value
-   * in effect. When the SDK refuses, every tab gets the previous values back with the error.
+   * in effect. A field changes only once the SDK took it, so when the SDK refuses there is nothing to
+   * undo: every tab gets the values in effect back with the error. (Putting back a copy taken before the
+   * await would also undo a change another call made meanwhile.)
    */
   async change(client: Client, msg: SettingsMsg): Promise<void> {
     const agent = this.hub.agent();
-    const before = { model: this.settings.model, effort: this.settings.effort, mode: this.settings.mode };
     try {
       if (!agent?.control) throw new Error("Wait for Claude Code to start.");
       if (agent.isClosed) throw new Error(AGENT_STOPPED);
@@ -86,7 +87,6 @@ export class SettingsController {
       }
       this.broadcast();
     } catch (e) {
-      this.settings = { ...this.settings, ...before };
       this.broadcast();
       replyError(client, e);
     }

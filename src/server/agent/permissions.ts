@@ -31,11 +31,13 @@ export type CardEvents = { onCard: (card: Card) => void; onClosed: (id: string) 
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Black-box text for an approval card. */
+/**
+ * Black-box text for an approval card, never cut: Allow approves the whole input, so the card shows all
+ * of it (its `.card-code` block scrolls). A cut would let a long command hide its end from the user.
+ */
 export function approvalDetail(tool: string, input: Record<string, unknown>): string {
   const pick = (k: string) => (typeof input[k] === "string" ? (input[k] as string) : undefined);
-  const text = pick("command") ?? pick("file_path") ?? pick("notebook_path") ?? pick("url") ?? pick("pattern") ?? JSON.stringify(input);
-  return text.length > 2000 ? text.slice(0, 2000) + "…" : text;
+  return pick("command") ?? pick("file_path") ?? pick("notebook_path") ?? pick("url") ?? pick("pattern") ?? JSON.stringify(input);
 }
 
 /**
@@ -75,6 +77,8 @@ export class CardBroker {
   }
 
   private open(card: Card, settle: Pending["settle"], cancel: Pending["cancel"], signal?: AbortSignal): void {
+    // Aborted before the card opened: the abort event will not fire again, so answer now and show nothing.
+    if (signal?.aborted) return cancel("The request was interrupted.");
     this.pending.set(card.id, { card, settle, cancel });
     signal?.addEventListener("abort", () => this.close(card.id, (p) => p.cancel("The request was interrupted.")), { once: true });
     this.events.onCard(card);

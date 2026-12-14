@@ -172,6 +172,21 @@ describe("server/compare.ts compare_screen", () => {
     expect(readFileSync(files.dir + "/decisions.md", "utf8")).toContain("- **Build approved:** at `abcdef012345` (compare-layout-1.html)");
   });
 
+  it("two compares of one mockup at once take different numbers, so neither overwrites the other's shots", async () => {
+    const { hub, files, tab, deps } = setup();
+    await showMockup(hub, tab);
+    const slow = { ...deps, shoot: async (u: string, o: ShotOptions) => (await new Promise((r) => setTimeout(r, 20)), deps.shoot(u, o)) };
+    const one = compareScreen(slow, { screen: "layout.html", url: "http://localhost:5173/a" });
+    const two = compareScreen(slow, { screen: "layout.html", url: "http://localhost:5173/b" });
+    await until(() => existsSync(`${files.content}/compare-layout-1-1280-light-page.png`) && existsSync(`${files.content}/compare-layout-2-1280-light-page.png`));
+    // Both screens end without an answer; each kept its own number.
+    const settled = Promise.allSettled([one, two]);
+    const done = () => Promise.race([settled.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 10))]);
+    while (!(await done())) hub.screens.cancel("interrupt");
+    const files2 = (await settled).map((r) => (r.status === "fulfilled" ? r.value.file : String(r.reason)));
+    expect(files2.sort()).toEqual(["compare-layout-1.html", "compare-layout-2.html"]);
+  });
+
   it("Needs work does not approve", async () => {
     const { hub, tab, deps } = setup();
     await showMockup(hub, tab);
@@ -272,6 +287,30 @@ describe.skipIf(!chrome)("server/browser.ts with a real Chromium", () => {
       await browser.close();
       server.close();
       reservedServer.close();
+    }
+  }, 60_000);
+
+  it("launches a new Chromium after the old one dies", async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end("<p>ok</p>");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const url = `http://localhost:${(server.address() as AddressInfo).port}/`;
+    const opts: ShotOptions = { width: 200, height: 100, theme: "light", kind: "page", selectors: [] };
+    const browser = new CompareBrowser(() => chrome, () => ({ reservedOrigins: [], mockupPrefix: "http://127.0.0.1:1/cap/k/" }));
+    try {
+      await browser.shoot(url, opts);
+      // As an OOM kill would: the browser goes away under vc.
+      const pw = (browser as unknown as { browser: import("playwright-core").Browser }).browser;
+      const gone = new Promise<void>((r) => pw.once("disconnected", () => r()));
+      const cdp = await pw.newBrowserCDPSession();
+      void cdp.send("Browser.crash" as never).catch(() => undefined);
+      await gone;
+      expect(PNG.sync.read((await browser.shoot(url, opts)).png)).toMatchObject({ width: 200, height: 100 });
+    } finally {
+      await browser.close();
+      server.close();
     }
   }, 60_000);
 });

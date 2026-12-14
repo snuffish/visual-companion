@@ -1,5 +1,5 @@
 import { DRAW_TOOLS, type DrawArrow, type DrawPoint, type DrawTool, type Drawing } from "../shared/frame-protocol";
-import { MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS } from "../shared/limits";
+import { MAX_DRAW_SIZE, MAX_DRAWINGS, MAX_MARK_PARTS, MAX_STROKE_POINTS, MAX_VALUE } from "../shared/limits";
 import { autoGrow, enterLeaves, isRecord, selectorFor, type RuntimeCtx } from "./dom";
 
 /** Smaller drags are taken as clicks, not boxes. */
@@ -152,7 +152,9 @@ export function installDraw(ctx: RuntimeCtx): DrawHandle {
     const text = doc.createElement("textarea");
     text.rows = 1;
     text.placeholder = placeholder;
-    text.value = note;
+    // The server refuses a longer note; stop the typing here instead of failing Send.
+    text.maxLength = MAX_VALUE;
+    text.value = note.slice(0, MAX_VALUE);
     const growNote = autoGrow(text);
     enterLeaves(text);
     // Enter finishes a mark's note: the next stroke starts a new mark.
@@ -200,10 +202,10 @@ export function installDraw(ctx: RuntimeCtx): DrawHandle {
     d = {
       x: Math.round(shape.x),
       y: Math.round(shape.y),
-      w: Math.round(shape.w),
-      h: Math.round(shape.h),
+      w: Math.min(MAX_DRAW_SIZE, Math.round(shape.w)),
+      h: Math.min(MAX_DRAW_SIZE, Math.round(shape.h)),
       width: shape.width ?? doc.documentElement.clientWidth,
-      note: shape.note,
+      note: shape.note.slice(0, MAX_VALUE),
       elements: els.map((el) => selectorFor(el, root)),
       frame,
       card,
@@ -249,8 +251,8 @@ export function installDraw(ctx: RuntimeCtx): DrawHandle {
     const ys = all.map((p) => p[1]);
     m.x = Math.max(0, Math.round(Math.min(...xs) - MARK_PAD));
     m.y = Math.max(0, Math.round(Math.min(...ys) - MARK_PAD));
-    m.w = Math.round(Math.max(...xs) + MARK_PAD) - m.x;
-    m.h = Math.round(Math.max(...ys) + MARK_PAD) - m.y;
+    m.w = Math.min(MAX_DRAW_SIZE, Math.round(Math.max(...xs) + MARK_PAD) - m.x);
+    m.h = Math.min(MAX_DRAW_SIZE, Math.round(Math.max(...ys) + MARK_PAD) - m.y);
     Object.assign(m.card.style, { left: `${m.x}px`, top: `${m.y + m.h + 4}px` });
     // Elements under the strokes: a few sampled points per stroke, deduplicated.
     const found: Element[] = [];
@@ -280,7 +282,7 @@ export function installDraw(ctx: RuntimeCtx): DrawHandle {
     let m!: Item;
     const { card, num, growNote } = noteCard(shape.note, "What about this?", () => m);
     doc.body.append(svg, card);
-    m = { kind: "mark", x: 0, y: 0, w: 0, h: 0, width: shape.width ?? doc.documentElement.clientWidth, note: shape.note, elements: [], strokes: shape.strokes, arrows: shape.arrows, frame: svg, card, num, closed: shape.closed, parts: shape.parts };
+    m = { kind: "mark", x: 0, y: 0, w: 0, h: 0, width: shape.width ?? doc.documentElement.clientWidth, note: shape.note.slice(0, MAX_VALUE), elements: [], strokes: shape.strokes, arrows: shape.arrows, frame: svg, card, num, closed: shape.closed, parts: shape.parts };
     drawings.push(m);
     numberItems();
     layoutMark(m);
@@ -344,9 +346,9 @@ export function installDraw(ctx: RuntimeCtx): DrawHandle {
     } else {
       ghost = doc.createElementNS(SVG, "svg");
       ghost.setAttribute("class", "vc-mark vc-mark-ghost");
-      // Lifting the pointer outside the frame still ends the stroke.
-      (t as Element & { setPointerCapture?: (id: number) => void }).setPointerCapture?.(e.pointerId);
     }
+    // Lifting the pointer outside the frame still ends the box, stroke or arrow.
+    (t as Element & { setPointerCapture?: (id: number) => void }).setPointerCapture?.(e.pointerId);
     doc.body.appendChild(ghost);
     drag = { from, points: [from], ghost };
   });
@@ -362,6 +364,12 @@ export function installDraw(ctx: RuntimeCtx): DrawHandle {
       if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= 1) drag.points.push(p);
       ghostLine(drag.ghost, drag.points);
     } else ghostLine(drag.ghost, [drag.from, p]);
+  });
+
+  // The browser took the pointer (a scroll, a system gesture): drop the drag, draw nothing.
+  doc.addEventListener("pointercancel", () => {
+    drag?.ghost.remove();
+    drag = null;
   });
 
   doc.addEventListener("pointerup", (e) => {

@@ -1,5 +1,6 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { cssEscape } from "../../shared/css-escape";
 import type { RecordSummary, SkillRecordSummary } from "../../shared/protocol";
 import { ChatMarkdown } from "../chat/ChatMarkdown";
 import { Kbd } from "../chrome/Hotkeys";
@@ -69,7 +70,7 @@ export function DecisionsBody(props: DecisionsProps) {
   const pick = (id: string) => {
     setSelected(id);
     onOpen(id);
-    document.querySelector<HTMLElement>(`.history-item[data-record-id="${id}"]`)?.scrollIntoView?.({ block: "nearest" });
+    document.querySelector<HTMLElement>(`.history-item[data-record-id="${cssEscape(id)}"]`)?.scrollIntoView?.({ block: "nearest" });
   };
   // The newest record opens on its own, so the tab never starts empty.
   useEffect(() => {

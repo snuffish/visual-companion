@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { extname, join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { appHeaders, isAllowedHost, isAllowedOrigin, pathnameOf, plainHeaders, safeEqual, screenHeaders } from "./auth.js";
-import { MIME_TYPES, safeFile } from "./files.js";
+import { FILE_CSP, IMAGE_TYPES, MIME_TYPES, safeFile } from "./files.js";
 import type { Client, Hub } from "../session/hub.js";
 import { LiveProxy } from "../live/live-proxy.js";
 import { CAPS } from "../../shared/protocol.js";
@@ -46,8 +46,9 @@ export function screenDocument(fragment: string, css: string, runtimeJs: string,
   const style = `<style>${css}</style>`;
   const script = `<script nonce="${escapeAttr(scriptNonce)}">${runtimeJs.replace(/<\/script/gi, "<\\/script")}</script>`;
   if (/^\s*(<!doctype|<html)/i.test(fragment)) {
-    let doc = /<\/head>/i.test(fragment) ? fragment.replace(/<\/head>/i, `${style}</head>`) : style + fragment;
-    doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${script}</body>`) : doc + script;
+    // Function replacers: a `$&` or `$'` in the CSS or the runtime stays as written.
+    let doc = /<\/head>/i.test(fragment) ? fragment.replace(/<\/head>/i, () => `${style}</head>`) : style + fragment;
+    doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `${script}</body>`) : doc + script;
     return doc;
   }
   return `<!DOCTYPE html><html><head><meta charset="utf-8">${style}</head><body><main id="vc-screen">${fragment}</main>${script}</body></html>`;
@@ -205,7 +206,13 @@ export class AppServer {
     if (req.method !== "GET" && req.method !== "HEAD") return this.send(res, 405, plainHeaders(), "Method not allowed");
     const cap = /^\/cap\/([^/]+)\/([^/]+)\/(?:files\/([^/]+))?$/.exec(pathnameOf(req.url ?? "/"));
     if (!cap) return this.send(res, 404, plainHeaders(), "Not found");
-    return this.capRoute(res, cap[1]!, cap[2]!, cap[3]);
+    // A throw here would reach uncaughtException, which stops vc: a frame reload must never do that.
+    try {
+      this.capRoute(res, cap[1]!, cap[2]!, cap[3]);
+    } catch {
+      if (!res.headersSent) this.send(res, 500, plainHeaders(), "The screen could not be read");
+      else res.destroy();
+    }
   }
 
   private route(req: IncomingMessage, res: ServerResponse): void {
@@ -304,13 +311,7 @@ export class AppServer {
     if (RECORD_SCREEN.test(id)) {
       const rec = this.opts.hub.records.mockup(id);
       if (!rec) return this.send(res, 404, plainHeaders(), "Not found");
-      if (file !== undefined) {
-        const path = safeFile(rec.dir, file);
-        if (!path) return this.send(res, 404, plainHeaders(), "Not found");
-        const headers = plainHeaders(MIME_TYPES[extname(path).toLowerCase()] ?? "application/octet-stream");
-        delete headers["X-Frame-Options"];
-        return this.send(res, 200, headers, readFileSync(path));
-      }
+      if (file !== undefined) return this.sendScreenFile(res, rec.dir, file);
       let css: string;
       try {
         css = this.loadRuntime().css;
@@ -320,16 +321,7 @@ export class AppServer {
       const n = nonce();
       return this.send(res, 200, screenHeaders(n, this.appOrigins), screenDocument(rec.html, css, "", n));
     }
-    if (file !== undefined) {
-      const dir = this.opts.hub.screens.filesDir(id);
-      const path = dir ? safeFile(dir, file) : null;
-      if (!path) return this.send(res, 404, plainHeaders(), "Not found");
-      // Same origin as the screen frame that shows them (same-origin CORP from plainHeaders holds).
-      // The secret screen cap in the path is what guards these files.
-      const headers = plainHeaders(MIME_TYPES[extname(path).toLowerCase()] ?? "application/octet-stream");
-      delete headers["X-Frame-Options"];
-      return this.send(res, 200, headers, readFileSync(path));
-    }
+    if (file !== undefined) return this.sendScreenFile(res, this.opts.hub.screens.filesDir(id), file);
     const html = this.opts.hub.screens.html(id);
     if (html === null) return this.send(res, 404, plainHeaders(), "Not found");
     let runtime: { css: string; js: string };
@@ -340,5 +332,25 @@ export class AppServer {
     }
     const n = nonce();
     return this.send(res, 200, screenHeaders(n, this.appOrigins), screenDocument(html, runtime.css, runtime.js, n));
+  }
+
+  /**
+   * `files/<name>` of a screen or a record's mockup copy: images only (IMAGE_TYPES), each under FILE_CSP.
+   * Same origin as the screen frame that shows them (same-origin CORP from plainHeaders holds);
+   * the secret screen cap in the path is what guards them. A file gone from disk is a 404.
+   */
+  private sendScreenFile(res: ServerResponse, dir: string | null, file: string): void {
+    const type = IMAGE_TYPES[extname(file).toLowerCase()];
+    const path = type && dir ? safeFile(dir, file) : null;
+    if (!type || !path) return this.send(res, 404, plainHeaders(), "Not found");
+    let body: Buffer;
+    try {
+      body = readFileSync(path);
+    } catch {
+      return this.send(res, 404, plainHeaders(), "Not found");
+    }
+    const headers: Record<string, string> = { ...plainHeaders(type), "Content-Security-Policy": FILE_CSP };
+    delete headers["X-Frame-Options"];
+    return this.send(res, 200, headers, body);
   }
 }

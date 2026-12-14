@@ -1,12 +1,13 @@
 // Edit mode: text Claude marks with data-editable becomes editable in place, and each change comes
 // back as {selector, choice?, before, after}: exact copy for Claude to use, without a turn to ask for it.
 
+import { MAX_ENTRIES, MAX_VALUE } from "../shared/limits";
 import { isRecord, selectorFor, type RuntimeCtx } from "./dom";
 
 export type TextEdit = { selector: string; choice?: string; before: string; after: string };
 
 /** Most edits one result carries; the server checks the same number (CAPS.entries). */
-export const MAX_EDITS = 50;
+export const MAX_EDITS = MAX_ENTRIES;
 
 export type EditsHandle = {
   /** Elements the screen marks editable; Edit mode is offered only when there is one. */
@@ -43,6 +44,15 @@ export function installEdits(ctx: RuntimeCtx): EditsHandle {
 
   for (const el of editable) {
     el.addEventListener("input", () => {
+      // A contenteditable has no maxLength: the server refuses a longer text, so cut it here and keep the caret at the end.
+      if (textOf(el).length > MAX_VALUE) {
+        el.textContent = textOf(el).slice(0, MAX_VALUE);
+        const sel = doc.getSelection();
+        if (sel) {
+          sel.selectAllChildren(el);
+          sel.collapseToEnd();
+        }
+      }
       mark();
       report();
     });
@@ -67,7 +77,7 @@ export function installEdits(ctx: RuntimeCtx): EditsHandle {
       .slice(0, MAX_EDITS)
       .map((el) => {
         const choice = el.closest<HTMLElement>("[data-choice]")?.dataset.choice;
-        return { selector: selectorFor(el, root), ...(choice ? { choice } : {}), before: original.get(el) ?? "", after: textOf(el) };
+        return { selector: selectorFor(el, root), ...(choice ? { choice } : {}), before: (original.get(el) ?? "").slice(0, MAX_VALUE), after: textOf(el).slice(0, MAX_VALUE) };
       });
 
   /** Puts edits back (a reload, or the earlier version's edits on a new one) where the selector still finds editable text. */
@@ -82,7 +92,7 @@ export function installEdits(ctx: RuntimeCtx): EditsHandle {
       } catch {
         continue;
       }
-      if (el instanceof HTMLElement && original.has(el)) el.textContent = e.after;
+      if (el instanceof HTMLElement && original.has(el)) el.textContent = e.after.slice(0, MAX_VALUE);
     }
     mark();
   };

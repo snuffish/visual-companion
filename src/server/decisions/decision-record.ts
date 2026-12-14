@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Contract, ContractStore } from "./contract.js";
 import { readResultsLog, type PickLine } from "./decisions.js";
@@ -20,6 +20,7 @@ import {
 } from "./records.js";
 import type { SessionFiles } from "../session/session-files.js";
 import { changedSince } from "../util/git.js";
+import { writeAtomic } from "../util/write-atomic.js";
 
 export { RECORDS_DIR };
 
@@ -145,16 +146,24 @@ export function copyMockup(dir: string, base: string, src: { html: string; dir: 
   return { path: `${base}/mockup.html` };
 }
 
+/** Another file or folder in `dir` that already uses number `id`, besides `own`. */
+function numberTaken(dir: string, id: string, own: string): boolean {
+  return readdirSync(dir).some((n) => n !== own && n.startsWith(`${id}-`));
+}
+
 /**
  * Takes the next free number in `<root>/docs/decisions` by creating `NNNN-<slug>.md` (never over an
  * existing file), then writes the record's JSON, `.md` and mockup copy under that number.
- * Returns the `.md` path relative to `root`.
+ * `wx` guards one file name only, so after the create the folder is read again: when another save took
+ * the same number under another slug, this one gives it up and tries the next (both may give it up;
+ * neither keeps a number the other holds). When writing fails, the files of this number are removed,
+ * so no empty record is left behind. Returns the `.md` path relative to `root`.
  */
 export function writeRecordFiles(root: string, screen: string, make: (id: string, base: string) => { record: DecisionRecord }): string {
   const dir = join(root, RECORDS_DIR);
   mkdirSync(dir, { recursive: true });
   const s = slug(screen.replace(/\.html$/, ""));
-  for (let n = nextNumber(dir), tries = 0; tries < 20; n++, tries++) {
+  for (let n = nextNumber(dir), tries = 0; tries < 20; n = Math.max(n + 1, nextNumber(dir)), tries++) {
     const id = padId(n);
     const base = `${id}-${s}`;
     const mdPath = join(dir, `${base}.md`);
@@ -164,9 +173,21 @@ export function writeRecordFiles(root: string, screen: string, make: (id: string
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       continue;
     }
-    const { record } = make(id, base);
-    writeFileSync(join(dir, `${base}.json`), JSON.stringify(record, null, 2) + "\n");
-    writeFileSync(mdPath, renderRecordMd(record, `${base}.json`));
+    if (numberTaken(dir, id, `${base}.md`)) {
+      rmSync(mdPath, { force: true });
+      continue;
+    }
+    const jsonPath = join(dir, `${base}.json`);
+    try {
+      const { record } = make(id, base);
+      writeFileSync(jsonPath, JSON.stringify(record, null, 2) + "\n");
+      writeFileSync(mdPath, renderRecordMd(record, `${base}.json`));
+    } catch (e) {
+      rmSync(mdPath, { force: true });
+      rmSync(jsonPath, { force: true });
+      rmSync(join(dir, base), { recursive: true, force: true });
+      throw e;
+    }
     return relative(root, mdPath);
   }
   throw new Error(`Could not find a free record number in ${dir}`);
@@ -195,7 +216,7 @@ export function allowedRecordRoots(statePath: string): Set<string> {
 }
 
 export function saveAllowedRecordRoots(statePath: string, roots: Set<string>): void {
-  writeFileSync(statePath, JSON.stringify({ allowed: [...roots] }, null, 2) + "\n", { mode: 0o600 });
+  writeAtomic(statePath, JSON.stringify({ allowed: [...roots] }, null, 2) + "\n", 0o600);
 }
 
 export type SaveDeps = {

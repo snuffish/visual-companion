@@ -56,7 +56,7 @@ export function SurfacePane({ store, surfaces, current, onPick, onClose, onExit,
             <span className="pane-file">Surfaces</span>
           </span>
         )}
-        <span className="row pane-actions" style={{ alignItems: "center", gap: 10 }}>
+        <span className="row pane-actions pane-tools">
           <span className="sf-badge" title="A2UI surfaces are an experiment in this build">Experimental</span>
           {card && (
             <button className="mode-off" title="Close this surface; Claude is not told" onClick={() => onClose(card.id)}>

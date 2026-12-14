@@ -22,7 +22,7 @@ beforeEach(() => {
   posted = [];
 });
 
-describe("web/src/screen-runtime/runtime.ts scoring matrix", () => {
+describe("src/runtime: scoring matrix", () => {
   it("adds one rating row per criterion (duplicates once) at the given scale, only under data-criteria", () => {
     install(document, (m) => posted.push(m));
     expect(document.querySelectorAll('[data-choice="a"] .vc-score-row')).toHaveLength(2);

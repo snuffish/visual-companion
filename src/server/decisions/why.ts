@@ -57,7 +57,7 @@ const toPosix = (p: string) => p.split(sep).join("/");
 /** The path relative to the repository root; null when it is outside it. */
 export function repoPath(root: string, cwd: string, path: string): string | null {
   const rel = relative(root, resolve(cwd, path));
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
   return toPosix(rel);
 }
 

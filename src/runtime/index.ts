@@ -213,6 +213,14 @@ export function install(doc: Document, post: Post): Runtime {
     const t = e.target as HTMLElement | null;
     const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     if (typing && e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      // In Edit mode the focused field is the text being edited: one Esc ends Edit mode, as it does unfocused.
+      if (edits.active() && t.isContentEditable) {
+        lastFieldEsc = -Infinity;
+        t.blur();
+        setEditMode(false);
+        postEditMode();
+        return;
+      }
       // Esc Esc leaves the field, as in the app.
       if (e.timeStamp - lastFieldEsc <= DOUBLE_ESC_MS) {
         lastFieldEsc = -Infinity;

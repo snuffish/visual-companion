@@ -52,7 +52,7 @@ function setup() {
   return { c, states, dropped };
 }
 
-describe("web/src/connection.ts", () => {
+describe("src/web/state/connection.ts", () => {
   it("holds sends until the hello, then flushes them in order", () => {
     const { c } = setup();
     c.send(msg("one"));

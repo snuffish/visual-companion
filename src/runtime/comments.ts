@@ -1,8 +1,6 @@
 import type { ScreenState } from "../shared/frame-protocol";
+import { MAX_ENTRIES, MAX_VALUE } from "../shared/limits";
 import { autoGrow, enterLeaves, isRecord, selectorFor, type RuntimeCtx } from "./dom";
-
-/** Most comments a restore re-creates. */
-const RESTORE_MAX_COMMENTS = 100;
 
 /** fx/fy: where the pin sits inside its element, as a fraction of its box, so the pin follows the element. */
 /** `carried`: came over from the earlier version of the screen. */
@@ -58,6 +56,9 @@ export function installComments(ctx: RuntimeCtx): CommentsHandle {
   /** `restoring`: put back from a saved state, so no focus jump and no click event for the log. */
   /** `from`: the comment was carried over from that earlier screen (a tag on its card says so). */
   const addComment = (el: Element, x: number, y: number, note = "", restoring = false, from: string | null = null) => {
+    // The server refuses a result with more comments; the click just does nothing past the cap.
+    if (comments.length >= MAX_ENTRIES) return null;
+    note = note.slice(0, MAX_VALUE);
     const pin = doc.createElement("div");
     pin.className = "vc-pin";
     const outline = doc.createElement("div");
@@ -68,6 +69,7 @@ export function installComments(ctx: RuntimeCtx): CommentsHandle {
     const text = doc.createElement("textarea");
     text.rows = 1;
     text.placeholder = "What should change here?";
+    text.maxLength = MAX_VALUE;
     text.value = note;
     const growNote = autoGrow(text);
     enterLeaves(text);
@@ -115,12 +117,7 @@ export function installComments(ctx: RuntimeCtx): CommentsHandle {
     });
     const remove = (e: Event) => {
       e.stopPropagation();
-      comments.splice(comments.indexOf(c), 1);
-      if (!comments.some((o) => o.el === el)) resized?.unobserve(el);
-      card.remove();
-      item.remove();
-      pin.remove();
-      outline.remove();
+      drop(c);
       renumberComments();
       report();
     };
@@ -147,6 +144,17 @@ export function installComments(ctx: RuntimeCtx): CommentsHandle {
     post({ vc: "screen", type: "event", event: { type: "comment", selector: selectorFor(el, root) } });
     report();
     return c;
+  };
+
+  /** Takes a comment off the page: its pin, outline, note card and index row. */
+  const drop = (c: Comment) => {
+    const i = comments.indexOf(c);
+    if (i >= 0) comments.splice(i, 1);
+    if (!comments.some((o) => o.el === c.el)) resized?.unobserve(c.el);
+    c.card.remove();
+    c.item.remove();
+    c.pin.remove();
+    c.outline.remove();
   };
 
   /** The element a saved comment selector names, or null when it no longer exists. */
@@ -181,7 +189,10 @@ export function installComments(ctx: RuntimeCtx): CommentsHandle {
       addComment(el, x, y);
     },
     apply: (raw, opts) => {
-      const saved = Array.isArray(raw.comments) ? raw.comments.slice(0, RESTORE_MAX_COMMENTS) : [];
+      // A restore replaces the comments on the page, as draw's apply does, so a second restore never doubles them.
+      for (const c of [...comments]) drop(c);
+      renumberComments();
+      const saved = Array.isArray(raw.comments) ? raw.comments.slice(0, MAX_ENTRIES) : [];
       for (const c of saved) {
         if (!isRecord(c) || typeof c.selector !== "string" || typeof c.note !== "string") continue;
         const el = findSelector(c.selector);

@@ -51,15 +51,20 @@ describe("web sandbox", () => {
     expect(previewDoc("<script>x</script>")).toContain("default-src 'none'");
   });
 
-  it("screenMessage: only the screen frame's window, only screen types", () => {
+  it("screenMessage: only the screen frame's window at the screen origin, only screen types", () => {
     const frame = {} as Window;
     const other = {} as Window;
-    const ev = (source: unknown, data: unknown) => ({ source, data }) as MessageEvent;
-    expect(screenMessage(ev(frame, { vc: "screen", type: "state", state: {}, summary: "" }), frame)).not.toBeNull();
-    expect(screenMessage(ev(other, { vc: "screen", type: "state", state: {}, summary: "" }), frame)).toBeNull();
-    expect(screenMessage(ev(frame, { type: "answer", id: "a1", answer: { decision: "allow" } }), frame)).toBeNull();
-    expect(screenMessage(ev(frame, { vc: "screen", type: "answer", id: "a1" }), frame)).toBeNull();
-    expect(screenMessage(ev(frame, { vc: "screen", type: "state" }), null)).toBeNull();
+    const SCREEN = "http://127.0.0.1:5001";
+    const ev = (source: unknown, data: unknown, origin = SCREEN) => ({ source, data, origin }) as MessageEvent;
+    const state = { vc: "screen", type: "state", state: {}, summary: "" };
+    expect(screenMessage(ev(frame, state), frame, SCREEN)).not.toBeNull();
+    expect(screenMessage(ev(other, state), frame, SCREEN)).toBeNull();
+    // The screen navigated the frame elsewhere: same window, another origin.
+    expect(screenMessage(ev(frame, state, "https://evil.example"), frame, SCREEN)).toBeNull();
+    expect(screenMessage(ev(frame, { vc: "screen", type: "collected", state: {}, summary: "" }, "null"), frame, SCREEN)).toBeNull();
+    expect(screenMessage(ev(frame, { type: "answer", id: "a1", answer: { decision: "allow" } }), frame, SCREEN)).toBeNull();
+    expect(screenMessage(ev(frame, { vc: "screen", type: "answer", id: "a1" }), frame, SCREEN)).toBeNull();
+    expect(screenMessage(ev(frame, { vc: "screen", type: "state" }), null, SCREEN)).toBeNull();
   });
 
   it("an approve message posted by a screen never reaches the server", async () => {
@@ -91,8 +96,8 @@ describe("web sandbox", () => {
     await act(() => new Promise((r) => setTimeout(r, 10)));
     const frame = container.querySelector("iframe")!;
     act(() => {
-      window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { type: "answer", id: "a1", answer: { decision: "allow" } } }));
-      window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { vc: "screen", type: "answer", id: "a1" } }));
+      window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, origin: location.origin, data: { type: "answer", id: "a1", answer: { decision: "allow" } } }));
+      window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, origin: location.origin, data: { vc: "screen", type: "answer", id: "a1" } }));
     });
     expect(sent).toEqual([]);
     expect(screen.getByText("APPROVE BASH?", { exact: false })).toBeTruthy();
@@ -119,7 +124,7 @@ describe("web sandbox", () => {
       const frame = container.querySelector("iframe")!;
       const body = container.querySelector(".body")!;
       const key = (data: Record<string, unknown>) =>
-        act(() => window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { vc: "screen", type: "key", shift: false, alt: false, ...data } })));
+        act(() => window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, origin: location.origin, data: { vc: "screen", type: "key", shift: false, alt: false, ...data } })));
 
       key({ key: "f", code: "KeyF" });
       expect(body.classList.contains("max")).toBe(true);
@@ -381,7 +386,7 @@ describe("liveMessage: the live frame's messages are checked against the protoco
     expect(liveMessage(ev({ vc: "live", type: "key", key: "x".repeat(33), code: "KeyX" }), frame, LIVE)).toBeNull();
   });
 
-  it("drops a whole annotations message when one item is malformed, and trims what it keeps", () => {
+  it("drops a malformed annotation and keeps the valid ones, and trims what it keeps", () => {
     const ok = { kind: "pick", id: "p1", url: `${LIVE}/`, note: "", element: el };
     expect(liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: [ok] }), frame, LIVE)).toMatchObject({ items: [ok] });
     const bad = [
@@ -392,7 +397,10 @@ describe("liveMessage: the live frame's messages are checked against the protoco
       { ...ok, element: { ...el, selector: undefined } },
       { kind: "draw", id: "d1", url: "/", note: "", drawing: { x: 0, y: 0, w: "1", h: 1, width: 800, note: "", elements: [] }, elements: [] },
     ];
-    for (const b of bad) expect(liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: [ok, b] }), frame, LIVE), JSON.stringify(b).slice(0, 60)).toBeNull();
+    for (const b of bad) expect(liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: [ok, b] }), frame, LIVE), JSON.stringify(b).slice(0, 60)).toEqual({ vc: "live", type: "annotations", load: "a", items: [ok] });
+    // A note over the cap loses only that note, not the rest of the load.
+    const long = { ...ok, id: "p2", note: "x".repeat(2001) };
+    expect(liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: [long, ok] }), frame, LIVE)).toEqual({ vc: "live", type: "annotations", load: "a", items: [ok] });
     expect(liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: Array(51).fill(ok) }), frame, LIVE)).toBeNull();
     const extra = liveMessage(ev({ vc: "live", type: "annotations", load: "a", items: [{ ...ok, element: { ...el, styles: { color: "red", evil: { x: 1 } }, source: { file: "src/A.tsx", line: 3, via: "data-source", extra: 1 } }, sneaky: true }] }), frame, LIVE);
     expect(extra).toMatchObject({ items: [{ element: { styles: { color: "red" }, source: { file: "src/A.tsx", line: 3, via: "data-source" } } }] });

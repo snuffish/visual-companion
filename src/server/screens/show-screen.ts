@@ -140,7 +140,13 @@ export class ScreenBroker {
   /** HTML of any screen shown in this session, for the screen route. */
   html(id: string): string | null {
     const path = this.paths.get(id);
-    return path ? readFileSync(path, "utf8") : null;
+    if (!path) return null;
+    // Gone from disk (artifact cleanup, an rm in a terminal): the frame gets a 404, vc keeps running.
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -527,6 +533,8 @@ export function showScreenServer(broker: ScreenBroker, deps: ToolDeps = {}): Mcp
           html: z.string().describe("The new HTML fragment for it"),
         },
         async ({ file, html }) => {
+          // As show_screen: vc owns these screens' Approve choice and field names.
+          if (GENERATED_SCREEN.test(file)) return { content: [{ type: "text" as const, text: `${file} is vc's own screen; it cannot be updated` }], isError: true };
           const r = broker.update(file, html);
           if (!r.ok) return { content: [{ type: "text" as const, text: r.error }], isError: true };
           return { content: [{ type: "text" as const, text: JSON.stringify({ status: "updated", file, rev: r.card.rev }) }] };

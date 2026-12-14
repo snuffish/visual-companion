@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { loadRecords, RECORDS_DIR, type FoundRecord, type JsonRecord } from "./records.js";
-import { gitLines } from "../util/git.js";
+import { inRecordsDir, loadRecords, RECORDS_DIR, type FoundRecord, type JsonRecord } from "./records.js";
+import { gitLines, isRefArg } from "../util/git.js";
 
 // `vc check`: decision records against the code, for CI. Runs without Claude or a token.
 // Static mode (always): every record is valid, its mockup copy is there, supersede links point both
@@ -43,6 +42,8 @@ const recordFile = (f: FoundRecord) => `${RECORDS_DIR.split("\\").join("/")}/${f
 
 /** Files the working tree changes since the merge base of `base` and HEAD: the branch's commits and what is not committed. */
 export async function changedSinceBase(root: string, base: string, git = gitLines): Promise<string[]> {
+  // git would read a base starting with - as an option (--output=…), not a commit.
+  if (!isRefArg(base)) throw new SetupError(`--base ${base}: not a branch, tag or commit.`);
   const mb = (await git(root, ["merge-base", base, "HEAD"]))?.[0];
   if (!mb) throw new SetupError(`--base ${base}: git cannot find it or a common ancestor with HEAD (fetch it first, e.g. git fetch origin ${base.replace(/^origin\//, "")}).`);
   const diff = await git(root, ["diff", "--name-only", "--no-renames", mb, "--"]);
@@ -65,7 +66,10 @@ export function checkRecords(root: string, found: FoundRecord[]): Finding[] {
     if (f.kind === "legacy") continue;
     const r = f.record;
     if (!f.md) out.push({ level: "warning", record: r.id, file: recordFile(f), message: `Record ${r.id} has no .md beside its JSON.` });
-    if (r.mockup.path && !existsSync(join(root, RECORDS_DIR, r.mockup.path))) {
+    const mockup = r.mockup.path ? inRecordsDir(root, r.mockup.path) : null;
+    if (r.mockup.path && !mockup) {
+      out.push({ level: "error", record: r.id, file: recordFile(f), message: `Record ${r.id}: its mockup path ${r.mockup.path} leaves ${RECORDS_DIR}.` });
+    } else if (mockup && !existsSync(mockup)) {
       out.push({ level: "error", record: r.id, file: recordFile(f), message: `Record ${r.id}: its mockup copy ${RECORDS_DIR}/${r.mockup.path} is missing. Commit the folder beside the record.` });
     }
     if (r.supersedes) {

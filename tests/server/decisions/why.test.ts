@@ -58,6 +58,9 @@ describe("server/why.ts", () => {
     expect(parseWhyTarget("src/a.ts")).toEqual({ path: "src/a.ts", line: null });
     expect(repoPath("/r", "/r/src", "a.ts")).toBe("src/a.ts");
     expect(repoPath("/r", "/r", "../x")).toBeNull();
+    expect(repoPath("/r", "/r", "..")).toBeNull();
+    // A name that only starts with two dots is inside the repository.
+    expect(repoPath("/r", "/r", "..foo/a.ts")).toBe("..foo/a.ts");
   });
 
   it("finds rows whose label or selector name is in the text", () => {

@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { writeAtomic } from "../util/write-atomic.js";
 import { logParts, recommendationNote, RESULT_FIELDS, type ResultFieldValues } from "../../shared/result-fields.js";
 import { versionOf } from "../../shared/screen-versions.js";
 
@@ -175,6 +176,10 @@ export function renderRecordMd(r: DecisionRecord, jsonName: string): string {
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 const ID = /^\d{4}$/;
+/** The only `mockup.path` vc writes (`copyMockup`): `NNNN-<slug>/mockup.html`. */
+const MOCKUP_PATH = /^\d{4}-[a-z0-9][a-z0-9-]*\/mockup\.html$/;
+/** The only `compare.path` vc writes: a URL's path, query and hash, so one leading `/` and no backslash. */
+const PAGE_PATH = /^\/(?![/\\])[^\\]*$/;
 
 /** Checks a parsed record; returns the problems, empty when it is valid. */
 export function validateRecord(v: unknown): string[] {
@@ -188,11 +193,11 @@ export function validateRecord(v: unknown): string[] {
   if (v.status === "superseded" && !v.supersededBy) errs.push("a superseded record needs supersededBy");
   if (v.status === "revoked" && !(isObj(v.revoked) && isStr(v.revoked.reason))) errs.push("a revoked record needs revoked.reason");
   if (!isStr(v.date)) errs.push("date must be a string");
-  if (!isObj(v.mockup) || !isStr(v.mockup.screen) || !(v.mockup.path === null || isStr(v.mockup.path))) errs.push("mockup must have screen and path");
+  if (!isObj(v.mockup) || !isStr(v.mockup.screen) || !(v.mockup.path === null || (isStr(v.mockup.path) && MOCKUP_PATH.test(v.mockup.path)))) errs.push("mockup must have screen and a NNNN-<slug>/mockup.html path");
   if (!Array.isArray(v.rows) || v.rows.some((r) => !isObj(r) || !isStr(r.id) || !isStr(r.label) || (r.selector !== undefined && !isStr(r.selector)))) errs.push("rows must be a list of contract rows");
   if (v.compare !== null) {
     const c = v.compare;
-    if (!isObj(c) || !Array.isArray(c.widths) || !Array.isArray(c.themes) || !Array.isArray(c.pairs) || !(c.path === null || isStr(c.path))) errs.push("compare must have path, widths, themes and pairs");
+    if (!isObj(c) || !Array.isArray(c.widths) || !Array.isArray(c.themes) || !Array.isArray(c.pairs) || !(c.path === null || (isStr(c.path) && PAGE_PATH.test(c.path)))) errs.push("compare must have a /-rooted page path, widths, themes and pairs");
   }
   if (!isObj(v.code) || !Array.isArray(v.code.files) || v.code.files.some((f) => !isStr(f))) errs.push("code.files must be a list of paths");
   return errs;
@@ -243,6 +248,16 @@ export function loadRecords(root: string): FoundRecord[] {
   return out;
 }
 
+/**
+ * A path from a record (relative to `docs/decisions`) as an absolute path, or null when it would leave
+ * that folder. Records arrive with any clone, so every read of one goes through here.
+ */
+export function inRecordsDir(root: string, rel: string): string | null {
+  const dir = resolve(root, RECORDS_DIR);
+  const abs = resolve(dir, rel);
+  return abs.startsWith(dir + sep) ? abs : null;
+}
+
 export type JsonRecord = Extract<FoundRecord, { kind: "json" }>;
 
 export const jsonRecords = (found: FoundRecord[]): JsonRecord[] => found.filter((f): f is JsonRecord => f.kind === "json");
@@ -255,12 +270,6 @@ export function findRecord(root: string, id: string): FoundRecord | null {
 }
 
 // --- rewriting ---------------------------------------------------------------------------------
-
-function writeAtomic(path: string, text: string): void {
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, path);
-}
 
 /**
  * Changes a record's status in place: the JSON gets the new status fields, the `.md` only its status

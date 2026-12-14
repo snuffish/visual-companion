@@ -12,7 +12,8 @@ const list = checkList;
 
 /**
  * Validates a screen result from the browser. Oversize input is rejected, not cut,
- * so Claude never acts on a silently shortened answer. Caps: server.cjs:475-481.
+ * so Claude never acts on a silently shortened answer. Caps: `CAPS` in shared/protocol.ts; the
+ * optional fields' caps are checked in shared/result-fields.ts.
  */
 export function checkScreenResult(raw: unknown): Checked<ScreenResult> {
   try {

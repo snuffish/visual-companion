@@ -245,7 +245,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      const m = screenMessage(e, frame.current?.contentWindow);
+      const m = screenMessage(e, frame.current?.contentWindow, screenOrigin(screen.url));
       if (!m) return;
       if (m.type === "state" || m.type === "collected") {
         last.current = m.state;
@@ -309,7 +309,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onEvent, onSelection, screen.file, preview]);
+  }, [onEvent, onSelection, screen.file, screen.url, preview]);
 
   /** Asks the frame for its state and waits for the answer; `onTimeout` (read when the wait ends) stands in when it stays silent. */
   const ask = <T,>(message: ParentMsg, pick: (s: Collected) => T, onTimeout: () => T) =>
@@ -393,7 +393,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     <button
       className={maximized ? "mode-on" : "mode-off"}
       aria-pressed={Boolean(maximized)}
-      title={maximized ? "Bring the chat back (F or Esc)" : "Hide the chat so the screen fills the window"}
+      title={maximized ? "Bring the chat back" : "Hide the chat so the screen fills the window"}
       onClick={onMaximize}
     >
       {maximized ? "⤡ Restore" : "⤢ Maximize"}
@@ -435,8 +435,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               title="Drag a box over any area and say what is wrong with it; Claude gets the note and a cropped image of the area"
               onClick={toggleDraw}
             >
-              {drawMode ? "▭ Drawing (Esc to stop)" : "▭ Draw"}
-              <Kbd hotkey="D" />
+              {drawMode ? "▭ Drawing" : "▭ Draw"}
+              <Kbd hotkey={drawMode ? "Escape" : "D"} />
             </button>
           )}
           {!sent && !preview && editable && (
@@ -445,8 +445,8 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               title="Change the text Claude marked editable, in place; Claude gets the exact words"
               onClick={toggleEdit}
             >
-              {editMode ? "✏ Editing (Esc to stop)" : "✏ Edit"}
-              <Kbd hotkey="E" />
+              {editMode ? "✏ Editing" : "✏ Edit"}
+              <Kbd hotkey={editMode ? "Escape" : "E"} />
             </button>
           )}
           {!preview && inbox}

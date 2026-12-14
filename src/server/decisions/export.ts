@@ -1,10 +1,11 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, resolve, sep } from "node:path";
+import { dirname, extname, relative, resolve, sep } from "node:path";
 import type { Contract } from "./contract.js";
 import type { PickLine } from "./decisions.js";
 import { renderContentHtml } from "../../shared/markdown/content.js";
 import { htmlParts, recommendationNote } from "../../shared/result-fields.js";
 import { CODE_CSS, readCode, renderCode } from "../screens/compare-code.js";
+import { escapeHtml } from "../util/escape-html.js";
 
 type LogLine = Record<string, unknown>;
 
@@ -22,7 +23,7 @@ export type ExportInput = {
   frameCss: string;
   /** Where `files/<name>` images of this run's screens live; they are inlined. */
   contentDir: string;
-  /** The app-session folder: drawing crops under its `drawings/` are inlined. */
+  /** The app-session folder: drawing crops under its `drawings/`, and under the `drawings/` of the session folders beside it (runs this one continues), are inlined. */
   sessionDir: string;
   /** The notes vc skills saved (`save_skill_record`), latest per skill and slug, oldest first. */
   skillRecords?: { skill: string; slug: string; path: string; timestamp: number; markdown: string }[];
@@ -32,7 +33,7 @@ export type ExportInput = {
 const MAX_INLINE = 2 * 1024 * 1024;
 const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" };
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const esc = escapeHtml;
 
 /** A file as a data: URL, if it is an image inside `dir` and small enough. */
 export function inlineImage(dir: string, path: string): string | null {
@@ -41,6 +42,18 @@ export function inlineImage(dir: string, path: string): string | null {
   if (!type || !(full === resolve(dir) || full.startsWith(resolve(dir) + sep)) || !existsSync(full)) return null;
   if (statSync(full).size > MAX_INLINE) return null;
   return `data:${type};base64,${readFileSync(full).toString("base64")}`;
+}
+
+/**
+ * A drawing crop as a data: URL. Crops are saved as `<session folder>/drawings/<file>`; a session that
+ * continues another keeps the earlier one's lines, whose crops are in that folder, beside this one under
+ * the same artifact root. So any session folder's `drawings/` there is read, and nothing else.
+ */
+export function inlineCrop(sessionDir: string, path: string): string | null {
+  const root = dirname(resolve(sessionDir));
+  const parts = relative(root, resolve(root, path)).split(sep);
+  if (parts.length !== 3 || parts[0] === ".." || parts[0] === "" || parts[1] !== "drawings") return null;
+  return inlineImage(root, path);
 }
 
 /** Adds `cls` to every start tag that carries `attr="value"`, so the static copy shows what was picked. */
@@ -70,12 +83,12 @@ function staticScreen(html: string, filesDir: string, pick: PickLine | null, inp
 const named = (v: string, labels?: Record<string, string>) => (labels?.[v] && labels[v] !== v ? `${esc(labels[v]!)} <code>${esc(v)}</code>` : `<code>${esc(v)}</code>`);
 
 /** What the user sent on one screen, as HTML. */
-function answer(p: PickLine & LogLine, contentRoot: string): string {
+function answer(p: PickLine & LogLine, sessionDir: string): string {
   const out: string[] = [];
   const choices = p.choices ?? [];
   out.push(`<li><b>Picked:</b> ${choices.length ? choices.map((c) => named(c, p.labels)).join(", ") : "no option"}</li>`);
   if (p.recommended?.length) out.push(`<li><b>Recommended:</b> ${p.recommended.map((c) => named(c, p.labels)).join(", ")} (${recommendationNote(p.followedRecommendation, p.confidence, "<b>overridden</b>")})</li>`);
-  const extra = htmlParts(p, { esc, named: (v) => named(v, p.labels), image: (path) => inlineImage(contentRoot, path) });
+  const extra = htmlParts(p, { esc, named: (v) => named(v, p.labels), image: (path) => inlineCrop(sessionDir, path) });
   out.push(...extra.items);
   if (p.head) out.push(`<li><b>Code at:</b> <code>${esc(p.head.slice(0, 12))}</code></li>`);
   const parts = [`<ul>${out.join("")}</ul>`];

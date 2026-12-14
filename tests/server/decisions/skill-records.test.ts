@@ -83,6 +83,12 @@ describe("server/decisions/skill-records.ts", () => {
     expect(readSkillRecord(files, { skill: "triage", slug: "42" }).found).toBe(false);
     files.appendLog({ type: "skill-record", skill: "triage", slug: "42", path: join(files.dir, "sub", "triage-42.md"), head: null, timestamp: 2 });
     expect(readSkillRecord(files, { skill: "triage", slug: "42" }).found).toBe(false);
+    // A session folder of the right shape, but under no artifact root vc keeps.
+    const stray = join(tempDir(), ".visual-companion", "x");
+    mkdirSync(stray, { recursive: true });
+    writeFileSync(join(stray, "triage-42.md"), "not a record");
+    files.appendLog({ type: "skill-record", skill: "triage", slug: "42", path: join(stray, "triage-42.md"), head: null, timestamp: 3 });
+    expect(readSkillRecord(files, { skill: "triage", slug: "42" }).found).toBe(false);
     expect(sessionRecords(files)).toEqual([]);
   });
 

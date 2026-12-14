@@ -2,7 +2,8 @@ import { createServer, request, type IncomingHttpHeaders, type Server } from "no
 import { connect } from "node:net";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Duplex } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import {
   LIVE_RUNTIME_PATH,
@@ -93,10 +94,21 @@ describe("live-proxy: the rules", () => {
 });
 
 /** A dev server stand-in: pages, a redirect off the origin, gzip, and a reload WebSocket. */
-function fixtureApp(): Promise<{ server: Server; wss: WebSocketServer; port: number; seen: IncomingHttpHeaders[] }> {
+function fixtureApp(): Promise<{ server: Server; wss: WebSocketServer; port: number; seen: IncomingHttpHeaders[]; closed: string[] }> {
   const seen: IncomingHttpHeaders[] = [];
+  /** Requests to /stream and /hang whose connection to this server closed. */
+  const closed: string[] = [];
   const server = createServer((req, res) => {
     seen.push(req.headers);
+    if (req.url === "/stream" || req.url === "/hang") {
+      // An event stream that never ends, or a server that never answers.
+      res.on("close", () => closed.push(req.url!));
+      if (req.url === "/stream") {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.write("data: 1\n\n");
+      }
+      return;
+    }
     if (req.url === "/away") {
       res.writeHead(302, { Location: "https://evil.example/" });
       return res.end();
@@ -123,7 +135,7 @@ function fixtureApp(): Promise<{ server: Server; wss: WebSocketServer; port: num
   });
   const wss = new WebSocketServer({ server });
   wss.on("connection", (ws, req) => ws.send(JSON.stringify({ hello: true, origin: req.headers.origin ?? null, host: req.headers.host })));
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, wss, port: (server.address() as AddressInfo).port, seen })));
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, wss, port: (server.address() as AddressInfo).port, seen, closed })));
 }
 
 describe("live-proxy: forwarding", () => {
@@ -233,6 +245,48 @@ describe("live-proxy: forwarding", () => {
     expect(await open(base)).toBe(404);
   });
 
+  it("closes the upstream request when the browser goes away, before or after the answer", async () => {
+    proxy.setTarget(new URL(`http://127.0.0.1:${app.port}/`));
+    // An event stream: the browser leaves once the first event came.
+    await new Promise<void>((resolve) => {
+      const req = request({ host: "127.0.0.1", port: proxy.livePort, path: "/stream" }, (res) =>
+        res.once("data", () => {
+          req.destroy();
+          resolve();
+        }),
+      );
+      req.on("error", () => {});
+      req.end();
+    });
+    await vi.waitFor(() => expect(app.closed).toEqual(["/stream"]));
+    // A server that has not answered yet.
+    const req = request({ host: "127.0.0.1", port: proxy.livePort, path: "/hang" });
+    req.on("error", () => {});
+    req.end();
+    await vi.waitFor(() => expect(app.seen).toHaveLength(2));
+    req.destroy();
+    await vi.waitFor(() => expect(app.closed).toEqual(["/stream", "/hang"]));
+  });
+
+  it("answers 502 when forwarding fails before the request goes out", async () => {
+    const broken = new LiveProxy({
+      runtimeJs: () => "",
+      appOrigins: () => APP,
+      reservedPorts: () => {
+        throw new Error("boom");
+      },
+    });
+    await broken.listen();
+    try {
+      broken.setTarget(new URL(`http://127.0.0.1:${app.port}/`));
+      const r = await fetch(broken.origin + "/");
+      expect(r.status).toBe(502);
+      expect(app.seen).toHaveLength(0);
+    } finally {
+      await broken.close();
+    }
+  });
+
   describe("a second local server the app calls", () => {
     let api: Awaited<ReturnType<typeof fixtureApp>>;
     let asked: string[];
@@ -297,6 +351,29 @@ describe("live-proxy: forwarding", () => {
       allow = false;
       proxy.setRouteGate(async () => allow);
       expect(await open()).toBe(403);
+    });
+
+    it("a WebSocket reset while its route card waits does not crash vc, and nothing is forwarded", async () => {
+      let answer!: (ok: boolean) => void;
+      proxy.setRouteGate((o) => (asked.push(o.origin), new Promise<boolean>((r) => (answer = r))));
+      // Registered after the proxy's own listener, so it runs once onUpgrade is waiting on the gate.
+      const serverSide = new Promise<Duplex>((resolve) => proxy.server.once("upgrade", (_req, socket: Duplex) => resolve(socket)));
+      const client = connect(proxy.livePort, "127.0.0.1", () =>
+        client.write(
+          `GET /__vc/to/http/localhost/${api.port}/hub HTTP/1.1\r\nHost: 127.0.0.1:${proxy.livePort}\r\nOrigin: ${base}\r\n` +
+            "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+        ),
+      );
+      client.on("error", () => {});
+      const socket = await serverSide;
+      await vi.waitFor(() => expect(asked).toHaveLength(1));
+      // Node's server drops its own error listener on upgrade: with none of vc's, this throws.
+      expect(() => socket.emit("error", Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }))).not.toThrow();
+      expect(socket.destroyed).toBe(true);
+      answer(true);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(api.seen).toHaveLength(0);
+      client.destroy();
     });
   });
 

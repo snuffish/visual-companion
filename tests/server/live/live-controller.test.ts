@@ -108,6 +108,25 @@ describe("LiveController: the app's other local servers", () => {
     expect(askOrigin).toHaveBeenCalledTimes(1);
   });
 
+  it("a routed origin still asks on a card when Claude opens it", async () => {
+    const { hub, gate, askOrigin } = setup();
+    await hub.live.open("http://localhost:5681/", "user");
+    expect(await gate()(new URL("http://localhost:5033"))).toBe(true);
+    expect(askOrigin).toHaveBeenCalledTimes(1);
+    await hub.live.open("http://127.0.0.1:5033/", "claude");
+    expect(askOrigin).toHaveBeenCalledTimes(2);
+    expect(askOrigin).toHaveBeenLastCalledWith("http://127.0.0.1:5033");
+  });
+
+  it("an origin opened in the pane still asks before the app may call it", async () => {
+    const { hub, gate, askOrigin } = setup();
+    await hub.live.open("http://localhost:5033/", "user");
+    await hub.live.open("http://localhost:5681/", "user");
+    expect(askOrigin).not.toHaveBeenCalled();
+    expect(await gate()(new URL("http://localhost:5033"))).toBe(true);
+    expect(askOrigin).toHaveBeenCalledWith("http://localhost:5033");
+  });
+
   it("a refusal holds until the app is opened again", async () => {
     const { hub, gate, askOrigin } = setup(async () => false);
     await hub.live.open("http://localhost:5681/", "user");

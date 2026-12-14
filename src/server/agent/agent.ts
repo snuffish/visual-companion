@@ -22,6 +22,7 @@ import { assertAccount, assertSubscription } from "../cli/env.js";
 import type { UsageUpdate } from "../session/hub.js";
 import { EFFORT_LEVELS, type EffortLevel, type ImageInput, type ModelOption, type RateLimit, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol.js";
 import { SubagentTracker } from "./subagents.js";
+import { bashWriteTargets } from "./bash.js";
 
 /** A plain string, or image blocks followed by the text when the user pasted images. */
 export function userContent(text: string, images: ImageInput[]): SDKUserMessage["message"]["content"] {
@@ -64,7 +65,7 @@ export type AgentConfig = {
   onStop?: (input: StopHookInput) => SyncHookJSONOutput | Promise<SyncHookJSONOutput>;
   /** A file edit finished (Edit, Write, MultiEdit, NotebookEdit). */
   onEdit?: (input: EditInput) => void;
-  /** A file edit is about to run: `{}` lets it through, a PreToolUse deny stops it with a reason. */
+  /** A file edit or a Bash command (GATED_TOOLS) is about to run: `{}` lets it through, a PreToolUse deny stops it with a reason. */
   beforeEdit?: (input: EditInput) => SyncHookJSONOutput | Promise<SyncHookJSONOutput>;
   /** The bundled plugin folder (`src/plugin`): its skills show as `/vc:<name>`. */
   pluginDir?: string;
@@ -84,12 +85,28 @@ export function hasPluginCommands(commands: { name: string }[]): boolean {
 /** Tools whose success means code was written. */
 export const EDIT_TOOLS = "Edit|Write|MultiEdit|NotebookEdit";
 
+/** Tools the mixed-pick gate looks at before they run: the edit tools, and Bash for commands that plainly write files. */
+export const GATED_TOOLS = `${EDIT_TOOLS}|Bash`;
+
 /** The file an edit tool writes: `file_path`, or `notebook_path` for NotebookEdit; null when it names none. */
 export function editTarget(toolName: string, input: unknown): string | null {
   if (!input || typeof input !== "object") return null;
   const key = toolName === "NotebookEdit" ? "notebook_path" : "file_path";
   const v = (input as Record<string, unknown>)[key];
   return typeof v === "string" && v ? v : null;
+}
+
+/**
+ * The paths a gated tool call writes: an edit tool's one file, or what a Bash command plainly writes
+ * (bashWriteTargets, which leaves out what it cannot tell). Relative paths are read from the project folder.
+ */
+export function writeTargets(toolName: string, input: unknown): string[] {
+  if (toolName === "Bash") {
+    const command = input && typeof input === "object" ? (input as Record<string, unknown>).command : undefined;
+    return typeof command === "string" ? bashWriteTargets(command) : [];
+  }
+  const target = editTarget(toolName, input);
+  return target === null ? [] : [target];
 }
 
 /** The real path of `p`, or of its nearest existing ancestor with the rest appended (a new file is not there yet). */
@@ -122,7 +139,7 @@ export function insideProject(target: string, cwd: string, exempt: string[] = []
 
 /**
  * The app's SDK hooks: Stop for the contract reminder, PostToolUse on edits to mark a contract built,
- * PreToolUse on edits for the mixed-pick gate.
+ * PreToolUse on edits and Bash (GATED_TOOLS) for the mixed-pick gate.
  */
 export function hooksFor(cfg: Pick<AgentConfig, "onStop" | "onEdit" | "beforeEdit">): Options["hooks"] | undefined {
   const hooks: NonNullable<Options["hooks"]> = {};
@@ -133,7 +150,7 @@ export function hooksFor(cfg: Pick<AgentConfig, "onStop" | "onEdit" | "beforeEdi
   if (beforeEdit) {
     hooks.PreToolUse = [
       {
-        matcher: EDIT_TOOLS,
+        matcher: GATED_TOOLS,
         hooks: [async (input) => (input.hook_event_name === "PreToolUse" ? await beforeEdit({ toolName: input.tool_name, toolInput: input.tool_input }) : {})],
       },
     ];

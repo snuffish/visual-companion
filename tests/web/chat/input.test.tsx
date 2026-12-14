@@ -137,6 +137,21 @@ describe("pasted images", () => {
     expect(screen.queryByAltText("Pasted image 1")).toBeNull();
   });
 
+  it("a second Send while the screen's picks are on their way sends nothing more", async () => {
+    const s = fakeSocket();
+    render(<App />);
+    await tick();
+    await s.push({ ...hello, openScreens: [{ id: "s1", file: "a.html", url: "/cap/c/s1", index: 1, total: 1 }] });
+    await tick();
+    const box = screen.getByLabelText("Message Claude");
+    fireEvent.change(box, { target: { value: "like this" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await vi.waitFor(() => expect(s.sent.find((m) => m.type === "screen-submit")).toBeTruthy(), { timeout: 3000 });
+    await tick(50);
+    expect(s.sent.filter((m) => m.type === "screen-submit")).toHaveLength(1);
+  });
+
   it("lastUserImages reads the data images of the last user message", () => {
     const msgs = [{ id: "u", role: "user", parts: [{ type: "image", source: { type: "data", value: "AA==", mimeType: "image/gif" } }, { type: "text", content: "x" }] }];
     expect(lastUserImages(msgs)).toEqual([{ mimeType: "image/gif", data: "AA==" }]);

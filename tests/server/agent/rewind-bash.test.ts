@@ -1,7 +1,7 @@
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { Agent, buildOptions, type AgentConfig } from "../../../src/server/agent/agent.js";
-import { bashContext, capOutput, runShell } from "../../../src/server/agent/bash.js";
+import { bashContext, bashWriteTargets, capOutput, runShell } from "../../../src/server/agent/bash.js";
 import { rewindPoint, toUIMessages } from "../../../src/server/session/history.js";
 import { Hub, type AgentLike, type Client, type SwitchTarget } from "../../../src/server/session/hub.js";
 import { BASH_FLAG, type BashResult, type ServerMsg } from "../../../src/shared/protocol.js";
@@ -53,6 +53,78 @@ describe("! <cmd>", () => {
     expect(r.exitCode).toBe(3);
   });
 
+  /** True while a process with that pid runs. */
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const gone = async (pid: number) => {
+    for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 20));
+    return !alive(pid);
+  };
+  const childPid = (output: string) => Number(/^(\d+)$/m.exec(output)![1]);
+
+  it("runShell: a background child holding the pipes does not hold back the result", async () => {
+    const started = Date.now();
+    const r = await runShell("sleep 5 & echo $!; echo done", tempDir(), new AbortController().signal);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(r).toMatchObject({ exitCode: 0, timedOut: false });
+    expect(r.output).toContain("done");
+    process.kill(childPid(r.output), "SIGKILL");
+  });
+
+  it("runShell: Stop ends the shell and its background child, and the result comes", async () => {
+    const ctl = new AbortController();
+    const p = runShell("sleep 30 & echo $!; wait", tempDir(), ctl.signal);
+    await new Promise((r) => setTimeout(r, 200));
+    const started = Date.now();
+    ctl.abort();
+    const r = await p;
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(r.timedOut).toBe(false);
+    expect(await gone(childPid(r.output))).toBe(true);
+  });
+
+  it("runShell: an already-aborted signal stops the command at once", async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const started = Date.now();
+    await runShell("sleep 30", tempDir(), ctl.signal);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("runShell: the timeout ends the shell and its background child", async () => {
+    const r = await runShell("sleep 30 & echo $!; wait", tempDir(), new AbortController().signal, { timeoutMs: 300 });
+    expect(r.timedOut).toBe(true);
+    expect(await gone(childPid(r.output))).toBe(true);
+  });
+
+  it("runShell: a group that ignores SIGTERM gets SIGKILL after the grace period", async () => {
+    const started = Date.now();
+    const r = await runShell("trap '' TERM; sleep 30 & echo $!; wait", tempDir(), new AbortController().signal, { timeoutMs: 200, graceMs: 300 });
+    expect(r.timedOut).toBe(true);
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(await gone(childPid(r.output))).toBe(true);
+  });
+
+  it("the hub clears busy when Stop ends a real `! cmd &`", async () => {
+    const hub = new Hub({ files: new SessionFiles(tempDir(), "s"), context: { cwd: tempDir(), forkOf: null, sessionId: null }, screenUrl: (id) => id, clock: new FakeClock() });
+    hub.attachAgent({ sessionId: null, send: vi.fn(), append: vi.fn(), interrupt: async () => {}, close: () => {} });
+    const got: ServerMsg[] = [];
+    const client: Client = { send: (m) => got.push(m) };
+    hub.connect(client);
+    hub.handle(client, { type: "bash", command: "sleep 30 & sleep 30" });
+    expect(got).toContainEqual({ type: "busy", busy: true });
+    await new Promise((r) => setTimeout(r, 200));
+    hub.handle(client, { type: "interrupt" });
+    for (let i = 0; i < 100 && !got.some((m) => m.type === "busy" && !m.busy); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(got).toContainEqual({ type: "busy", busy: false });
+  });
+
   it("the hub shows the command at once, then the output, and appends it for Claude without a turn", async () => {
     let finish: (r: BashResult) => void = () => {};
     const shell = vi.fn(() => new Promise<BashResult>((r) => (finish = r)));
@@ -96,6 +168,53 @@ describe("! <cmd>", () => {
     hub.handle(client, { type: "bash", command: "sleep 100" });
     hub.handle(client, { type: "interrupt" });
     expect(signal!.aborted).toBe(true);
+  });
+});
+
+describe("bashWriteTargets", () => {
+  const w = (command: string) => bashWriteTargets(command, "/home/u");
+
+  it("reads output redirections, and skips descriptor dups, input and quoted >", () => {
+    expect(w("echo hi > a.ts")).toEqual(["a.ts"]);
+    expect(w("echo hi >>src/b.ts 2>/dev/null")).toEqual(["src/b.ts", "/dev/null"]);
+    expect(w("npm test 2>&1 | tail; echo x >&2")).toEqual([]);
+    expect(w("cmd &> out.log")).toEqual(["out.log"]);
+    expect(w("grep x < in.txt; echo 'a > b' \"c > d\"")).toEqual([]);
+    expect(w("[[ a > b ]] && (( n > 5 )) && echo ok")).toEqual([]);
+  });
+
+  it("writes through here-documents, and ignores the body", () => {
+    expect(w("cat > src/a.ts <<'EOF'\nconst x = 1 > 0;\necho no > nope.ts\nEOF\necho y > b.ts")).toEqual(["src/a.ts", "b.ts"]);
+    expect(w("cat <<-EOF > c.ts\n\tbody > x\n\tEOF")).toEqual(["c.ts"]);
+  });
+
+  it("knows the common file writers", () => {
+    expect(w("echo x | tee -a a.ts b.ts")).toEqual(["a.ts", "b.ts"]);
+    expect(w("cp -r src/a.ts lib/")).toEqual(["lib/"]);
+    expect(w("mv -t dest a b")).toEqual(["dest"]);
+    expect(w("rm -rf build; touch -d now t.ts; mkdir -p -m 755 d")).toEqual(["build", "t.ts", "d"]);
+    expect(w("sed -i 's/a/b/' a.ts b.ts")).toEqual(["a.ts", "b.ts"]);
+    expect(w("sed -i.bak -e 's/a/b/' -e 's/c/d/' a.ts")).toEqual(["a.ts"]);
+    expect(w("sed 's/a/b/' a.ts")).toEqual([]);
+    expect(w("perl -pi -e 's/a/b/' a.ts")).toEqual(["a.ts"]);
+    expect(w("dd if=/dev/zero of=img.bin")).toEqual(["img.bin"]);
+    expect(w("curl -sL -o vendor/x.js https://e.x/x.js")).toEqual(["vendor/x.js"]);
+    expect(w("git apply fix.patch")).toEqual(["."]);
+    expect(w("git apply --check fix.patch; git status")).toEqual([]);
+    expect(w("git -C /p am < m.mbox")).toEqual(["/p"]);
+    expect(w("patch -p1 < fix.patch")).toEqual(["."]);
+    expect(w("FOO=1 sudo -E tee x.ts")).toEqual(["x.ts"]);
+  });
+
+  it("follows cd, ~ and nested shells; leaves out what it cannot know", () => {
+    expect(w("cd src && echo x > a.ts")).toEqual(["src/a.ts"]);
+    expect(w("cd /tmp; echo x > a.ts")).toEqual(["/tmp/a.ts"]);
+    expect(w("echo x > ~/n.txt")).toEqual(["/home/u/n.txt"]);
+    expect(w("bash -c 'echo x > a.ts'")).toEqual(["a.ts"]);
+    expect(w("eval \"rm b.ts\"")).toEqual(["b.ts"]);
+    expect(w("echo x > $OUT; echo y > \"$(pwd)/a\"")).toEqual([]);
+    expect(w("cd $DIR && echo x > a.ts && echo y > /abs.ts")).toEqual(["/abs.ts"]);
+    expect(w("npm run build; python -c 'open(\"a\",\"w\")'; ls -la # > not.ts")).toEqual([]);
   });
 });
 

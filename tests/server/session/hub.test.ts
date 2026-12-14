@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { Hub, type AgentLike, type Client, type SessionControl } from "../../../src/server/session/hub.js";
@@ -717,6 +717,27 @@ describe("server/hub.ts mixed-pick gate", () => {
     expect((out.hookSpecificOutput as { permissionDecisionReason: string }).permissionDecisionReason).toContain("layout-v2.html");
     expect(denied(edit("src/a.ts", "Write"))).toBe(true);
     expect(denied(hub.onBeforeEdit({ toolName: "NotebookEdit", toolInput: { notebook_path: join(project, "n.ipynb") } }))).toBe(true);
+  });
+
+  it("denies a Bash command that writes a project file, and lets other commands through", () => {
+    const { hub, files, project, denied } = gate();
+    const bash = (command: string) => hub.onBeforeEdit({ toolName: "Bash", toolInput: { command } });
+    expect(bash("cat > src/a.ts <<'EOF'\nx\nEOF")).toEqual({});
+    files.writeResult({ screen: "layout.html", choices: ["b"], mix: { header: "c" } });
+    expect(denied(bash("cat > src/a.ts <<'EOF'\nx\nEOF"))).toBe(true);
+    expect(denied(bash(`sed -i 's/a/b/' ${join(project, "a.ts")}`))).toBe(true);
+    expect(denied(bash("git apply fix.patch"))).toBe(true);
+    expect(bash("ls src && npm test 2>&1")).toEqual({});
+    expect(bash(`echo x > ${join(project, "..", "elsewhere.txt")}`)).toEqual({});
+    expect(bash(`echo x > ${join(files.dir, "notes.md")}`)).toEqual({});
+    expect(hub.onBeforeEdit({ toolName: "Bash", toolInput: {} })).toEqual({});
+  });
+
+  it("a results line with no session counts for the gate", () => {
+    const { project, files, edit, denied } = gate();
+    mkdirSync(files.dir, { recursive: true });
+    appendFileSync(join(files.dir, "results.jsonl"), JSON.stringify({ screen: "layout.html", choices: ["b"], mix: { header: "c" } }) + "\n");
+    expect(denied(edit(join(project, "a.ts")))).toBe(true);
   });
 
   it("lets edits outside the project and in the artifact root through", () => {

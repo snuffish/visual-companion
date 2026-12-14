@@ -149,9 +149,26 @@ export async function compareScreen(deps: CompareDeps, raw: unknown, asker?: Ask
 
   const contract = deps.contracts.get(screen);
   const stem = screen.replace(/\.html$/, "").slice(0, 60);
+  // The screen file is written only after the shots, so the number is held here until this compare
+  // ends: a second compare of the same mockup meanwhile takes the next one.
   let n = 1;
-  while (deps.files.hasScreen(`compare-${stem}-${n}.html`)) n++;
+  const key = (k: number) => `${deps.files.dir}\0compare-${stem}-${k}.html`;
+  while (deps.files.hasScreen(`compare-${stem}-${n}.html`) || takenNumbers.has(key(n))) n++;
   const file = `compare-${stem}-${n}.html`;
+  takenNumbers.add(key(n));
+  try {
+    return await compareAs(deps, asker, { screen, target, widths, themes, contract, stem, n, file, mockupId });
+  } finally {
+    takenNumbers.delete(key(n));
+  }
+}
+
+/** Compare screen names a running compare holds: `<session folder>\0<file>`. */
+const takenNumbers = new Set<string>();
+
+type CompareRun = { screen: string; target: URL; widths: number[]; themes: ("light" | "dark")[]; contract: ReturnType<CompareDeps["contracts"]["get"]>; stem: string; n: number; file: string; mockupId: string };
+
+async function compareAs(deps: CompareDeps, asker: Asker | undefined, { screen, target, widths, themes, contract, stem, n, file, mockupId }: CompareRun): Promise<CompareResult> {
 
   const run = await runCompare({ shoot: deps.shoot, mockupUrl: deps.mockupUrl(mockupId), page: target, widths, themes, rows: contract?.rows ?? [], reservedPorts: deps.reservedPorts });
   const pairs: Pair[] = run.pairs.map((p) => {

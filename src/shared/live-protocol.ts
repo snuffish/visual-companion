@@ -44,6 +44,9 @@ export type LiveAnnotation =
 export const LIVE_HTML_EXCERPT = 2048;
 /** Annotations the pane queues before Send. */
 export const LIVE_MAX_ANNOTATIONS = 50;
+/** The longest page URL and note a frame may post; the runtime cuts to these before posting. */
+export const LIVE_URL_MAX = 2000;
+export const LIVE_NOTE_MAX = 2000;
 
 export const str = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
 export const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -62,7 +65,7 @@ function checkElement(v: unknown): LiveElement | null {
 }
 
 function checkDrawing(v: unknown): LiveDrawing | null {
-  if (!isObj(v) || ![v.x, v.y, v.w, v.h, v.width].every(finite) || !str(v.note, 2000) || !Array.isArray(v.elements)) return null;
+  if (!isObj(v) || ![v.x, v.y, v.w, v.h, v.width].every(finite) || !str(v.note, LIVE_NOTE_MAX) || !Array.isArray(v.elements)) return null;
   const pts = (a: unknown): LivePoint[] => (Array.isArray(a) ? a.filter((p): p is LivePoint => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1])).slice(0, 200) : []);
   const d: LiveDrawing = { x: v.x as number, y: v.y as number, w: v.w as number, h: v.h as number, width: v.width as number, note: v.note, elements: v.elements.filter((e): e is string => str(e, 1000)).slice(0, 20) };
   if (v.kind === "mark") {
@@ -84,7 +87,7 @@ function checkDrawing(v: unknown): LiveDrawing | null {
 
 /** One annotation as the frame sent it, every field checked; null when anything is off. */
 export function checkAnnotation(v: unknown): LiveAnnotation | null {
-  if (!isObj(v) || !str(v.id, 100) || !v.id || !str(v.url, 2000) || !str(v.note, 2000)) return null;
+  if (!isObj(v) || !str(v.id, 100) || !v.id || !str(v.url, LIVE_URL_MAX) || !str(v.note, LIVE_NOTE_MAX)) return null;
   const base = { id: v.id, url: v.url, note: v.note };
   if (v.kind === "comment" || v.kind === "pick") {
     const element = checkElement(v.element);

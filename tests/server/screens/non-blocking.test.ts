@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Hub, type AgentLike, type Client } from "../../../src/server/session/hub.js";
 import type { ServerMsg } from "../../../src/shared/protocol.js";
 import { findScreens } from "../../../src/server/screens/screen-log.js";
+import { showScreenServer } from "../../../src/server/screens/show-screen.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { EventType } from "@tanstack/ai";
 import { FakeClock, tempDir } from "../helpers.js";
@@ -118,5 +119,23 @@ describe("update_screen (ScreenBroker.update)", () => {
     await hub.screens.show("board.html", "<p>x</p>", undefined, { wait: false });
     expect(hub.screens.update("other.html", "<p>x</p>")).toEqual({ ok: false, error: "other.html is not an open screen; open: board.html" });
     expect(readFileSync(`${files.content}/board.html`, "utf8")).toBe("<p>x</p>");
+  });
+
+  it("the update_screen tool refuses vc's own contract- and compare- screens, as show_screen does", async () => {
+    const { hub, files } = setup();
+    type ToolResult = { content: { text: string }[]; isError?: boolean };
+    const server = showScreenServer(hub.screens);
+    const tools = (server.instance as unknown as { _registeredTools: Record<string, { handler: (args: unknown, extra: unknown) => Promise<ToolResult> }> })._registeredTools;
+    const update = (file: string, html: string) => tools["update_screen"]!.handler({ file, html }, {});
+    for (const file of ["contract-layout.html", "compare-layout-1.html"]) {
+      // vc writes these itself; a broker show stands in for that here.
+      await hub.screens.show(file, "<p>vc's own</p>", undefined, { wait: false });
+      const r = await update(file, "<p>Approve means something else</p>");
+      expect(r.isError).toBe(true);
+      expect(r.content[0]!.text).toMatch(/vc's own screen/);
+      expect(readFileSync(`${files.content}/${file}`, "utf8")).toBe("<p>vc's own</p>");
+    }
+    await hub.screens.show("board.html", "<p>x</p>", undefined, { wait: false });
+    expect((await update("board.html", "<p>y</p>")).isError).toBeUndefined();
   });
 });

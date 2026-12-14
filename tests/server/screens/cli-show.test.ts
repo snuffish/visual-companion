@@ -110,12 +110,36 @@ describe("screens/cli-show.ts", () => {
   });
 
   it("answers superseded when another vc show replaces it", async () => {
-    const { broker, deps } = setup();
+    const { broker, deps, setWaiting } = setup();
     const answer = cliShow(deps, { file: "q.html", html: "q" }, new AbortController().signal);
     void broker.show("claude.html", "c");
-    void cliShow(deps, { file: "q2.html", html: "q" }, new AbortController().signal);
+    const second = cliShow(deps, { file: "q2.html", html: "q" }, new AbortController().signal);
     expect(await answer).toEqual({ status: "superseded", file: "q.html" });
     expect(broker.openScreens().map((c) => c.file)).toEqual(["claude.html", "q2.html"]);
+    // The newer call still waits, so vc must not stop as idle.
+    expect(setWaiting.mock.calls).toEqual([[true]]);
+    broker.submit(broker.openScreens()[1]!.id, { choices: [] });
+    await second;
+    expect(setWaiting.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("removes the images it wrote when the screen cannot be shown", async () => {
+    const { files, broker, deps } = setup();
+    // Taken between the name check and the show: the show throws after the images are written.
+    const show = broker.show.bind(broker);
+    broker.show = (() => {
+      throw new Error("q.html already exists");
+    }) as typeof broker.show;
+    try {
+      await expect(cliShow(deps, { file: "q.html", html: "q", images: [{ ext: "png", data: PNG }, { ext: "jpg", data: JPG }] }, new AbortController().signal)).rejects.toThrow(/already exists/);
+    } finally {
+      broker.show = show;
+    }
+    expect(readdirSync(files.content)).toEqual([]);
+    // The same names are free again on the next try.
+    void cliShow(deps, { file: "q.html", html: "q", images: [{ ext: "png", data: PNG }] }, new AbortController().signal);
+    expect(existsSync(join(files.content, "q-img1.png"))).toBe(true);
+    broker.cancel("stopped");
   });
 
   it("saves pasted images as files and drops pen strokes from drawings", async () => {

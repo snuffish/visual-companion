@@ -24,7 +24,7 @@ Follow `../_shared/screens.md` on every screen. The card is in [card.md](card.md
 ## Steps
 
 0. **Resume.** Follow `../_shared/resume.md`: skill `triage`, slug `<pr>`; the record is `triage-<pr>.md`. Threads and comments it lists as posted are done: leave them out of the cards and say in chat which ones you skip. Held fixes it lists go to step 10. Replies it lists as "held by the user" come back on the post screen (step 8) with their recorded text, without a new page.
-1. **Fetch.** As two parallel Bash calls: `gh auth status`, and `gh api graphql -F owner=<o> -F name=<r> -F number=<n> -F query=@<this skill's folder>/threads.graphql`. When `reviewThreads.pageInfo.hasNextPage` is true, run it again with `-F after=<endCursor>` until it is false. Keep:
+1. **Fetch.** As two parallel Bash calls: `gh auth status`, and `gh api graphql -F owner=<o> -F name=<r> -F number=<n> -F query=@<this skill's folder>/threads.graphql`. When `reviewThreads.pageInfo.hasNextPage` is true, run it again with `-F after=<endCursor>` until it is false; when `comments.pageInfo.hasPreviousPage` is true, run it again with `-F before=<startCursor>` until it is false. Pass both cursors when both pages continue, and merge the pages by `id`. Keep:
    - the head (`headRefOid`, `headRefName`, `headRepository.nameWithOwner`) and the PR author;
    - each reviewer's latest review state;
    - the unresolved threads, with their place in the fetch order as `<k>` ([card.md](card.md), Ids); count the resolved ones;

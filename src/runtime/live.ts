@@ -4,7 +4,20 @@
 // of the page, and the pane keeps the queue. It posts only to the parent and only `vc: "live"`
 // messages. Its styles go in through a constructed sheet, which the app's CSP style-src does not govern.
 import overlayCss from "./overlay.css?inline";
-import { DRAW_TOOLS, LIVE_MATCH_MAX, LIVE_MAX_ANNOTATIONS, type DrawTool, type FrameMsg, type LiveAnnotation, type LiveMode, type LiveMsg, type LiveParentMsg } from "../shared/frame-protocol";
+import {
+  DRAW_TOOLS,
+  LIVE_MATCH_MAX,
+  LIVE_MAX_ANNOTATIONS,
+  LIVE_NOTE_MAX,
+  LIVE_URL_MAX,
+  type DrawTool,
+  type FrameMsg,
+  type LiveAnnotation,
+  type LiveElement,
+  type LiveMode,
+  type LiveMsg,
+  type LiveParentMsg,
+} from "../shared/frame-protocol";
 import { installComments } from "./comments";
 import { installDraw } from "./draw";
 import type { RuntimeCtx } from "./dom";
@@ -67,9 +80,12 @@ export function installLive(doc: Document, post: LivePost, load = Math.random().
   const win = doc.defaultView! as Window & typeof globalThis;
   const body = doc.body;
   addStyles(doc);
+  // The pane drops a message with a longer URL or note, and with it every note of the batch.
+  const pageUrl = () => win.location.href.slice(0, LIVE_URL_MAX);
+  const cutNote = (note: string) => note.slice(0, LIVE_NOTE_MAX);
   let lastUrl = "";
   const ready = () => {
-    const url = win.location.href;
+    const url = pageUrl();
     if (url === lastUrl) return;
     lastUrl = url;
     post({ vc: "live", type: "ready", load, url, title: doc.title.slice(0, 500) });
@@ -98,8 +114,13 @@ export function installLive(doc: Document, post: LivePost, load = Math.random().
   const comments = installComments(ctx);
   const draw = installDraw(ctx);
 
-  /** Picked elements, in pick order, each with its outline. */
-  const picks: { el: Element; box: HTMLElement; url: string }[] = [];
+  /** An element a note is on, and how it was described the last time it was in the page. */
+  type Seen = { el: Element; last?: LiveElement };
+  /** The element as it is now, or once the app took it out (another route of a single-page app) as it last was. */
+  const describe = (s: Seen): LiveElement => (s.el.isConnected || !s.last ? (s.last = describeElement(s.el, body)) : s.last);
+
+  /** Picked elements, in pick order, each with its outline and the URL it was picked on. */
+  const picks: (Seen & { box: HTMLElement; url: string })[] = [];
   const hover = doc.createElement("div");
   hover.className = "vc-pick-hover";
   hover.hidden = true;
@@ -125,35 +146,59 @@ export function installLive(doc: Document, post: LivePost, load = Math.random().
         box.className = "vc-pick";
         box.appendChild(doc.createElement("b"));
         body.appendChild(box);
-        picks.push({ el, box, url: win.location.href });
+        picks.push({ el, box, url: pageUrl() });
       }
     }
     relayoutPicks();
     report();
   };
 
+  /**
+   * Where each comment and drawing was made, by its note card: the page URL then, and its elements.
+   * The cards are in the order of the modules' lists (remove() relies on that too). Each note is first
+   * seen in the report its creation sends, so a later route change of a single-page app keeps the
+   * note's own URL and element instead of the current URL and a selector that may no longer match.
+   */
+  const madeOn = new WeakMap<Element, { url: string; els: Seen[] }>();
+  const find = (sel: string) => {
+    try {
+      return body.querySelector(sel);
+    } catch {
+      return null;
+    }
+  };
+  const seenAll = (selectors: string[]): Seen[] => selectors.flatMap((s) => {
+    const el = find(s);
+    return el ? [{ el }] : [];
+  });
+  const made = (card: Element | undefined, url: string, selectors: () => string[]) => {
+    let m = card && madeOn.get(card);
+    if (!m) {
+      m = { url, els: seenAll(selectors()) };
+      if (card) madeOn.set(card, m);
+    }
+    return m;
+  };
+
   const annotations = (): LiveAnnotation[] => {
-    const url = win.location.href;
-    const find = (sel: string) => {
-      try {
-        return body.querySelector(sel);
-      } catch {
-        return null;
-      }
-    };
+    const url = pageUrl();
     const out: LiveAnnotation[] = [];
+    const commentCards = Array.from(doc.querySelectorAll(".vc-comment"));
     comments.state().forEach((c, i) => {
-      const el = find(c.selector);
-      if (el) out.push({ kind: "comment", id: `comment-${i + 1}`, url, note: c.note, element: describeElement(el, body) });
+      const m = made(commentCards[i], url, () => [c.selector]);
+      if (!m.els.length && m.url === url) m.els = seenAll([c.selector]);
+      const seen = m.els[0];
+      if (seen) out.push({ kind: "comment", id: `comment-${i + 1}`, url: m.url, note: cutNote(c.note), element: describe(seen) });
     });
+    const drawCards = Array.from(doc.querySelectorAll(".vc-box-note"));
     draw.state().forEach((d, i) => {
-      const elements = d.elements.slice(0, 4).flatMap((s) => {
-        const el = find(s);
-        return el ? [describeElement(el, body)] : [];
-      });
-      out.push({ kind: "draw", id: `draw-${i + 1}`, url, note: d.note, drawing: d, elements });
+      const m = made(drawCards[i], url, () => d.elements.slice(0, 4));
+      // On the page it was drawn on, its elements follow the drawing (a mark grows stroke by stroke).
+      if (m.url === url) m.els = seenAll(d.elements.slice(0, 4)).map((s) => m.els.find((o) => o.el === s.el) ?? s);
+      const note = cutNote(d.note);
+      out.push({ kind: "draw", id: `draw-${i + 1}`, url: m.url, note, drawing: { ...d, note }, elements: m.els.map(describe) });
     });
-    picks.forEach((p, i) => out.push({ kind: "pick", id: `pick-${i + 1}`, url: p.url, note: "", element: describeElement(p.el, body) }));
+    picks.forEach((p, i) => out.push({ kind: "pick", id: `pick-${i + 1}`, url: p.url, note: "", element: describe(p) }));
     return out.slice(0, LIVE_MAX_ANNOTATIONS);
   };
   const report = () => post({ vc: "live", type: "annotations", load, items: annotations() });

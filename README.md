@@ -62,6 +62,6 @@ npm run test:e2e    # after a build: the real server and web app in headless Chr
 npm run docs:screenshots   # regenerates docs/images from canned data; set CHROME to your browser binary, ONLY=mix,draw for some
 ```
 
-While working on vc itself, run `vc --dev` after one `npm run build`. It rebuilds `src/web` and `src/runtime` on save and reloads the open page, so the session and its screens carry on. Changes under `src/server/` still need a vc restart.
+While working on vc itself, run `vc --dev` after one `npm run build`. On save it rebuilds the app (`src/web`), the screen runtime and the Live pane's runtime (`src/runtime/index.ts`, `src/runtime/live.ts`), and reloads the open pages once `dist/web` or `dist/runtime` changes, so the session and its screens carry on. The `vc mcp` card shell (`src/runtime/mcp-app.ts`) is not rebuilt: run `npm run build` for it. Changes under `src/server/` still need a vc restart.
 
 `src/server/` is the Node app (HTTP, WebSocket, SDK session, `agent/prompt.md`), `src/web/` the React client, `src/runtime/` the screen runtime that runs inside each screen frame (served from its own port), and `src/shared/` the wire contracts shared between them.

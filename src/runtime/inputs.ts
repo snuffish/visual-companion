@@ -1,3 +1,5 @@
+import { cssEscape } from "../shared/css-escape";
+import { MAX_LABEL, MAX_VALUE } from "../shared/limits";
 import { isRecord, strings, type RuntimeCtx } from "./dom";
 import { lowestConfidence, type Confidence } from "../shared/result-fields";
 
@@ -167,13 +169,14 @@ export function installInputs(ctx: RuntimeCtx): InputsHandle {
           continue;
         }
       }
-      out[el.name] = el.value;
+      out[el.name] = el.value.slice(0, MAX_VALUE);
     }
     return out;
   };
 
   const rankItems = (list: Element) => Array.from(list.children).filter((c) => !c.classList.contains("vc-pin"));
-  const rankLabel = (item: Element) => (item as HTMLElement).dataset.item ?? item.querySelector(".vc-rank-label")?.textContent?.trim() ?? item.textContent?.trim() ?? "";
+  // The server refuses a rank item over MAX_LABEL: a long item's text is cut to it (data-item names it in full).
+  const rankLabel = (item: Element) => ((item as HTMLElement).dataset.item ?? item.querySelector(".vc-rank-label")?.textContent?.trim() ?? item.textContent?.trim() ?? "").slice(0, MAX_LABEL);
   const ranks = (): Record<string, string[]> => {
     const out: Record<string, string[]> = {};
     for (const l of Array.from(root.querySelectorAll<HTMLElement>("[data-rank]"))) out[l.dataset.rank!] = rankItems(l).map(rankLabel);
@@ -275,9 +278,14 @@ export function installInputs(ctx: RuntimeCtx): InputsHandle {
     });
   }
 
+  // ---- Text fields: the server refuses a value over MAX_VALUE, so the field stops the typing there.
+  for (const el of Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea[name], input[name]:not([type=range]):not([type=radio]):not([type=checkbox])"))) {
+    if (el.maxLength < 0 || el.maxLength > MAX_VALUE) el.maxLength = MAX_VALUE;
+  }
+
   // ---- Sliders: live value next to the track
   for (const el of Array.from(root.querySelectorAll<HTMLInputElement>('input[type="range"][name]'))) {
-    let out = root.querySelector<HTMLElement>(`[data-value-for="${el.name}"]`);
+    let out = root.querySelector<HTMLElement>(`[data-value-for="${cssEscape(el.name)}"]`);
     if (!out) {
       out = doc.createElement("span");
       out.className = "vc-slider-value";

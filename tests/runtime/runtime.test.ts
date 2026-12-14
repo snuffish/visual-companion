@@ -37,7 +37,7 @@ beforeEach(() => {
   posted = [];
 });
 
-describe("web/src/screen-runtime/runtime.ts result shape", () => {
+describe("src/runtime: result shape", () => {
   it("choices: single select replaces, multiselect toggles", () => {
     const rt = install(document, (m) => posted.push(m));
     click($('[data-choice="a"]'));
@@ -262,7 +262,7 @@ describe("web/src/screen-runtime/runtime.ts result shape", () => {
   });
 });
 
-describe("web/src/screen-runtime/runtime.ts summarize", () => {
+describe("src/runtime: summarize", () => {
   it("matches the contract's footer lines", () => {
     const empty = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
     expect(summarize({ ...empty, choices: ["Toolbar"], comments: [{ selector: "a", note: "b" }] }, false)).toBe("Picked: Toolbar · 1 comment");
@@ -285,7 +285,7 @@ describe("web/src/screen-runtime/runtime.ts summarize", () => {
   });
 });
 
-describe("web/src/screen-runtime/runtime.ts labels and recommendation", () => {
+describe("src/runtime: labels and recommendation", () => {
   it("collects the titles of picked and recommended options, and the recommended values", () => {
     document.body.innerHTML = `
 <main id="vc-screen">
@@ -309,7 +309,7 @@ describe("web/src/screen-runtime/runtime.ts labels and recommendation", () => {
   });
 });
 
-describe("web/src/screen-runtime/runtime.ts restore after a reload", () => {
+describe("src/runtime: restore after a reload", () => {
   /** Makes picks of every kind on a fresh screen and returns the state the frame reported. */
   function pick() {
     const rt = install(document, (m) => posted.push(m));
@@ -400,6 +400,60 @@ describe("web/src/screen-runtime/runtime.ts restore after a reload", () => {
     again.handle({ vc: "parent", type: "comment-mode", on: true });
     click($("section"));
     expect(again.state().comments.map((c) => c.carried ?? false)).toEqual([true, false]);
+  });
+
+  it("a second restore replaces the comments instead of adding to them", () => {
+    const rt = reload();
+    const state = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [{ selector: "#hdr", note: "taller" }] };
+    rt.apply(state);
+    rt.apply(state);
+    expect(rt.state().comments).toEqual([{ selector: "#hdr", note: "taller" }]);
+    expect(document.querySelectorAll(".vc-pin")).toHaveLength(1);
+    rt.apply({ ...state, comments: [] });
+    expect(rt.state().comments).toEqual([]);
+    expect(document.querySelectorAll(".vc-pin, .vc-comment, .vc-outline")).toHaveLength(0);
+  });
+});
+
+describe("src/runtime: the server's caps stop the user, not Send", () => {
+  it("comment notes and text fields take at most CAPS.value characters; a restore cuts longer ones", () => {
+    const rt = install(document, (m) => posted.push(m));
+    expect(($('input[name="title"]') as HTMLInputElement).maxLength).toBe(CAPS.value);
+    rt.handle({ vc: "parent", type: "comment-mode", on: true });
+    click($("#hdr"));
+    expect(($(".vc-comment textarea") as HTMLTextAreaElement).maxLength).toBe(CAPS.value);
+    rt.apply({ comments: [{ selector: "#hdr", note: "x".repeat(CAPS.value + 5) }] });
+    expect(rt.state().comments[0]!.note).toHaveLength(CAPS.value);
+  });
+
+  it("stops at CAPS.entries comments", () => {
+    const rt = install(document, (m) => posted.push(m));
+    rt.handle({ vc: "parent", type: "comment-mode", on: true });
+    for (let i = 0; i < CAPS.entries + 3; i++) click($("#hdr"));
+    expect(rt.state().comments).toHaveLength(CAPS.entries);
+  });
+
+  it("cuts a rank item's text to CAPS.label", () => {
+    document.querySelector("[data-rank] > li")!.textContent = "y".repeat(CAPS.label + 10);
+    const rt = install(document, (m) => posted.push(m));
+    expect(rt.state().ranks.widgets![0]).toHaveLength(CAPS.label);
+  });
+});
+
+describe("src/runtime: Esc in Edit mode", () => {
+  it("one Esc in the text being edited ends Edit mode and leaves the text", () => {
+    document.querySelector("#hdr")!.setAttribute("data-editable", "");
+    const rt = install(document, (m) => posted.push(m));
+    rt.handle({ vc: "parent", type: "edit-mode", on: true });
+    const el = $("#hdr") as HTMLElement;
+    // jsdom does not compute isContentEditable from the attribute.
+    Object.defineProperty(el, "isContentEditable", { get: () => el.hasAttribute("contenteditable") });
+    el.tabIndex = 0;
+    el.focus();
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.activeElement).not.toBe(el);
+    expect(el.hasAttribute("contenteditable")).toBe(false);
+    expect(posted.filter((m) => m.type === "edit-mode").at(-1)).toMatchObject({ on: false });
   });
 });
 

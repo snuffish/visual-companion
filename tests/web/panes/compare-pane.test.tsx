@@ -10,7 +10,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const card = (n: number, file: string, extra: Partial<ScreenCard> = {}): ScreenCard => ({ id: `s${n}`, file, index: n, total: n, url: `http://127.0.0.1:5001/cap/c/s${n}`, ...extra });
+const SCREEN = "http://127.0.0.1:5001";
+const card = (n: number, file: string, extra: Partial<ScreenCard> = {}): ScreenCard => ({ id: `s${n}`, file, index: n, total: n, url: `${SCREEN}/cap/c/s${n}`, ...extra });
 
 describe("previousVersion", () => {
   it("reads versions from file names", () => {
@@ -148,7 +149,7 @@ describe("compare view: notes on the newer screen", () => {
   const fromAfter = (container: HTMLElement, data: unknown) =>
     act(() => {
       const f = container.querySelector<HTMLIFrameElement>(".compare-after")!;
-      window.dispatchEvent(new MessageEvent("message", { data, source: f.contentWindow }));
+      window.dispatchEvent(new MessageEvent("message", { data, source: f.contentWindow, origin: SCREEN }));
     });
   const state = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ choices: [], fields: {}, ranks: {}, sliders: {}, comments: [], ...extra });
 
@@ -169,7 +170,7 @@ describe("compare view: notes on the newer screen", () => {
     expect(posted.at(-1)).toEqual({ vc: "parent", type: "comment-mode", on: true });
     // A forged message from the older screen's frame is not the newer screen's.
     const beforeFrame = container.querySelector<HTMLIFrameElement>(".compare-before")!;
-    await act(() => window.dispatchEvent(new MessageEvent("message", { data: { vc: "screen", type: "state", state: state({ comments: [{ selector: "#x", note: "forged" }] }), summary: "" }, source: beforeFrame.contentWindow })));
+    await act(() => window.dispatchEvent(new MessageEvent("message", { data: { vc: "screen", type: "state", state: state({ comments: [{ selector: "#x", note: "forged" }] }), summary: "" }, source: beforeFrame.contentWindow, origin: SCREEN })));
     expect(screen.queryByText(/1 comment/)).toBeNull();
     const notes = state({ comments: [{ selector: "#title", note: "bigger" }], drawings: [{ x: 1, y: 2, w: 30, h: 20, width: 800, note: "gap", elements: [] }] });
     await fromAfter(container, { vc: "screen", type: "state", state: notes, summary: "" });
@@ -177,6 +178,9 @@ describe("compare view: notes on the newer screen", () => {
     fireEvent.change(screen.getByLabelText("Message about layout-v2.html"), { target: { value: "closer to v1" } });
     fireEvent.click(within(pane).getByText("Send to Claude"));
     expect(posted.at(-1)).toEqual({ vc: "parent", type: "collect" });
+    // A second click before the frame answers sends nothing more.
+    fireEvent.click(within(pane).getByText("Send to Claude"));
+    expect(posted.filter((m) => (m as { type: string }).type === "collect")).toHaveLength(1);
     await fromAfter(container, { vc: "screen", type: "collected", state: notes, summary: "" });
     expect(sent.filter((m) => m.type === "compare-submit")).toEqual([
       { type: "compare-submit", before: "s1", after: "s2", message: "closer to v1", result: { choices: [], fields: {}, ranks: {}, sliders: {}, comments: notes.comments, drawings: notes.drawings } },
