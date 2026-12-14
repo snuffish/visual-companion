@@ -11,15 +11,14 @@
 import "./mcp-app.css";
 import { cardHash } from "../shared/card-hash";
 import type { FrameMsg, ScreenState } from "../shared/frame-protocol";
+import type { Runtime } from "./index";
 import { FrameSession, type DraftStore, type FrameTransport, type ScreenDraft } from "../shared/frame-session";
 import { HOST_TOKENS } from "../shared/host-tokens";
 
 export { HOST_TOKENS };
 
 type Json = Record<string, unknown>;
-type RuntimeMsg = { vc: "screen"; type: string; state?: Json; summary?: string; on?: boolean; [k: string]: unknown };
-type Runtime = { handle: (m: Json) => void; setCommentMode: (on: boolean) => void; commentMode: () => boolean; setDrawMode: (on: boolean) => void; drawMode: () => boolean };
-type VcRuntimeModule = { install: (doc: Document, post: (m: RuntimeMsg) => void) => Runtime };
+type VcRuntimeModule = { install: (doc: Document, post: (m: FrameMsg) => void) => Runtime };
 type CardArgs = { html?: string; file?: string };
 
 declare global {
@@ -125,7 +124,7 @@ export function startMcpApp(doc: Document): void {
   /** The runtime's reports, as the frame session hears them: the card is its own frame, in this window. */
   let fromRuntime: ((m: FrameMsg) => void) | null = null;
   const transport: FrameTransport = {
-    post: (m) => runtime?.handle(m as unknown as Json),
+    post: (m) => runtime?.handle(m),
     listen: (handle) => {
       fromRuntime = handle;
       return () => (fromRuntime = null);
@@ -201,7 +200,7 @@ export function startMcpApp(doc: Document): void {
   });
   note.addEventListener("input", () => session.setNote(note.value));
 
-  const onRuntime = (m: RuntimeMsg) => fromRuntime?.(m as unknown as FrameMsg);
+  const onRuntime = (m: FrameMsg) => fromRuntime?.(m);
 
   const show = (html: string) => {
     // Handlers and scripts in the card's html do not run: the shell's CSP allows its own two scripts only (card-document.ts).
@@ -288,8 +287,6 @@ export function startMcpApp(doc: Document): void {
 
   const send = async (accept = false) => {
     if (!runtime || !args.html) return;
-    win.clearTimeout(draftTimer);
-    unsent = null;
     sendBtn.disabled = true;
     acceptBtn.disabled = true;
     // The card's state: as it is, or (`accept`) with the recommendation picked, marked `acceptedDefault`.
@@ -299,6 +296,9 @@ export function startMcpApp(doc: Document): void {
       acceptBtn.disabled = false;
       return;
     }
+    // Sent: what was kept as a draft is no longer unsent work.
+    win.clearTimeout(draftTimer);
+    unsent = null;
     const { combined: _combined, ...picks } = got;
     // As vc's pane: result = {...collected, message}; the note under the card stands in for the composer.
     const result = { ...picks, message: note.value.trim() };

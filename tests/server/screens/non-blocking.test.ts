@@ -49,13 +49,54 @@ describe("show_screen with wait: false", () => {
   it("a drawn box on the answer brings its crop as an image, and strokes stay out of the text", async () => {
     const { hub, t } = setup();
     const images: unknown[] = [];
-    hub.attachAgent({ send: (_text: string, _runId?: string, imgs?: unknown[]) => void images.push(...(imgs ?? [])), interrupt: async () => {}, close: () => {}, sessionId: "s1" } as AgentLike);
+    const texts: string[] = [];
+    hub.attachAgent({ send: (text: string, _runId?: string, imgs?: unknown[]) => void (texts.push(text), images.push(...(imgs ?? []))), interrupt: async () => {}, close: () => {}, sessionId: "s1" } as AgentLike);
     hub.configure({ cropScreen: async (_f, s) => ({ shapes: s.map((d) => ({ drawing: { ...d, image: "/x/board-1.png" }, png: "QUJD" })) }) });
     await hub.screens.show("board.html", "<p>x</p>", undefined, { wait: false });
     const drawing = { kind: "mark", x: 0, y: 0, w: 20, h: 20, width: 800, note: "n", elements: ["#a"], strokes: [[[1, 1], [9, 9]]], arrows: [] };
     hub.handle(t, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"], drawings: [drawing] } });
     await expect.poll(() => images.length).toBe(1);
     expect(images[0]).toEqual({ mimeType: "image/png", data: "QUJD" });
+    expect(texts[0]).toContain("which you showed with `wait: false`");
+    expect(texts[0]).toContain("/x/board-1.png");
+    expect(texts[0]).not.toContain('"strokes"');
+  });
+
+  it("answers are sent in the order they were given, also when an earlier one waits for its crop", async () => {
+    const { hub, t } = setup();
+    const texts: string[] = [];
+    hub.attachAgent({ send: (text: string) => void texts.push(text), interrupt: async () => {}, close: () => {}, sessionId: "s1" } as AgentLike);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    hub.configure({ cropScreen: async (_f, s) => (await gate, { shapes: s.map((d) => ({ drawing: { ...d, image: "/x/c.png" }, png: "QUJD" })) }) });
+    const drawing = { kind: "mark", x: 0, y: 0, w: 20, h: 20, width: 800, note: "n", elements: ["#a"], strokes: [[[1, 1], [9, 9]]], arrows: [] };
+    await hub.screens.show("one.html", "<p>1</p>", undefined, { wait: false });
+    hub.handle(t, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"], drawings: [drawing] } });
+    await hub.screens.show("two.html", "<p>2</p>", undefined, { wait: false });
+    hub.handle(t, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["b"] } });
+    // The second needs no crop, but waits behind the first.
+    expect(texts).toEqual([]);
+    release();
+    await expect.poll(() => texts.length).toBe(2);
+    expect(texts[0]).toContain("one.html");
+    expect(texts[1]).toContain("two.html");
+  });
+
+  it("an answer whose crops finish after the agent changed is not sent to the new one, and says so", async () => {
+    const { hub, t, got } = setup();
+    const first: string[] = [];
+    const second: string[] = [];
+    hub.attachAgent({ send: (text: string) => void first.push(text), interrupt: async () => {}, close: () => {}, sessionId: "s1" } as AgentLike);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    hub.configure({ cropScreen: async (_f, s) => (await gate, { shapes: s.map((d) => ({ drawing: { ...d, image: "/x/c.png" }, png: "QUJD" })) }) });
+    const drawing = { kind: "mark", x: 0, y: 0, w: 20, h: 20, width: 800, note: "n", elements: ["#a"], strokes: [[[1, 1], [9, 9]]], arrows: [] };
+    await hub.screens.show("one.html", "<p>1</p>", undefined, { wait: false });
+    hub.handle(t, { type: "screen-submit", id: hub.screens.current()!.id, result: { choices: ["a"], drawings: [drawing] } });
+    hub.attachAgent({ send: (text: string) => void second.push(text), interrupt: async () => {}, close: () => {}, sessionId: "s2" } as AgentLike);
+    release();
+    await expect.poll(() => JSON.stringify(got)).toContain("was not sent");
+    expect([...first, ...second]).toEqual([]);
   });
 
   it("an answer sent while a turn runs is queued after that turn: the turn's text stays before it", async () => {

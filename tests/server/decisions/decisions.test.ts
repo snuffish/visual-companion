@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { followedRecommendation, readResultsLog, renderDecisions, writeDecisions } from "../../../src/server/decisions/decisions.js";
+import { followedRecommendation, readResultsLog, renderDecisions } from "../../../src/server/decisions/decisions.js";
+import { decisionLog } from "../../../src/server/decisions/decision-log.js";
 import { SessionFiles } from "../../../src/server/session/session-files.js";
 import { tempDir } from "../helpers.js";
 
@@ -41,11 +42,11 @@ describe("server/decisions.ts", () => {
 
   it("writes decisions.md 0600 from results.jsonl, skipping torn and typed lines", () => {
     const files = new SessionFiles(tempDir(), "s1");
-    files.writeResult({ screen: "a.html", choices: ["x"] });
-    files.appendLog({ type: "compare-approved", screen: "a.html", head: "abc" });
-    files.writeResult({ screen: "b.html", choices: ["y"] });
+    const log = decisionLog(files);
+    log.appendPick({ screen: "a.html", choices: ["x"] });
+    log.appendEvent({ type: "compare-approved", screen: "a.html", head: "abc" });
+    log.appendPick({ screen: "b.html", choices: ["y"] });
     expect(readResultsLog(files.dir)).toHaveLength(3);
-    writeDecisions(files.dir);
     const path = files.dir + "/decisions.md";
     const md = readFileSync(path, "utf8");
     expect(md.indexOf("## 1. a.html")).toBeLessThan(md.indexOf("## 2. b.html"));

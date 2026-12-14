@@ -19,7 +19,6 @@ import { ContactStrip, type ScreenBrowse } from "./ContactStrip";
 import { ContactSheet, sheetTitle } from "./ContactSheet";
 import { ScreenFinder } from "./ScreenFinder";
 
-export type { Collected };
 
 export type ScreenPaneHandle = {
   /** Decide, defer or delegate: what the user chose next to Send. */
@@ -202,7 +201,6 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
     },
   });
   const { summary, commentMode, drawMode, editMode, drawTool, tokens, editable, acceptable, carriedFrom, note } = snap;
-  const setNote = session.setNote.bind(session);
 
   useEffect(() => {
     session.reset();
@@ -409,7 +407,7 @@ export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPan
               value={note}
               maxLength={CAPS.message}
               disabled={disabled}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => session.setNote(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.nativeEvent.isComposing && !disabled) {
                   e.preventDefault();

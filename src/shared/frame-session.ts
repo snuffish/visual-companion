@@ -58,7 +58,7 @@ export type FrameSessionOptions = {
 };
 
 /** The one wait for a frame's answer, `vc mcp` cards included. */
-export const COLLECT_TIMEOUT_MS = 1500;
+const COLLECT_TIMEOUT_MS = 1500;
 
 export const EMPTY_STATE: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
 
@@ -77,13 +77,13 @@ const INITIAL: FrameSnapshot = {
 };
 
 /** What the user has put on a screen, to tell a touched one from a fresh one (ranks and sliders start set). */
-export function inputSig(s: ScreenState): string {
-  return JSON.stringify([s.choices, s.fields, s.ranks, s.sliders, s.comments.length, s.drawings?.length ?? 0, s.edits?.length ?? 0, s.tokens ?? null, s.mix ?? null, s.scores ?? null]);
+function inputSig(s: ScreenState): string {
+  return JSON.stringify([s.choices, s.fields, s.ranks, s.sliders, s.comments?.length ?? 0, s.drawings?.length ?? 0, s.edits?.length ?? 0, s.tokens ?? null, s.mix ?? null, s.scores ?? null]);
 }
 
 const MODE_KEY = { comment: "commentMode", draw: "drawMode", edit: "editMode" } as const satisfies Record<FrameMode, keyof FrameSnapshot>;
 
-const isPromise =<T>(v: T | Promise<T>): v is Promise<T> => typeof (v as { then?: unknown } | null)?.then === "function";
+const isPromise = <T>(v: T | Promise<T>): v is Promise<T> => typeof (v as { then?: unknown } | null)?.then === "function";
 
 export class FrameSession {
   private snap: FrameSnapshot = INITIAL;
@@ -141,6 +141,9 @@ export class FrameSession {
   /** The frame reloads in place (update_screen): its first report puts the saved draft back, as after a page reload. */
   reload(): void {
     this.fresh = true;
+    // A draft still on its way belongs to the load before this one.
+    this.loading = false;
+    this.epoch++;
   }
 
   /** The user typed in the footer's note; it is kept with the draft. */

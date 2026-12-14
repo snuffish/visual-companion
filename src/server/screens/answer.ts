@@ -51,7 +51,8 @@ export function composeAnswer(o: SentAnswer, cropped?: CroppedDrawings): AnswerC
 export async function answerContent(o: SentAnswer, crop?: CropFn): Promise<AnswerContent> {
   const shapes = o.result.drawings;
   if (!shapes?.length || !crop) return composeAnswer(o);
-  return composeAnswer(o, await crop(o.file, shapes).catch((e: Error): CroppedDrawings => notCropped(shapes, e.message)));
+  // Promise.resolve().then: a crop function that throws before it returns a promise is a failed crop too.
+  return composeAnswer(o, await Promise.resolve().then(() => crop(o.file, shapes)).catch((e: Error): CroppedDrawings => notCropped(shapes, e.message)));
 }
 
 /** The line a drawing's arrow gets in a note to Claude: which element it runs from and to. Empty for an arrow that names none. */

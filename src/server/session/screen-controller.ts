@@ -24,6 +24,9 @@ import type { Client } from "./hub-types.js";
  * records, the session export, and the mixed-pick gate on edits.
  */
 export class ScreenController {
+  /** Answers waiting for their crops, and the chain that sends them in order (`deliver`). */
+  private cropping = 0;
+  private deliveries: Promise<void> = Promise.resolve();
   /** One screen diff at a time: each takes two headless screenshots. */
   private diffing = false;
   /** Screens whose decision record is being written: a second click waits for the first. */
@@ -224,16 +227,25 @@ export class ScreenController {
 
   /**
    * An answer no tool call waits for goes to Claude as a chat message, with crops of the drawn boxes like
-   * a tool result has. With nothing to crop it goes at once; otherwise once the crops are made.
+   * a tool result has. With nothing to crop, and no earlier answer still being cropped, it goes at once;
+   * otherwise it waits its turn, so answers reach Claude in the order they were sent. An answer whose
+   * session changed while its crops were made is not sent to the new one.
    */
   private deliver(kind: MessageKind, o: BlockingOutcome): void {
     if (o.status !== "sent") return;
+    const agent = this.hub.agent();
     const send = (c: AnswerContent) => {
+      if (this.hub.agent() !== agent) return this.hub.notice(`The answer to ${o.file} was not sent: the session changed while its crops were made.`);
       const m = toMessage(kind, c);
       this.hub.submit(m.text, undefined, m.images);
     };
     const crop = this.hub.opts.cropScreen;
-    if (!needsCrop(o, crop)) return send(composeAnswer(o));
-    void answerContent(o, crop).then(send);
+    if (!this.cropping && !needsCrop(o, crop)) return send(composeAnswer(o));
+    this.cropping++;
+    this.deliveries = this.deliveries
+      .then(() => (needsCrop(o, crop) ? answerContent(o, crop) : composeAnswer(o)))
+      .then(send)
+      .catch((e: Error) => this.hub.notice(`The answer to ${o.file} was not sent: ${e.message}`))
+      .finally(() => void this.cropping--);
   }
 }

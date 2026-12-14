@@ -1,6 +1,7 @@
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { EMPTY_STATE } from "../../shared/frame-session";
 import { useFrameSession } from "../frame/use-frame-session";
 import { Kbd } from "../chrome/Hotkeys";
 import { DrawTools, type DrawToolSpec } from "./DrawTools";
@@ -66,7 +67,7 @@ export function notesSummary(s: Pick<ScreenState, "comments" | "drawings">): str
   return parts.join(" · ");
 }
 
-const EMPTY: ScreenState = { choices: [], fields: {}, ranks: {}, sliders: {}, comments: [] };
+const EMPTY = EMPTY_STATE;
 // The frame handles these keys itself (src/runtime/index.ts), so they are labels here, not app hotkeys.
 const TOOLS: DrawToolSpec[] = [
   { tool: "box", label: "▭ Box", key: "B" },

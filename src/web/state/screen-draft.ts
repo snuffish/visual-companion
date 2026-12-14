@@ -1,7 +1,6 @@
 import type { ScreenState } from "../../shared/frame-protocol";
 import type { DraftStore, ScreenDraft } from "../../shared/frame-session";
 
-export type { ScreenDraft };
 
 /** The draft under `key` in this tab's session storage, as the frame session keeps it. */
 export const screenDraftStore = (key: string): DraftStore => ({ load: () => loadScreenDraft(key), save: (d) => saveScreenDraft(key, d) });
