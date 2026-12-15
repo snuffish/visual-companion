@@ -77,7 +77,7 @@ export async function openApp(opts: Partial<HubOptions> = {}, app: { cliToken?: 
   });
   hub.setAuth("subscription");
   hub.attachAgent({ sessionId: null, isClosed: false, send: () => {}, interrupt: async () => {}, close: () => {} } as never);
-  const page = await (await browser()).newPage({ viewport: { width: 1280, height: 860 } });
+  const page = await (await browser()).newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(server.url);
   await page.waitForLoadState("networkidle");
   return {
@@ -138,3 +138,18 @@ export async function sent(p: Promise<ScreenOutcome>) {
 
 /** Clicks the pane's Send to Claude. */
 export const send = (a: App) => a.page.getByRole("button", { name: "Send to Claude" }).click();
+
+/** The rail strip's ⋯ menu (the drawer header has a second one while the drawer is open). */
+export const moreButton = (page: Page) => page.getByRole("button", { name: "More" }).first();
+
+/** Opens an item of the ⋯ menu, such as History or Export. */
+export async function fromMore(page: Page, item: RegExp | string): Promise<void> {
+  await moreButton(page).click();
+  await page.getByRole("button", { name: item }).click();
+}
+
+/** Opens the chat drawer if it is closed (it closes when a screen arrives). */
+export async function openDrawer(page: Page): Promise<void> {
+  if (await page.locator(".body.max").count()) await page.locator(".strip-chat").click();
+  await page.locator(".body:not(.max)").waitFor();
+}

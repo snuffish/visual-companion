@@ -102,7 +102,13 @@ export type FrameMsg =
   /** Accept recommended is offered: the screen marks a recommendation and has no required field, rank or slider. */
   | { vc: "screen"; type: "accept"; available: boolean }
   /** The layout the screen asks to open in (`data-layout` on an `.options`); sent when it loads, only when it asks. */
-  | { vc: "screen"; type: "layout"; layout: OptionsLayoutName };
+  | { vc: "screen"; type: "layout"; layout: OptionsLayoutName }
+  /** The screen's first h1 or h2 text, for the pane toolbar's title; sent when it loads. */
+  | { vc: "screen"; type: "title"; title: string }
+  /** Ctrl+wheel (a trackpad pinch) in the frame: a step of zoom in (`dir` 1) or out (-1). */
+  | { vc: "screen"; type: "zoom"; dir: 1 | -1 }
+  /** Space held and the pointer dragged in the frame: the stage scrolls by this much. */
+  | { vc: "screen"; type: "pan"; dx: number; dy: number };
 
 /** The three modes a screen frame can be in. */
 export const FRAME_MODES = ["comment", "draw", "edit"] as const;
@@ -137,7 +143,7 @@ export type ParentMsg =
   /** Pick the recommended choices, clear the others, and answer with `collected` marked `acceptedDefault`. */
   | { vc: "parent"; type: "accept-recommended" };
 
-const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "tokens", "key", "selection", "accept", "layout"]);
+const FRAME_TYPES = new Set(["state", "collected", "event", "comment-mode", "draw-mode", "edit-mode", "tokens", "key", "selection", "accept", "layout", "title", "zoom", "pan"]);
 
 /** The keydown a frame `key` message stands for, or null when a field is malformed. It carries no Ctrl or Cmd. */
 export function frameKeyEvent(m: { key?: unknown; code?: unknown; shift?: unknown; alt?: unknown }): KeyboardEvent | null {

@@ -65,6 +65,8 @@ describe.skipIf(!canRun)("end to end: /vc:circuit on a fixture repo", () => {
     // ...and draws an arrow from U2's SDA pin to the SDA chip, to propose pull-ups on it.
     await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
     await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
+    // The always-open strip and the drawing row push U2 below a 900px fold: give the drag a taller page.
+    await page.setViewportSize({ width: 1440, height: 1200 });
     const from = (await f.locator("#n-u2--3").boundingBox())!;
     const to = (await f.locator("#net-mcu-sda").boundingBox())!;
     await page.mouse.move(from.x + 40, from.y + from.height / 2);

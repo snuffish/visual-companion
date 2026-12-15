@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { canRun, closeBrowser, frame, openApp, type App } from "./harness.js";
+import { canRun, closeBrowser, frame, openApp, openDrawer, type App } from "./harness.js";
 
 let app: App | null = null;
 afterEach(async () => {
@@ -26,7 +26,6 @@ describe.skipIf(!canRun)("end to end: screen navigation (strip, fan, topic steps
     await expect.poll(() => page.locator(".pane-file").first().textContent()).toBe("header-v2.html");
     expect(await page.locator(".pane:not([hidden]) .steps-count").textContent()).toBe("01 / 02");
 
-    await page.getByRole("button", { name: /show the strip/ }).click();
     const strip = page.getByRole("toolbar", { name: "Screens by topic" });
     await expect.poll(() => strip.locator(".strip-frame").count()).toBe(2);
     await page.getByRole("button", { name: /^01 header, 2 versions/ }).click();
@@ -61,7 +60,7 @@ describe.skipIf(!canRun)("end to end: screen navigation (strip, fan, topic steps
       await page.evaluate((px) => localStorage.setItem("vc.railWidth", String(px)), rail);
       await page.reload();
       await page.waitForLoadState("networkidle");
-      await page.getByRole("button", { name: /show the strip/ }).click();
+      await openDrawer(page);
       await expect.poll(() => page.locator(".strip .strip-frame").count()).toBe(5);
       const over = await page.locator(".pane:not([hidden])").evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(over, `rail ${rail}`).toBeLessThanOrEqual(0);

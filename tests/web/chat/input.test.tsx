@@ -75,16 +75,13 @@ describe("usage meter", () => {
       },
     });
     await tick();
-    const button = screen.getByRole("button", { name: "Usage and context" });
-    expect(button.textContent).toContain("Context 23%");
-    expect(button.textContent).toContain("5h 41%");
-    expect(button.textContent).toContain("≈$0.42");
-    fireEvent.click(button);
-    await act(settle);
-    const pop = screen.getByRole("dialog", { name: "Usage details" });
-    expect(pop.textContent).toContain("46k / 200k tokens");
-    expect(pop.textContent).toContain("Weekly limit");
-    expect(pop.textContent).toContain("last took 8.4s");
+    // The drawer header's second line: status, model, context and the fullest limit, in mono.
+    const line = document.querySelector(".drawer-status")!;
+    expect(line.textContent).toContain("claude-opus-5-5");
+    expect(line.textContent).toContain("ctx 23%");
+    expect(line.textContent).toContain("41% of 5h");
+    // The strip's status symbol carries the same in its tooltip.
+    expect(document.querySelector(".strip-status")?.getAttribute("title")).toContain("ctx 23%");
   });
 });
 

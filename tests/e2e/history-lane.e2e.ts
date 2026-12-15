@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { SessionSummary } from "../../src/shared/protocol.js";
 import type { SwitchTarget } from "../../src/server/session/hub-types.js";
-import { canRun, closeBrowser, openApp, type App } from "./harness.js";
+import { canRun, closeBrowser, fromMore, moreButton, openApp, type App } from "./harness.js";
 
 let app: App | null = null;
 afterEach(async () => {
@@ -29,8 +29,9 @@ async function open() {
       switched.push(target);
     },
   });
-  const trigger = app.page.getByRole("button", { name: /History/ });
-  await trigger.click();
+  // History is in the ⋯ menu; closing the dialog returns focus to ⋯.
+  const trigger = moreButton(app.page);
+  await fromMore(app.page, /History/);
   const dialog = app.page.getByRole("dialog", { name: "History" });
   await expect.poll(() => dialog.count()).toBe(1);
   return { page: app.page, dialog, trigger, switched };
@@ -82,7 +83,7 @@ describe.skipIf(!canRun)("end to end: the History dialog", () => {
     await expect.poll(() => switched).toEqual([{ kind: "fork", sessionId: B }]);
   });
 
-  it("a search narrows the tree; Escape clears it first, then closes and focus returns to History", async () => {
+  it("a search narrows the tree; Escape clears it first, then closes and focus returns to ⋯", async () => {
     const { page, dialog, trigger } = await open();
     const box = dialog.getByLabel("Search sessions");
     await box.fill("feat");
@@ -99,7 +100,7 @@ describe.skipIf(!canRun)("end to end: the History dialog", () => {
     await expect.poll(() => trigger.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
   });
 
-  it("Escape with an empty search closes the dialog and focus returns to History", async () => {
+  it("Escape with an empty search closes the dialog and focus returns to ⋯", async () => {
     const { page, dialog, trigger } = await open();
     await page.keyboard.press("Escape");
     await expect.poll(() => dialog.count()).toBe(0);

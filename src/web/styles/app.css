@@ -853,3 +853,81 @@ button .kbd, [role="radio"] .kbd { margin: 0; color: var(--fg-3); border-color: 
 :root[data-pointer="coarse"] :is(.kbd, .draw-undo, .btn-shortcuts) { display: none; }
 /* Touch: no hover, so the controls that wait for one (Rewind, a code block's actions, a step's pin) always show. */
 :root[data-pointer="coarse"] :is(.msg-user .rewind, .code-actions, .step-pin) { opacity: 1; pointer-events: auto; }
+
+/* App shell: a 44 px strip left of the chat drawer, no full-width bar on the desktop. */
+.body { position: relative; }
+.rail-strip { flex: 0 0 44px; width: 44px; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); padding: var(--space-2) 0; background: var(--surface); border-right: var(--rule) solid var(--line); }
+.rail-strip > .spacer { flex: 1 1 0; }
+.strip-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-half); min-height: var(--control-md); padding: var(--space-1) 0; background: transparent; color: var(--fg); border: 0; border-radius: var(--radius-1); font-size: var(--text-sm); line-height: 1; }
+.strip-btn:hover:not(:disabled), .strip-btn[aria-expanded="true"], .strip-btn.pressed { background: var(--surface-raised); }
+.strip-btn:disabled { color: var(--fg-disabled); }
+.strip-unread { color: var(--pick); font: var(--text-xs)/1 var(--font-mono); }
+.strip-status { display: flex; align-items: center; justify-content: center; height: var(--control-md); font-size: var(--text-md); line-height: 1; cursor: default; }
+.strip-status.ok { color: var(--success); }
+.strip-status.wait { color: var(--fg-2); }
+.strip-status.bad { color: var(--error); }
+.strip-btn .kbd { margin: 0; }
+.more-pop { display: flex; flex-direction: column; gap: var(--space-2); min-width: 240px; }
+.more-action { justify-content: space-between; width: 100%; }
+.drawer-header { flex: none; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); background: var(--surface); border-bottom: var(--rule) solid var(--line); }
+.drawer-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.drawer-cwd { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); font-size: var(--text-sm); }
+.drawer-more { width: var(--control-md); justify-content: center; padding: 0; }
+.drawer-status { flex-wrap: wrap; color: var(--fg-3); font: var(--text-xs)/var(--leading-xs) var(--font-mono); }
+.drawer-status .badge { font-family: var(--font-ui); }
+.stage-banner { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3); background: var(--warning-surface); color: var(--warning); font-size: var(--text-sm); }
+.latest-line { position: absolute; left: calc(44px + var(--space-4)); bottom: var(--space-4); z-index: 5; width: 340px; max-width: calc(100% - 44px - var(--space-8)); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); background: var(--surface); color: var(--fg); border: var(--rule) solid var(--line-pop); border-radius: var(--radius-0); }
+.latest-who { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--fg-3); font: var(--text-xs)/var(--leading-xs) var(--font-mono); }
+.latest-x { background: transparent; border: 0; color: var(--fg-3); padding: 0 var(--space-1); }
+.latest-text { margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--fg); font-size: var(--text-base); }
+.latest-open { align-self: flex-start; background: transparent; border: 0; padding: 0; color: var(--accent); font-size: var(--text-sm); }
+.starter-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) 0; }
+.starter-chips .btn-ghost { border-radius: var(--radius-1); }
+.composer-hint { margin-top: var(--space-1); color: var(--fg-3); font-size: var(--text-xs); }
+.drawer-status > span + span::before { content: "· "; }
+.more-pop .more-action, .more-pop button.more-action:has(> .kbd) { justify-content: space-between; }
+
+/* App shell, pane: one toolbar, the always-open strip, a dotted stage with a floating view pill and inspector. */
+.pane-toolbar { justify-content: flex-start; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
+.pane-toolbar .steps { flex: none; }
+.pane-toolbar .pane-title { font-size: var(--text-md); line-height: var(--leading-md); font-weight: 600; color: var(--fg); flex: 0 1000 auto; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-toolbar .pane-title + .pane-file, .pane-toolbar .pane-ver { flex: none; font: 400 var(--text-xs)/1 var(--font-mono); color: var(--fg-2); white-space: nowrap; }
+.pane-toolbar .pane-title + .pane-file { margin-left: calc(-1 * var(--space-2)); }
+.pane-toolbar .pane-ver { margin-left: calc(-1 * var(--space-2)); }
+.pane-toolbar .pane-actions { margin-left: auto; }
+.pane-toolbar .contract-chip { flex: none; }
+/* DEPARTURE (agreed in the app-shell contract): the mode buttons are borderless; the one that is on fills with the primary. */
+.pane-toolbar .tools :is(.mode-on, .mode-off) { border-color: transparent; }
+.pane-toolbar .tools .mode-on { background: var(--primary); color: var(--on-primary); }
+.pane-toolbar .tools .mode-on .kbd { color: inherit; border-color: currentColor; }
+.pane.preview .pane-toolbar > span:first-child::before { content: none; }
+.pane.preview .pane-toolbar .pane-title::before { content: "Earlier · "; color: var(--warning); }
+.draw-row { justify-content: flex-start; }
+.stage-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
+/* DEPARTURE: dots on the 16px grid instead of ruled lines. */
+.stage-wrap > .frame-stage { padding: var(--space-4); background-image: radial-gradient(var(--line-frame) 1px, transparent 1px); background-size: 16px 16px; background-position: 0 0; }
+.frame-stage.zoomed { overflow: auto; }
+@container pane (min-width: 1236px) { .stage-wrap > .frame-stage { padding-right: calc(224px + 2 * var(--space-4)); } }
+.view-pill { position: absolute; left: var(--space-4); bottom: var(--space-4); z-index: 5; flex-wrap: nowrap; justify-content: flex-start; padding: var(--space-1) var(--space-2); background: var(--surface-raised); border: var(--rule) solid var(--line-pop); border-radius: var(--radius-0); max-width: calc(100% - 2 * var(--space-4)); }
+.view-pill .tokens-panel { top: auto; bottom: calc(100% + var(--space-1)); left: 0; right: auto; }
+/* DEPARTURE: the inspector floats over the stage and holds the send controls. */
+.inspector.sfoot { position: absolute; top: var(--space-4); right: var(--space-4); z-index: 5; width: 224px; max-height: calc(100% - 2 * var(--space-4)); overflow: auto; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--space-2); padding: var(--space-3); background: var(--surface-raised); color: var(--fg); border: var(--rule) solid var(--line-pop); border-radius: var(--radius-0); }
+.insp-chip { display: none; width: 100%; align-items: center; justify-content: flex-start; gap: var(--space-1); padding: 0; background: transparent; border: 0; color: var(--fg); font-size: var(--text-sm); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insp-body { display: flex; flex-direction: column; gap: var(--space-2); }
+.insp-title { font: var(--text-xs)/1 var(--font-mono); color: var(--fg-2); }
+.insp-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); color: var(--fg); }
+.insp-row { font-size: var(--text-sm); color: var(--fg-2); }
+.inspector .carried { font: var(--text-xs)/var(--leading-xs) var(--font-mono); color: var(--fg-2); }
+.send-area { display: flex; flex-direction: column; gap: var(--space-2); }
+.send-area > :is(.screen-note, .verdict, .accept, .send) { width: 100%; min-width: 0; margin: 0; justify-content: center; }
+.inspector .sent-note { margin-left: 0; }
+@container pane (max-width: 1235px) {
+  .inspector.sfoot { top: auto; bottom: var(--space-4); width: auto; max-width: min(420px, calc(100% - 2 * var(--space-4))); }
+  .inspector.sfoot[data-open="true"] { width: 224px; }
+  .insp-chip { display: flex; }
+  .insp-body { display: none; }
+  .inspector[data-open="true"] .insp-body { display: flex; }
+}
+.first-visit { display: block; color: var(--fg-3); font-size: var(--text-sm); }
+.latest-line { bottom: calc(var(--space-4) + var(--control-md) + var(--space-6)); }
+.more-anchor { display: contents; }

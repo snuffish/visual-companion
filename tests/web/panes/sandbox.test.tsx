@@ -126,6 +126,10 @@ describe("web sandbox", () => {
       const key = (data: Record<string, unknown>) =>
         act(() => window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, origin: location.origin, data: { vc: "screen", type: "key", shift: false, alt: false, ...data } })));
 
+      // A waiting screen closes the chat drawer (the body is maximized); F opens it and closes it again.
+      expect(body.classList.contains("max")).toBe(true);
+      key({ key: "f", code: "KeyF" });
+      expect(body.classList.contains("max")).toBe(false);
       key({ key: "f", code: "KeyF" });
       expect(body.classList.contains("max")).toBe(true);
       key({ key: "Escape", code: "Escape" });
@@ -343,7 +347,6 @@ describe("web components per Build contract", () => {
     const key = (name: string) => (screen.queryByRole("button", { name }) ?? screen.getByRole("radio", { name })).querySelector(".kbd")?.textContent;
     expect(key("✎ Comment")).toBe("C");
     expect(key("▭ Draw")).toBe("D");
-    expect(key("⤢ Maximize")).toBe("F");
     expect(key("Previous topic")).toMatch(/←/);
     expect(key("Next topic")).toMatch(/→/);
     expect(key("Send to Claude")).toMatch(/↵|Enter/);
