@@ -13,8 +13,7 @@ import {
   type SyncHookJSONOutput,
 } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { resolve, sep } from "node:path";
 import { EventType, type StreamChunk } from "@tanstack/ai";
 import { translateSdkStream, type AgentSdkMessage } from "@tanstack/ai-claude-code";
 import { Channel, normalizeResult, toAgentSdk } from "./agui.js";
@@ -22,6 +21,7 @@ import { assertAccount, assertSubscription } from "../cli/env.js";
 import type { UsageUpdate } from "../session/hub.js";
 import { EFFORT_LEVELS, type EffortLevel, type ImageInput, type ModelOption, type RateLimit, type SlashCommandInfo, type SubagentInfo, type UsageInfo } from "../../shared/protocol.js";
 import { SubagentTracker } from "./subagents.js";
+import { realish } from "../util/realish.js";
 import { bashWriteTargets } from "./bash.js";
 
 /** A plain string, or image blocks followed by the text when the user pasted images. */
@@ -107,22 +107,6 @@ export function writeTargets(toolName: string, input: unknown): string[] {
   }
   const target = editTarget(toolName, input);
   return target === null ? [] : [target];
-}
-
-/** The real path of `p`, or of its nearest existing ancestor with the rest appended (a new file is not there yet). */
-function realish(p: string): string {
-  const rest: string[] = [];
-  let at = p;
-  for (;;) {
-    try {
-      return join(realpathSync(at), ...rest.reverse());
-    } catch {
-      const up = dirname(at);
-      if (up === at) return p;
-      rest.push(basename(at));
-      at = up;
-    }
-  }
 }
 
 const within = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);

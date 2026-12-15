@@ -1,8 +1,9 @@
 import { recommendationNote, type Confidence } from "../../shared/result-fields.js";
 import { readFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { activeRecords, findRecord, loadRecords, RECORDS_DIR, type DecisionRecord, type FoundRecord, type JsonRecord } from "./records.js";
 import { gitLines } from "../util/git.js";
+import { realish } from "../util/realish.js";
 
 // "Why is this here?": the decision records that own a file, or a line of it. A record owns the files
 // in its `code.files`. A line belongs to it when git blame says the line was written after the contract
@@ -54,9 +55,14 @@ export function parseWhyTarget(raw: string): { path: string; line: number | null
 
 const toPosix = (p: string) => p.split(sep).join("/");
 
-/** The path relative to the repository root; null when it is outside it. */
+/**
+ * The path relative to the repository root; null when it is outside it. Both sides are real paths: git
+ * reports the root as one, while a cwd reached through a symlink (macOS `/var` → `/private/var`) is not.
+ */
 export function repoPath(root: string, cwd: string, path: string): string | null {
-  const rel = relative(root, resolve(cwd, path));
+  const abs = resolve(cwd, path);
+  // The file's own name stays as written: git tracks a symlink as itself, not as what it points at.
+  const rel = relative(realish(root), join(realish(dirname(abs)), basename(abs)));
   if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
   return toPosix(rel);
 }
