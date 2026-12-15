@@ -347,6 +347,40 @@ describe("src/runtime: pen and arrow", () => {
     });
   });
 
+  describe("arrow ends between two block boxes (the /vc:circuit blocks screen)", () => {
+    // Block boxes with a title and a line of text, and the SVG signal layer after them.
+    const BLOCKS = `
+<main id="vc-screen">
+  <div id="b-power"><b>Power</b><p>5 V in, 3.3 V out</p></div>
+  <div id="b-mcu"><b>MCU</b><p>3.3 V</p></div>
+  <svg><line x1="220" y1="80" x2="400" y2="80"></line></svg>
+</main>`;
+    const rects: Record<string, Rect> = {
+      "#vc-screen": [0, 0, 1000, 800],
+      "#b-power": [20, 20, 200, 120],
+      "#b-power > b": [30, 30, 80, 20],
+      "#b-power > p": [30, 60, 180, 20],
+      "#b-mcu": [400, 20, 200, 120],
+      "#b-mcu > b": [410, 30, 80, 20],
+      "#b-mcu > p": [410, 60, 180, 20],
+      svg: [0, 0, 1000, 800],
+    };
+    const arrow = (from: [number, number], to: [number, number]) => {
+      const { rt, stroke } = fresh(BLOCKS, rects);
+      rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "arrow" });
+      stroke(from, to);
+      return rt.state().drawings![0]!.arrows![0];
+    };
+
+    it("box to box names both blocks, past the signal layer", () => {
+      expect(arrow([150, 110], [550, 110])).toMatchObject({ fromElement: "#b-power", toElement: "#b-mcu" });
+    });
+
+    it("an end on a block's title or text still names that block", () => {
+      expect(arrow([40, 35], [420, 65])).toMatchObject({ fromElement: "#b-power > b", toElement: "#b-mcu > p" });
+    });
+  });
+
   it("a flat line comes back after a reload, as it was sent", () => {
     const a = fresh();
     a.rt.handle({ vc: "parent", type: "draw-mode", on: true, tool: "pen" });

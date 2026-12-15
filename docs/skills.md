@@ -14,7 +14,7 @@ vc loads its own plugin, `vc`, into every session it starts, so these commands e
 | [`/vc:postmortem <incident>`](#vcpostmortem) | Writing up an incident, blameless | A timeline, the causes you weighed, and actions with owners | No |
 | [`/vc:upgrade [<package>]`](#vcupgrade) | Bringing outdated dependencies up to date | Upgraded batches with green checks, and a record of what you pinned | Only the install commands on the plan you send |
 | [`/vc:schema [<area or table>]`](#vcschema) | Seeing the data model and planning a change to it | Changes you marked Do, Change or Drop, each with draft migration SQL and its risk | No, and it runs no migration |
-| [`/vc:circuit [<sheet, .kicad_pro or .net file>]`](#vccircuit) | Checking a KiCad schematic before you order the board | Findings you marked Do, Change or Drop, each with its pins, nets, evidence and risk | No |
+| [`/vc:circuit [new [<folder>] \| <sheet, .kicad_pro or .net file>]`](#vccircuit) | Designing a new KiCad schematic, or checking one before you order the board | A new KiCad project folder whose netlist matches the agreed map; or findings you marked Do, Change or Drop | Create: a new folder only |
 | [`/vc:perf <command>`](#vcperf) | Finding why a command, test or local URL is slow | A flame graph, ideas you marked, and the tries you kept with their gain | Only the diffs you mark Try; nothing committed |
 | [`/vc:api <route or resource>`](#vcapi) | Changing an HTTP API: paths, shapes, status codes | An agreed contract, and the build checked against it request by request | Yes, after the contract is agreed |
 
@@ -244,7 +244,37 @@ Claude runs no install, update or script that was not on the plan you sent, read
 
 ## /vc:circuit
 
-`/vc:circuit [<sheet, .kicad_pro or .net file>]` reviews a KiCad schematic before you order the board. It maps the parts as boxes in lanes with their pins and nets, then gives one card per finding. With a sheet name, it maps that sheet and shows the nets that leave it as chips. With a `.kicad_pro`, it picks that project when the repo has several. With a `.net` file exported from KiCad by hand, it reads that file. With no argument, it maps the whole board and says so. It edits no design file and orders nothing. It runs `kicad-cli` only on a copy of the design in a temp folder, so no file appears in your repo. When there is no KiCad project, or no `kicad-cli` and no `.net` file, it says so and stops.
+`/vc:circuit [new [<folder>] | <sheet, .kicad_pro or .net file>]` has two modes.
+
+- **Create** (`new`): Claude designs a new board with you and writes it as a KiCad 10 project in a new folder: `<repo root>/<slug>/` by default, or the folder you name. It never edits an existing design, and it refuses a folder that already exists.
+- **Review** (a sheet, a `.kicad_pro`, a `.net`, or no argument in a repo that has a KiCad project): Claude maps the schematic and gives one card per finding before you order the board.
+
+With no argument and no KiCad project in the repo, Claude says so and offers create.
+
+### Create
+
+1. **Brief.** Form fields Claude fills from what you said: purpose, power input, main IC (or "pick for me"), connectors, interfaces, size or cost limits, and the board's slug. Claude also says whether `kicad-library` is installed. Without it, every part gets a box symbol and no footprint check.
+
+   ![The brief of a sensor node: purpose, power input corrected to 150 mA, main IC, connectors, interfaces, limits and the slug as form fields](images/skill-circuit-brief.png)
+
+2. **Blocks.** One box per block (power, MCU, sensor) with its job and the parts it will hold, and the signals between blocks as lines. Comment on a block to change it, or draw an arrow from one block to another to propose a signal.
+
+   ![Three blocks, Power, MCU and Sensor, with +3V3 and I2C signals between them and an arrow from Sensor to Power with the note "Sensor enable from Power?"](images/skill-circuit-blocks.png)
+
+3. **Parts.** One card per block, with two or three options. Each option names the part, the passives around it with their values and the datasheet section each value comes from (or **Judgement**), the footprint, the symbol and the datasheet.
+
+   ![Part cards: p1 the 3.3 V regulator with an LDO and its 1 µF capacitors, p2 the MCU with its decoupling, enable pull-up and LED resistor](images/skill-circuit-parts.png)
+
+4. **Map.** The agreed design, drawn like the review map: one lane per block, a box per part with a row per pin, net chips above. Its header names the folder, the files and the design's sha256. Sending this screen as it is approves writing exactly those files from exactly that design. A comment or an arrow gives a new version instead, and nothing is written.
+
+   ![The connection map of the sensor node: the folder, six files and the design sha256 in the header, lanes power, mcu and sensor with their parts and pins](images/skill-circuit-map.png)
+
+5. **Write and check.** A script writes the project through vc's approval card. Inside a block, wires join the parts. Between blocks, net labels join the nets, power nets get power symbols, and a `PWR_FLAG` goes on each supply nothing drives. Claude then runs `kicad-cli` on a copy in a temp folder for the netlist and ERC. The netlist must match the design exactly. Every ERC violation becomes a finding, reviewed as in review steps 3 and 4. An agreed change rewrites the board only while every written file is unchanged since.
+6. **Record.** `circuit-<slug>.md`: the brief, the blocks, each part pick with its values and sources, the folder and each file's sha256, and the check and ERC results. Claude says which parts have box symbols you may want to replace. Open `<folder>/<slug>.kicad_pro` in KiCad to lay out the board.
+
+### Review
+
+Review edits no design file and orders nothing. With a sheet name, Claude maps that sheet and shows the nets that leave it as chips. With a `.kicad_pro`, it picks that project when the repo has several. With a `.net` file exported from KiCad by hand, it reads that file. With no argument, it maps the whole board and says so. It runs `kicad-cli` only on a copy of the design in a temp folder, so no file appears in your repo. When there is no `kicad-cli` and no `.net` file, it says so and stops.
 
 ![The map of a 3.3 V sensor board: lanes power and mcu, parts as boxes with a row per pin, net chips above them, U1's EN row marked "not connected" and a comment on it](images/skill-circuit.png)
 
@@ -310,7 +340,7 @@ All of these sit in the session's artifact folder (see [Screens](guide.md#screen
 | `postmortem-<id>.md` | `/vc:postmortem` | The summary, timeline, causes with weights, and actions with owners; blameless |
 | `upgrade-plan.md` | `/vc:upgrade` | Per package: the verdict, the batch and its result; why a package is pinned |
 | `schema-<area>.md` | `/vc:schema` | The schema sources, and each change's pick, note, draft migration SQL and risk |
-| `circuit-<board>.md` | `/vc:circuit` | The design files and kicad-cli version read, the ERC counts, and each finding's pick, note, evidence and change in words |
+| `circuit-<board>.md` | `/vc:circuit` | Create: the brief, blocks, part picks, the folder with each file's sha256, and the check results. Review: the design files and kicad-cli version read, the ERC counts, and each finding's pick, note, evidence and change in words |
 | `perf-<slug>.md` | `/vc:perf` | The profile command, the baseline, each idea's pick and sliders, each try's gain and whether it was kept |
 | `api-<slug>.md` | `/vc:api` | The design and mix, the agreed contract rows, each check with its result, accepted ✗ rows |
 

@@ -26,8 +26,9 @@ import * as testgap from "../tests/e2e/testgap-screens.js";
 import { CAUSES_REC, causesScreen, FACTORS, INCIDENT, TITLE, timelineEvents, timelineScreen } from "../tests/e2e/postmortem-screens.js";
 import { batches, CARD_INFO, packages, packagesPage, planScreen, type Outdated } from "../tests/e2e/upgrade-screens.js";
 import { FINDINGS, FINDINGS_WHY, findingsScreen, fixtureModel, MAP_WHY as CIRCUIT_MAP_WHY, mapScreen as circuitMap } from "../tests/e2e/circuit-screens.js";
+import { BLOCKS_WHY, blocksScreen, briefScreen, designModel, FIXTURE_ENV, FIXTURE_NEW, newMapScreen, PARTS_WHY, partsScreen, SCHEMATIC } from "../tests/e2e/circuit-new-screens.js";
 import { CHANGES,CHANGES_WHY, changesScreen, LANES as SCHEMA_LANES, MAP_WHY as SCHEMA_WHY, mapScreen as schemaMap, TABLES } from "../tests/e2e/schema-screens.js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { CHECK, IDEAS, IDEAS_WHY, ideasScreen } from "../tests/e2e/perf-screens.js";
 import { atPort, checkBoard, CHECKS, DESIGN_WHY, DESIGNS, FIRST_RUN, LABELS, optionsScreen, RESOURCE } from "../tests/e2e/api-screens.js";
 
@@ -1031,6 +1032,64 @@ const STAGES: Stage[] = [
       await page.getByRole("button", { name: /Comment/ }).click();
       // The comment scrolls U1 into view: go back up so the recommendation and the net chips show.
       await frame.locator(".recommend").evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-circuit-brief",
+    setup: (hub) => {
+      intro(hub, "/vc:circuit new", "The brief is on screen, filled with what you said so far. Correct it and send: nothing is written until you send the map.", ["Bash kicad-cli version", "Bash ls /usr/share/kicad/symbols"]);
+      void hub.screens.show("circuit-sensor-node-brief.html", briefScreen());
+    },
+    after: async (page) => {
+      await page.frameLocator("iframe").first().locator('input[name="power"]').fill("5 V from a 2-pin header, up to 150 mA");
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-circuit-blocks",
+    setup: (hub) => {
+      intro(hub, "/vc:circuit new", "The blocks are on screen with the signals between them. Comment on a block to change it, or draw an arrow to propose a signal.");
+      void hub.screens.show("circuit-sensor-node-blocks.html", blocksScreen(BLOCKS_WHY));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await page.getByRole("button", { name: "▭ Draw", exact: true }).click();
+      await page.getByRole("radio", { name: "↗ Arrow", exact: true }).click();
+      const from = (await frame.locator("#b-sensor").boundingBox())!;
+      const to = (await frame.locator("#b-power").boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height - 8);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height - 8, { steps: 8 });
+      await page.mouse.up();
+      await frame.locator(".vc-box-note textarea").fill("Sensor enable from Power?");
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-circuit-parts",
+    setup: (hub) => {
+      intro(hub, "/vc:circuit new", "One card per block, each with two options: the part, the passives around it with their values and where they come from, the footprint and the symbol.");
+      void hub.screens.show("circuit-sensor-node-parts.html", partsScreen(PARTS_WHY));
+    },
+    after: async (page) => {
+      const frame = page.frameLocator("iframe").first();
+      await frame.locator('[data-choice="p1-a"]').click();
+      await frame.locator('[data-choice="p2-a"]').click();
+      await frame.locator("#p1 .wf-title").scrollIntoViewIfNeeded();
+      await page.mouse.move(100, 500);
+    },
+  },
+  {
+    name: "skill-circuit-map",
+    setup: (hub) => {
+      const run = spawnSync(process.execPath, [SCHEMATIC, "validate", join(FIXTURE_NEW, "design.json")], { encoding: "utf8", env: { ...process.env, ...FIXTURE_ENV } });
+      if (run.status !== 0) throw new Error(`schematic.mjs validate: ${run.stderr}`);
+      const valid = JSON.parse(run.stdout) as { sha256: string; files: string[]; labelled: string[] };
+      intro(hub, "/vc:circuit new", "The agreed design is on screen, with the folder, the files and the design's sha256 that sending it writes. A comment or an arrow gives a new version instead.", ["Bash node schematic.mjs validate design.json"]);
+      void hub.screens.show("circuit-sensor-node-map.html", newMapScreen(designModel(), { folder: "~/projects/firmware/sensor-node", files: valid.files, sha256: valid.sha256, labelled: valid.labelled }));
+    },
+    after: async (page) => {
       await page.mouse.move(100, 500);
     },
   },

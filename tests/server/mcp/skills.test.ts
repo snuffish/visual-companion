@@ -66,6 +66,14 @@ describe("vc mcp skills as prompts", () => {
     expect(skillPrompt(PLUGIN, "perf")).toContain(`\`${join(PLUGIN, "skills", "perf")}\``);
   });
 
+  it("circuit's prompt runs its writer from the skill folder, which holds it", () => {
+    const text = skillPrompt(PLUGIN, "circuit");
+    const dir = join(PLUGIN, "skills", "circuit");
+    expect(text).toContain(`\`${dir}\``);
+    for (const cmd of ["validate", "write", "check"]) expect(text).toContain(`node <this skill's folder>/schematic.mjs ${cmd}`);
+    expect(readdirSync(dir)).toContain("schematic.mjs");
+  });
+
   it.each(VC_ONLY_SKILLS)("%s: the prompt says to run it in vc", (name) => {
     expect(skillPrompt(PLUGIN, name)).toMatch(new RegExp(`runs only in Visual Companion's own app.*type \`/vc:${name}\` there`));
   });

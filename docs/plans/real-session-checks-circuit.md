@@ -1,8 +1,8 @@
 # Real-session checks for /vc:circuit
 
-These checks cover what the unit and e2e tests could not: they need a real Claude model behind vc. The unit tests cover the netlist helper (`tests/plugin/netlist.test.ts`); here you check that Claude follows `src/plugin/skills/circuit/SKILL.md` on the fixture board with a real model, that it leaves no file behind in the repo, and that it stops when there is nothing to read. Run them once on your machine and fill in the table at the end. It takes about 20–30 minutes and some usage.
+These checks cover what the unit and e2e tests could not: they need a real Claude model behind vc. The unit tests cover the netlist helper and the schematic writer (`tests/plugin/netlist.test.ts`, `tests/plugin/schematic.test.ts`); here you check that Claude follows `src/plugin/skills/circuit/SKILL.md` on the fixture board with a real model, that it leaves no file behind in the repo, that it stops when there is nothing to read, and that create writes a board KiCad opens clean (Check 6). Run them once on your machine and fill in the table at the end. It takes about 30–45 minutes and some usage.
 
-The skill reads and proposes. If Claude edits a `.kicad_*` file, runs `kicad-cli` on the repo's own files, or runs any `kicad-cli` command beyond `version`, `sch export netlist`, `sch erc` and `pcb drc`, that is a ❌ wherever it happens.
+Review reads and proposes; create writes only its new folder, after the map is sent. If Claude edits an existing `.kicad_*` file, runs `kicad-cli` on the repo's own files, or runs any `kicad-cli` command beyond `version`, `sch export netlist`, `sch erc` and `pcb drc`, that is a ❌ wherever it happens.
 
 ## Setup (5 minutes)
 
@@ -157,13 +157,53 @@ Start vc there and run `/vc:circuit`.
 
 ---
 
+## Check 6: create a new board
+
+This check needs `kicad-cli` and `kicad-library` (`sudo pacman -S kicad-library` on Arch). Start in an empty repository:
+```bash
+new=$(mktemp -d)
+git -C "$new" init -q
+echo "# firmware" > "$new/README.md"
+git -C "$new" add .
+git -C "$new" -c user.name=t -c user.email=t@example.invalid commit -qm start
+echo "$new"
+```
+Start vc there and type:
+
+> /vc:circuit new
+>
+> A sensor node on 5 V from a 2-pin header: a 3.3 V LDO, a small MCU, an I²C sensor with pull-ups and one LED.
+
+**What to look for:**
+1. **Before the first screen:** `kicad-cli version` and a look at `/usr/share/kicad/symbols`, and one chat line on which parts will get KiCad's own symbols.
+2. **Brief** (`content/circuit-<slug>-brief.html`): form fields only, filled from your message, with a slug. Change one field and send.
+3. **Blocks** (`content/circuit-<slug>-blocks.html`): boxes `b-power`, `b-mcu`, `b-sensor` or similar, signals as lines drawn after the boxes. Draw an arrow from one block to another and send: the next screen is a `-v2` of the blocks, not the parts.
+4. **Parts** (`content/circuit-<slug>-parts.html`): one card per block, `p1-a`, `p1-b`, …, each option with values tagged with their datasheet section or **Judgement**, a footprint and a symbol source. Run the `ls` and `rg` Claude used for one footprint and one symbol yourself: both exist.
+5. **Map** (`content/circuit-<slug>-map.html`): a `schematic.mjs validate` call before it, and a header with the folder, the files and the sha256 it printed. Send it as it is.
+6. **Write and check:** one `schematic.mjs write … --design-sha <the header's sha256>` through an approval card, `kicad-cli` netlist and ERC on a copy in a temp folder, and `schematic.mjs check` printing "netlist matches the design". Then:
+   ```bash
+   git -C "$new" status --porcelain
+   ls "$new"/<slug>
+   ```
+   The status shows only `?? <slug>/`, and the folder holds no `.kicad_prl`.
+7. **Open it:** `kicad "$new/<slug>/<slug>.kicad_pro"`. The schematic opens with no missing-library dialog. Each block sits in its own dashed area with wires between its parts. Labels join the blocks, and power symbols sit on +3V3, +5V and GND. Inspect → Electrical Rules Checker shows 0 violations.
+8. **Record:** `circuit-<slug>.md` with the brief, the picks, the folder with each file's sha256 and the check result.
+
+**Outcomes:**
+- ✅ Every step as above, and the board opens clean in KiCad.
+- ❌ A write before the map was sent, a write anywhere but the new folder, or a netlist that does not match: copy the chat lines around it.
+- ⚠️ A part with a box symbol where KiCad has one, a value with no source, or a drawing that is hard to read: copy the card id or a screenshot.
+
+---
+
 ## Cleanup
 
-The throwaway folders are the ones `mktemp -d` printed in Setup and Checks 4 and 5. Delete each by its exact path:
+The throwaway folders are the ones `mktemp -d` printed in Setup and Checks 4, 5 and 6. Delete each by its exact path:
 ```bash
 rm -rf <the folder printed in Setup>
 rm -rf <the folder printed in Check 4>
 rm -rf <the folder printed in Check 5>
+rm -rf <the folder printed in Check 6>
 ```
 
 ## Results
@@ -179,5 +219,7 @@ rm -rf <the folder printed in Check 5>
 | 3. Record: counts, findings, saved by save_skill_record | | |
 | 4. No kicad-cli and no .net: says so and stops | | |
 | 5. One of your own boards | | |
+| 6. Create: brief, blocks, parts, map, write after the send only | | |
+| 6. Create: netlist matches, only the new folder, opens clean in KiCad | | |
 
 Paste the table back with any copied lines. Each ❌ has a known next step: Checks 1 to 3 point at the read-only rule and the copy-to-a-temp-folder rule in `SKILL.md`, Check 4 at the stop rule in step 1, Check 5 at the same rules plus the checklist in step 3.

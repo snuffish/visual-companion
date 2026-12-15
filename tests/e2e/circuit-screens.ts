@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 /** Lowercase, anything but letters and digits as `-`. */
 export const slug = (s: string) =>
   s
@@ -77,7 +77,7 @@ export const CIRCUIT_STYLE = `<style>
 </style>`;
 
 /** Step 2, `circuit-<slug>-map.html`: a lane per sheet, a box per part, a row per pin, net chips above, signal nets as lines (≤ 12 parts). */
-export function mapScreen(title: string, model: Model, why: string): string {
+export function mapScreen(title: string, model: Model, why: string, opts: { lead?: string; header?: string; subtitle?: string } = {}): string {
   const lanes = model.sheets.filter((s) => model.parts.some((p) => p.sheet === s));
   const at = new Map<string, { x: number; y: number }>();
   for (const [i, lane] of lanes.entries()) {
@@ -129,8 +129,8 @@ export function mapScreen(title: string, model: Model, why: string): string {
     `<section class="wf-lane" id="${laneId(l)}" style="left:${i * LANE_W}px"><h3>${esc(l === "/" ? "root" : l.replace(/^\/|\/$/g, ""))}</h3>\n${model.parts.filter((p) => p.sheet === l).map(box).join("\n")}\n</section>`;
   return `${CIRCUIT_STYLE}
 <h2>${esc(title)}</h2>
-<p class="subtitle">Comment on a part, pin or net to question it; draw an arrow from one pin to another, or from a pin to a net chip, to propose a connection.</p>
-<div class="recommend"><b>What I would fix before ordering:</b> ${why}</div>
+<p class="subtitle">${opts.subtitle ?? "Comment on a part, pin or net to question it; draw an arrow from one pin to another, or from a pin to a net chip, to propose a connection."}</p>
+${opts.header ?? ""}<div class="recommend"><b>${opts.lead ?? "What I would fix before ordering:"}</b> ${why}</div>
 <div class="wf-chips">${chips}</div>
 <div class="wf-er" style="width:${lanes.length * LANE_W}px;height:${height}px">
 ${lanes.map(lane).join("\n")}
@@ -149,7 +149,7 @@ export type Finding = {
   rec: "do" | "change" | "drop";
 };
 
-const option = (value: string, letter: string, title: string, body: string, rec: boolean) =>
+export const option = (value: string, letter: string, title: string, body: string, rec: boolean) =>
   `<div class="option" data-choice="${value}"><div class="letter">${letter}</div><div class="content"><h3>${title}${rec ? ' <span class="recommended" data-confidence="medium">Recommended</span>' : ""}</h3><p>${body}</p></div></div>`;
 
 const findingCard = (f: Finding) => `

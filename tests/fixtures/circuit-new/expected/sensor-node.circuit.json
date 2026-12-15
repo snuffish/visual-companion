@@ -1,0 +1,599 @@
+{
+  "note": "Written by /vc:circuit. The design and the sha256 of each file as written; a rewrite needs them unchanged.",
+  "design": {
+    "slug": "sensor-node",
+    "board": "Sensor node",
+    "blocks": [
+      {
+        "id": "power",
+        "title": "Power"
+      },
+      {
+        "id": "mcu",
+        "title": "MCU"
+      },
+      {
+        "id": "sensor",
+        "title": "Sensor"
+      }
+    ],
+    "parts": [
+      {
+        "ref": "J1",
+        "block": "power",
+        "value": "5V in",
+        "symbol": {
+          "lib": "Test:Conn_2"
+        },
+        "footprint": "Test:Conn_2"
+      },
+      {
+        "ref": "U1",
+        "block": "power",
+        "value": "LDO33",
+        "symbol": {
+          "lib": "Test:LDO33"
+        },
+        "footprint": "Test:SOT-23-5",
+        "datasheet": "https://example.com/ldo33.pdf"
+      },
+      {
+        "ref": "C1",
+        "block": "power",
+        "value": "1u",
+        "symbol": {
+          "lib": "Test:C"
+        },
+        "footprint": "Test:C_0603"
+      },
+      {
+        "ref": "C2",
+        "block": "power",
+        "value": "1u",
+        "symbol": {
+          "lib": "Test:C"
+        },
+        "footprint": "Test:C_0603"
+      },
+      {
+        "ref": "U2",
+        "block": "mcu",
+        "value": "MCU",
+        "symbol": {
+          "pins": [
+            {
+              "num": "1",
+              "name": "3V3",
+              "type": "power_in",
+              "side": "top"
+            },
+            {
+              "num": "2",
+              "name": "GND",
+              "type": "power_in",
+              "side": "bottom"
+            },
+            {
+              "num": "3",
+              "name": "SDA",
+              "type": "bidirectional",
+              "side": "right"
+            },
+            {
+              "num": "4",
+              "name": "SCL",
+              "type": "output",
+              "side": "right"
+            },
+            {
+              "num": "5",
+              "name": "LED",
+              "type": "output",
+              "side": "right"
+            },
+            {
+              "num": "6",
+              "name": "EN",
+              "type": "input",
+              "side": "left"
+            }
+          ]
+        },
+        "footprint": "Test:QFN-32"
+      },
+      {
+        "ref": "C3",
+        "block": "mcu",
+        "value": "100n",
+        "symbol": {
+          "lib": "Test:C"
+        },
+        "footprint": "Test:C_0603"
+      },
+      {
+        "ref": "R1",
+        "block": "mcu",
+        "value": "10k",
+        "symbol": {
+          "lib": "Test:R"
+        },
+        "footprint": "Test:R_0603"
+      },
+      {
+        "ref": "R2",
+        "block": "mcu",
+        "value": "330",
+        "symbol": {
+          "lib": "Test:R"
+        },
+        "footprint": "Test:R_0603"
+      },
+      {
+        "ref": "D1",
+        "block": "mcu",
+        "value": "green",
+        "symbol": {
+          "lib": "Test:LED"
+        },
+        "footprint": "Test:LED_0603"
+      },
+      {
+        "ref": "U3",
+        "block": "sensor",
+        "value": "Sensor",
+        "symbol": {
+          "pins": [
+            {
+              "num": "1",
+              "name": "VDD",
+              "type": "power_in",
+              "side": "top"
+            },
+            {
+              "num": "2",
+              "name": "GND",
+              "type": "power_in",
+              "side": "bottom"
+            },
+            {
+              "num": "3",
+              "name": "SDA",
+              "type": "bidirectional",
+              "side": "left"
+            },
+            {
+              "num": "4",
+              "name": "SCL",
+              "type": "input",
+              "side": "left"
+            }
+          ]
+        },
+        "footprint": "Test:SOIC-8"
+      },
+      {
+        "ref": "C4",
+        "block": "sensor",
+        "value": "100n",
+        "symbol": {
+          "lib": "Test:C"
+        },
+        "footprint": "Test:C_0603"
+      },
+      {
+        "ref": "R3",
+        "block": "sensor",
+        "value": "4k7",
+        "symbol": {
+          "lib": "Test:R"
+        },
+        "footprint": "Test:R_0603"
+      },
+      {
+        "ref": "R4",
+        "block": "sensor",
+        "value": "4k7",
+        "symbol": {
+          "lib": "Test:R"
+        },
+        "footprint": "Test:R_0603"
+      }
+    ],
+    "nets": [
+      {
+        "name": "+5V",
+        "power": true,
+        "nodes": [
+          {
+            "ref": "J1",
+            "pin": "1"
+          },
+          {
+            "ref": "U1",
+            "pin": "1"
+          },
+          {
+            "ref": "U1",
+            "pin": "3"
+          },
+          {
+            "ref": "C1",
+            "pin": "1"
+          }
+        ]
+      },
+      {
+        "name": "+3V3",
+        "power": true,
+        "nodes": [
+          {
+            "ref": "U1",
+            "pin": "5"
+          },
+          {
+            "ref": "C2",
+            "pin": "1"
+          },
+          {
+            "ref": "U2",
+            "pin": "1"
+          },
+          {
+            "ref": "C3",
+            "pin": "1"
+          },
+          {
+            "ref": "R1",
+            "pin": "1"
+          },
+          {
+            "ref": "U3",
+            "pin": "1"
+          },
+          {
+            "ref": "C4",
+            "pin": "1"
+          },
+          {
+            "ref": "R3",
+            "pin": "1"
+          },
+          {
+            "ref": "R4",
+            "pin": "1"
+          }
+        ]
+      },
+      {
+        "name": "GND",
+        "power": true,
+        "nodes": [
+          {
+            "ref": "J1",
+            "pin": "2"
+          },
+          {
+            "ref": "U1",
+            "pin": "2"
+          },
+          {
+            "ref": "C1",
+            "pin": "2"
+          },
+          {
+            "ref": "C2",
+            "pin": "2"
+          },
+          {
+            "ref": "U2",
+            "pin": "2"
+          },
+          {
+            "ref": "C3",
+            "pin": "2"
+          },
+          {
+            "ref": "D1",
+            "pin": "1"
+          },
+          {
+            "ref": "U3",
+            "pin": "2"
+          },
+          {
+            "ref": "C4",
+            "pin": "2"
+          }
+        ]
+      },
+      {
+        "name": "EN",
+        "nodes": [
+          {
+            "ref": "U2",
+            "pin": "6"
+          },
+          {
+            "ref": "R1",
+            "pin": "2"
+          }
+        ]
+      },
+      {
+        "name": "LED_DRV",
+        "nodes": [
+          {
+            "ref": "U2",
+            "pin": "5"
+          },
+          {
+            "ref": "R2",
+            "pin": "1"
+          }
+        ]
+      },
+      {
+        "name": "LED_A",
+        "nodes": [
+          {
+            "ref": "R2",
+            "pin": "2"
+          },
+          {
+            "ref": "D1",
+            "pin": "2"
+          }
+        ]
+      },
+      {
+        "name": "SDA",
+        "nodes": [
+          {
+            "ref": "U2",
+            "pin": "3"
+          },
+          {
+            "ref": "U3",
+            "pin": "3"
+          },
+          {
+            "ref": "R3",
+            "pin": "2"
+          }
+        ]
+      },
+      {
+        "name": "SCL",
+        "nodes": [
+          {
+            "ref": "U2",
+            "pin": "4"
+          },
+          {
+            "ref": "U3",
+            "pin": "4"
+          },
+          {
+            "ref": "R4",
+            "pin": "2"
+          }
+        ]
+      }
+    ]
+  },
+  "resolved": {
+    "nets": [
+      {
+        "name": "+5V",
+        "power": true,
+        "nodes": [
+          {
+            "ref": "J1",
+            "pin": "1"
+          },
+          {
+            "ref": "U1",
+            "pin": "1"
+          },
+          {
+            "ref": "U1",
+            "pin": "3"
+          },
+          {
+            "ref": "C1",
+            "pin": "1"
+          }
+        ]
+      },
+      {
+        "name": "+3V3",
+        "power": true,
+        "nodes": [
+          {
+            "ref": "U1",
+            "pin": "5"
+          },
+          {
+            "ref": "C2",
+            "pin": "1"
+          },
+          {
+            "ref": "U2",
+            "pin": "1"
+          },
+          {
+            "ref": "C3",
+            "pin": "1"
+          },
+          {
+            "ref": "R1",
+            "pin": "1"
+          },
+          {
+            "ref": "U3",
+            "pin": "1"
+          },
+          {
+            "ref": "C4",
+            "pin": "1"
+          },
+          {
+            "ref": "R3",
+            "pin": "1"
+          },
+          {
+            "ref": "R4",
+            "pin": "1"
+          },
+          {
+            "ref": "U1",
+            "pin": "6"
+          }
+        ]
+      },
+      {
+        "name": "GND",
+        "power": true,
+        "nodes": [
+          {
+            "ref": "J1",
+            "pin": "2"
+          },
+          {
+            "ref": "U1",
+            "pin": "2"
+          },
+          {
+            "ref": "C1",
+            "pin": "2"
+          },
+          {
+            "ref": "C2",
+            "pin": "2"
+          },
+          {
+            "ref": "U2",
+            "pin": "2"
+          },
+          {
+            "ref": "C3",
+            "pin": "2"
+          },
+          {
+            "ref": "D1",
+            "pin": "1"
+          },
+          {
+            "ref": "U3",
+            "pin": "2"
+          },
+          {
+            "ref": "C4",
+            "pin": "2"
+          }
+        ]
+      },
+      {
+        "name": "EN",
+        "power": false,
+        "nodes": [
+          {
+            "ref": "U2",
+            "pin": "6"
+          },
+          {
+            "ref": "R1",
+            "pin": "2"
+          }
+        ]
+      },
+      {
+        "name": "LED_DRV",
+        "power": false,
+        "nodes": [
+          {
+            "ref": "U2",
+            "pin": "5"
+          },
+          {
+            "ref": "R2",
+            "pin": "1"
+          }
+        ]
+      },
+      {
+        "name": "LED_A",
+        "power": false,
+        "nodes": [
+          {
+            "ref": "R2",
+            "pin": "2"
+          },
+          {
+            "ref": "D1",
+            "pin": "2"
+          }
+        ]
+      },
+      {
+        "name": "SDA",
+        "power": false,
+        "nodes": [
+          {
+            "ref": "U2",
+            "pin": "3"
+          },
+          {
+            "ref": "U3",
+            "pin": "3"
+          },
+          {
+            "ref": "R3",
+            "pin": "2"
+          }
+        ]
+      },
+      {
+        "name": "SCL",
+        "power": false,
+        "nodes": [
+          {
+            "ref": "U2",
+            "pin": "4"
+          },
+          {
+            "ref": "U3",
+            "pin": "4"
+          },
+          {
+            "ref": "R4",
+            "pin": "2"
+          }
+        ]
+      }
+    ],
+    "noConnect": [],
+    "parts": [
+      "J1",
+      "U1",
+      "C1",
+      "C2",
+      "U2",
+      "C3",
+      "R1",
+      "R2",
+      "D1",
+      "U3",
+      "C4",
+      "R3",
+      "R4"
+    ]
+  },
+  "files": {
+    "sensor-node.kicad_sch": "654ca47440f6c1dfc27c0053a41e3a6394b01efa13b49c8b31feb3494ea43eb8",
+    "sensor-node.kicad_sym": "805c392f5b939abbbcb01d9ab62e360e58ad70cc0c4c55eb834325dc7b76291d",
+    "sym-lib-table": "7bfced2a34e669aefca086c9fe2877230b6049c70d81e140e5f1c5233676e326",
+    "fp-lib-table": "ba8b5d3d766eb416b96ff01769423aa955fa5673eed32499ceba99d950eadc91",
+    "sensor-node.kicad_pro": "da4d4d106eabca2e78ba73c581d1182c22217c30dcfc96637bd41ce9aa5ccc33"
+  }
+}
