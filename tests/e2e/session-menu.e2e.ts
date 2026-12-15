@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { canRun, closeBrowser, openApp, type App } from "./harness.js";
+import { canRun, closeBrowser, moreButton, openApp, type App } from "./harness.js";
 
 let app: App | null = null;
 afterEach(async () => {
@@ -16,23 +16,24 @@ const focusedLabel = (a: App) =>
   })()`);
 
 // ui-sdk's Popover moves focus, which jsdom doesn't do.
+// The session settings are the first part of the rail strip's ⋯ menu.
 describe.skipIf(!canRun)("end to end: the session menu's focus", () => {
   it("opening focuses the first field; Escape closes it back onto the button", async () => {
     app = await openApp();
     const { page } = app;
-    const trigger = page.getByRole("button", { name: "Model, effort and mode" });
+    const trigger = moreButton(page);
     await trigger.click();
     await expect.poll(() => focusedLabel(app!)).toBe("Model");
     await page.keyboard.press("Escape");
-    await expect.poll(() => page.getByRole("dialog", { name: "Session settings" }).count()).toBe(0);
-    expect(await focusedLabel(app)).toBe("Model, effort and mode");
+    await expect.poll(() => page.getByRole("dialog", { name: "Session menu" }).count()).toBe(0);
+    expect(await focusedLabel(app)).toBe("More");
   });
 
   it("closes when focus leaves it or on a click outside", async () => {
     app = await openApp();
     const { page } = app;
-    const trigger = page.getByRole("button", { name: "Model, effort and mode" });
-    const dialog = page.getByRole("dialog", { name: "Session settings" });
+    const trigger = moreButton(page);
+    const dialog = page.getByRole("dialog", { name: "Session menu" });
     await trigger.click();
     await expect.poll(() => dialog.count()).toBe(1);
     await page.getByLabel("Message Claude").focus();

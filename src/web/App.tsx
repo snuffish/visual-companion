@@ -401,6 +401,13 @@ function AppBody({ connect }: { connect: boolean }) {
     if (wasBusy.current && !state.busy && !state.screen) setMaximized(false);
     wasBusy.current = state.busy;
   }, [state.busy, state.screen]);
+  // A question or permission card blocks Claude until it is answered, and it lives in the chat: open the drawer.
+  const cardCount = state.cards.length;
+  const seenCards = useRef(0);
+  useEffect(() => {
+    if (cardCount > seenCards.current) setMaximized(false);
+    seenCards.current = cardCount;
+  }, [cardCount]);
   // The strip's unread count: assistant replies since the drawer closed. The latest line shows the last one.
   const [chatInfo, setChatInfo] = useState<ChatInfo>({ replies: 0, latest: "" });
   const [seenReplies, setSeenReplies] = useState(0);

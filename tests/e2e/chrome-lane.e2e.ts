@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { canRun, closeBrowser, frame, openApp, type App } from "./harness.js";
+import { canRun, closeBrowser, frame, openApp, openDrawer, type App } from "./harness.js";
 
 let app: App | null = null;
 afterEach(async () => {
@@ -18,14 +18,13 @@ const railWidth = (a: App) => a.page.locator(".rail").evaluate((el) => el.getBou
 const focusedName = (a: App) => a.page.evaluate<string | null>(`document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? null`);
 
 describe.skipIf(!canRun)("end to end: chrome popovers, toasts and the divider", () => {
-  for (const [button, popup] of [
-    ["Usage and context", "Usage details"],
-    ["Alerts", "Alerts"],
-  ] as const) {
+  // The desktop top bar's Usage and Alerts popovers are gone: Alerts and the session settings are in the
+  // rail strip's ⋯ menu, and the drawer header shows the usage line.
+  for (const [button, popup] of [["More", "Session menu"]] as const) {
     it(`${button}: opens, Escape closes it back onto the button, a click outside closes it`, async () => {
       app = await openApp();
       const { page } = app;
-      const trigger = page.getByRole("button", { name: button });
+      const trigger = page.getByRole("button", { name: button }).first();
       const dialog = page.getByRole("dialog", { name: popup });
       await trigger.click();
       await expect.poll(() => dialog.count()).toBe(1);
@@ -66,7 +65,8 @@ describe.skipIf(!canRun)("end to end: chrome popovers, toasts and the divider", 
     const region = page.getByRole("region", { name: "Notifications" });
     await expect.poll(() => region.textContent()).toContain("sub.html");
     // The old toast was a click-only div; now Tab (F6 jumps into the region) reaches its button.
-    await page.getByLabel("Message Claude").focus();
+    // The drawer closed when the screen came: start from the strip's Chat button.
+    await page.locator(".strip-chat").focus();
     await page.keyboard.press("F6");
     let seen = false;
     for (let i = 0; i < 5 && !seen; i++) {
@@ -111,6 +111,7 @@ describe.skipIf(!canRun)("end to end: chrome popovers, toasts and the divider", 
     await page.evaluate(() => localStorage.setItem("vc.railWidth", "520"));
     await page.reload();
     await page.waitForLoadState("networkidle");
+    await openDrawer(page);
     await expect.poll(() => railWidth(app!)).toBeGreaterThan(515);
     expect(await railWidth(app)).toBeLessThan(525);
 
@@ -129,6 +130,7 @@ describe.skipIf(!canRun)("end to end: chrome popovers, toasts and the divider", 
     expect(Math.abs(saved - dragged)).toBeLessThan(3);
     await page.reload();
     await page.waitForLoadState("networkidle");
+    await openDrawer(page);
     await expect.poll(async () => Math.abs((await railWidth(app!)) - saved)).toBeLessThan(3);
 
     await handle.dblclick();

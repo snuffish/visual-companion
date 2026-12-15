@@ -154,7 +154,7 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await expect.poll(() => f.locator("#btn").evaluate((el) => (globalThis as unknown as Win).getComputedStyle(el).display)).toBe("block");
     await page.getByRole("button", { name: "☾ Dark" }).click();
     await expect.poll(() => f.locator("html").getAttribute("class")).toContain("vc-theme-dark");
-    await expect.poll(() => page.locator(".sfoot").first().innerText()).toContain("1 token · 360 px · dark");
+    await expect.poll(() => page.locator(".sfoot").first().innerText()).toMatch(/1 token\n360 px\ndark/);
     await page.getByRole("button", { name: "Send to Claude" }).click();
     expect(await sent(v1)).toMatchObject({ tokens: { "--radius": "12px" }, viewport: 360, theme: "dark" });
 
@@ -335,6 +335,8 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     await page.getByRole("button", { name: "Send to Claude" }).click();
     await sent(outcome);
     const download = page.waitForEvent("download");
+    // Export lives in the rail strip's ⋯ menu.
+    await page.getByRole("button", { name: "More" }).first().click();
     await page.getByRole("button", { name: "⇩ Export" }).click();
     const got = await download;
     expect(got.suggestedFilename()).toMatch(/-vc-\d{4}-\d{2}-\d{2}\.html$/);
@@ -349,6 +351,7 @@ describe.skipIf(!canRun)("end to end: the screen loop in a real browser", () => 
     const shot = view.frameLocator("iframe").first();
     await expect.poll(() => shot.locator('[data-choice="b"]').getAttribute("class")).toContain("selected");
     expect(await shot.locator('[data-choice="a"]').getAttribute("class")).not.toContain("selected");
+    await page.getByRole("button", { name: "More" }).first().click();
     await expect.poll(() => page.getByRole("button", { name: "⇩ Export" }).getAttribute("title")).toContain("export.html");
     await view.close();
   });
