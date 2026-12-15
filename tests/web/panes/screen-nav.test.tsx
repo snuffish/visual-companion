@@ -110,7 +110,7 @@ describe("the strip and the version fan", () => {
 
   it("Escape closes the fan and leaves maximize as it was", async () => {
     await start();
-    press("f", "KeyF");
+    // The waiting screen already closed the chat drawer, which is what maximize is.
     expect(document.querySelector(".body.max")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /show the strip/ }));
     fireEvent.click(screen.getByRole("button", { name: /^01 header/ }));
@@ -150,7 +150,6 @@ describe("the sheet", () => {
 
   it("Escape shrinks the sheet and keeps maximize", async () => {
     await start();
-    press("f", "KeyF");
     press("s", "KeyS");
     press("Escape", "Escape");
     expect(visible().classList.contains("sheet-open")).toBe(false);
@@ -197,7 +196,6 @@ describe("the Go to finder", () => {
 
   it("Escape closes it at once while maximized; maximize stays and focus returns to ⌕ Go to", async () => {
     await start();
-    press("f", "KeyF");
     const button = screen.getByRole("button", { name: "⌕ Go to" });
     expect(button.querySelector(".kbd")?.textContent).toBe("G S");
     button.focus();

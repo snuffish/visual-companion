@@ -56,15 +56,13 @@ describe("connecting overlay", () => {
     // The page under it takes no clicks, focus or keys: the composer is inside the inert body.
     expect(body().hasAttribute("inert")).toBe(true);
     expect(screen.getByRole("textbox", { hidden: true }).closest("[inert]")).toBe(body());
-    // The header keeps only the pill and Back to CLI.
-    expect(screen.queryByRole("button", { name: "☰ History" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Keyboard shortcuts" })).toBeNull();
-    expect(screen.getByRole("button", { name: /Back to CLI/ })).toBeTruthy();
+    // The overlay keeps Back to CLI within reach.
+    expect(screen.getAllByRole("button", { name: /Back to CLI/ }).length).toBeGreaterThan(0);
 
     await sock.push({ type: "auth", auth: "subscription" });
     expect(overlay()).toBeNull();
     expect(body().hasAttribute("inert")).toBe(false);
-    expect(screen.getByRole("button", { name: "☰ History" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "More" }).length).toBeGreaterThan(0);
   });
 
   it("a failed start shows the server's reason and a Back to CLI button that asks first", async () => {

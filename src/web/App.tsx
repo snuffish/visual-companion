@@ -1,5 +1,5 @@
 import { useChat } from "@tanstack/ai-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type UIEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode, type UIEvent } from "react";
 import type { Card, ClientMsg } from "../shared/protocol";
 import type { LiveAnnotation, ScreenState } from "../shared/frame-protocol";
 import { createToaster, Toast, ToastAction, ToastClose, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
@@ -18,6 +18,9 @@ import { TrustCardView } from "./chat/TrustCard";
 import { BackToCliDialog } from "./chrome/BackToCliDialog";
 import { HandoverPage } from "./chrome/HandoverPage";
 import { badgeOf, TopBar } from "./chrome/TopBar";
+import { RailStrip } from "./chrome/RailStrip";
+import { DrawerHeader } from "./chrome/DrawerHeader";
+import { MoreMenu } from "./chrome/MoreMenu";
 import { PhoneBar, type PhoneTab } from "./chrome/PhoneBar";
 import { BodyLayout } from "./panes/BodyLayout";
 import { PHONE_QUERY, useMediaQuery } from "./state/useMediaQuery";
@@ -31,7 +34,7 @@ import { QuestionPrompt } from "./panes/QuestionPane";
 import { ACCEPT_KEY, ScreenPane, type ScreenNav, type ScreenPaneHandle } from "./panes/ScreenPane";
 import type { ScreenBrowse } from "./panes/ContactStrip";
 import { FINDER_KEY, FINDER_TIMEOUT, SHEET_KEY } from "./chrome/pane-keys";
-import { openTarget, topicOf, topicsOf } from "./state/screen-topics";
+import { openTarget, pad, topicOf, topicsOf } from "./state/screen-topics";
 import { LIVE_KEY, LivePane } from "./panes/LivePane";
 import type { SurfaceStore } from "./surfaces/surface-store";
 import { LazySurfaces } from "./surfaces/lazy";
@@ -46,6 +49,16 @@ import { AlertsToggle } from "./chrome/AlertsToggle";
 import { ContractChip, contractLine } from "./chrome/ContractChip";
 import { modelLabel, SessionMenu } from "./chrome/SessionMenu";
 import { usageLine } from "./chrome/UsageMeter";
+
+/** What the app keeps of the chat: the reply count (the strip's unread) and the last reply (the latest line). */
+export type ChatInfo = { replies: number; latest: string };
+
+/** Starter chips in an empty chat: each puts a skill command in the composer. */
+const STARTERS: [string, string][] = [
+  ["Redesign a page", "/vc:redesign "],
+  ["Map this folder", "/vc:explain "],
+  ["Help me debug", "/vc:debug "],
+];
 
 /**
  * The chat column: useChat over the app's WebSocket, the cards and the composer.
@@ -62,12 +75,21 @@ function Rail(props: {
   sendScreen: () => Promise<void>;
   attachments: Attachments;
   focusSignal: number;
+  /** The drawer's top: folder, menu and status. */
+  header?: ReactNode;
+  /** Reports the assistant replies so far and the last one, for the strip's unread count and the latest line. */
+  onChatInfo?: (info: ChatInfo) => void;
 }) {
-  const { state, send } = props;
+  const { state, send, onChatInfo } = props;
   const { attachments } = props.attachments;
   const { messages, sendMessage } = useChat({ connection: props.chatConn, threadId: props.threadId, live: true });
   const chatEnd = useRef<HTMLDivElement>(null);
   const results = useMemo(() => toolResults(messages), [messages]);
+  useEffect(() => {
+    const replies = messages.filter((m) => m.role === "assistant");
+    const last = replies[replies.length - 1];
+    onChatInfo?.({ replies: replies.length, latest: last ? partText(last).trim() : "" });
+  }, [messages, onChatInfo]);
   const replies = useMemo(() => finalReplies(messages, state.busy), [messages, state.busy]);
   const [since, setSince] = useState(() => Date.now());
   useEffect(() => {
@@ -137,7 +159,17 @@ function Rail(props: {
 
   return (
     <div className="rail">
+      {props.header}
       <div className="chat" aria-live="polite" onScroll={onChatScroll}>
+        {messages.length === 0 && !working && (
+          <div className="starter-chips">
+            {STARTERS.map(([label, command]) => (
+              <button key={command} className="btn-ghost" onClick={() => props.setDraft(command)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {messages.map((m, i) => (
           <ChatItem
             key={m.id}
@@ -357,6 +389,29 @@ function AppBody({ connect }: { connect: boolean }) {
   const [maximizedWish, setMaximized] = useState(false);
   const maximized = maximizedWish && !phone;
   const toggleMax = phone ? undefined : () => setMaximized((m) => !m);
+  // The drawer closes when a new screen arrives and opens when a turn ends with none waiting. A click on Chat (or the key) wins until the next one.
+  const screenId = state.screen?.id ?? null;
+  const shownScreen = useRef<string | null>(null);
+  useEffect(() => {
+    if (screenId && screenId !== shownScreen.current) setMaximized(true);
+    shownScreen.current = screenId;
+  }, [screenId]);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !state.busy && !state.screen) setMaximized(false);
+    wasBusy.current = state.busy;
+  }, [state.busy, state.screen]);
+  // The strip's unread count: assistant replies since the drawer closed. The latest line shows the last one.
+  const [chatInfo, setChatInfo] = useState<ChatInfo>({ replies: 0, latest: "" });
+  const [seenReplies, setSeenReplies] = useState(0);
+  useEffect(() => {
+    if (!maximized) setSeenReplies(chatInfo.replies);
+  }, [maximized, chatInfo.replies]);
+  const unread = maximized ? Math.max(0, chatInfo.replies - seenReplies) : 0;
+  const [latestHidden, setLatestHidden] = useState(false);
+  useEffect(() => {
+    if (state.busy) setLatestHidden(false);
+  }, [state.busy]);
   const [focusSignal, setFocusSignal] = useState(0);
   // Focusing the composer needs the chat in view.
   const focusChat = () => {
@@ -586,6 +641,73 @@ function AppBody({ connect }: { connect: boolean }) {
     }
   };
 
+  const badge = badgeOf(state.stopped, state.auth);
+  const exportNote = state.exported?.error ? `Export failed: ${state.exported.error}` : state.exported?.path ? `Downloaded; also saved at ${state.exported.path}` : undefined;
+  const moreMenu = (className: string) => (
+    <MoreMenu
+      className={className}
+      settings={state.settings && state.threadId ? state.settings : null}
+      currentModel={state.usage.model}
+      disabled={!live || !state.connected}
+      send={send}
+      onExport={exportSession}
+      exporting={state.exported?.pending}
+      exportNote={exportNote}
+      onHistory={state.threadId ? openHistory : undefined}
+      onShortcuts={() => setShowShortcuts(true)}
+    />
+  );
+  const statusTitle = [badge.text, state.usage.model, state.usage.context ? `ctx ${state.usage.context.percent}%` : null].filter(Boolean).join(" · ");
+  const strip = (
+    <RailStrip
+      drawerOpen={!maximized}
+      onToggleDrawer={() => setMaximized((m) => !m)}
+      unread={unread}
+      badge={badge}
+      stopped={state.stopped}
+      statusTitle={statusTitle}
+      menu={moreMenu("strip-btn strip-more")}
+      backPressed={confirming}
+      backDisabled={state.stopped}
+      returnTo={state.context?.returnTo}
+      onBack={() => setConfirming(true)}
+    />
+  );
+  const drawerHeader = phone ? undefined : (
+    <DrawerHeader
+      cwd={state.context?.cwd ?? ""}
+      badge={badge}
+      model={state.usage.model}
+      usage={state.threadId ? state.usage : undefined}
+      menu={moreMenu("btn-ghost drawer-more")}
+      backPressed={confirming}
+      backDisabled={state.stopped}
+      returnTo={state.context?.returnTo}
+      onBack={() => setConfirming(true)}
+    />
+  );
+  const banner =
+    !state.connected && !state.stopped && !connecting ? (
+      <div className="stage-banner" role="status">
+        ✗ {state.unreachable ? "Can't reach vc. If it stopped, run vc again and open the link it prints." : "Reconnecting…"}
+      </div>
+    ) : undefined;
+  const latest =
+    maximized && !latestHidden && chatInfo.latest ? (
+      <aside className="latest-line" aria-label="Claude's last reply">
+        <div className="latest-who">
+          <span>{state.busy ? "Claude · working…" : state.screen && nav ? `Claude · waiting on screen ${pad(nav.index)}` : "Claude"}</span>
+          <button className="latest-x" aria-label="Hide until the next turn" onClick={() => setLatestHidden(true)}>
+            ✕
+          </button>
+        </div>
+        <p className="latest-text">{chatInfo.latest.replace(/[*`]/g, "")}</p>
+        <button className="latest-open" onClick={() => setMaximized(false)}>
+          Open chat ›
+        </button>
+      </aside>
+    ) : undefined;
+
   return (
     <div className="app">
       {phone ? (
@@ -609,7 +731,7 @@ function AppBody({ connect }: { connect: boolean }) {
           backDisabled={state.stopped}
           returnTo={state.context?.returnTo}
         />
-      ) : (
+      ) : state.handover ? (
       <TopBar
         context={contextLine(state.context, state.handover)}
         auth={state.auth}
@@ -635,7 +757,7 @@ function AppBody({ connect }: { connect: boolean }) {
           ) : undefined
         }
       />
-      )}
+      ) : null}
       {state.handover ? (
         <HandoverPage handover={state.handover} />
       ) : (
@@ -646,6 +768,9 @@ function AppBody({ connect }: { connect: boolean }) {
           split={split}
           maximized={maximized}
           inert={Boolean(connecting)}
+          strip={strip}
+          banner={banner}
+          latest={latest}
           rail={
               state.threadId ? (
                 <Rail
@@ -660,9 +785,12 @@ function AppBody({ connect }: { connect: boolean }) {
                   sendScreen={sendScreen}
                   attachments={attachments}
                   focusSignal={focusSignal}
+                  header={drawerHeader}
+                  onChatInfo={setChatInfo}
                 />
               ) : (
                 <div className="rail">
+                  {drawerHeader}
                   <div className="chat" />
                   <Composer disabled value="" onChange={() => {}} onSend={() => {}} />
                 </div>

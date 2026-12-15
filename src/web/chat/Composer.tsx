@@ -198,7 +198,7 @@ export function Composer(props: {
           ref={ref}
           rows={1}
           aria-label="Message Claude"
-          placeholder="Message Claude…  (Enter to send, Ctrl+Enter for a new line, ``` for a code block, ↑ for earlier messages, / for commands, ! for shell, paste images)"
+          placeholder="Message Claude…"
           value={props.value}
           disabled={props.disabled}
           onChange={(e) => {
@@ -226,6 +226,7 @@ export function Composer(props: {
           </TriggerMenuList>
         </TriggerMenuContent>
       </TriggerMenu>
+      <div className="composer-hint">/ commands · ! shell · ↑ earlier · paste images</div>
       {bashMode && <div className="bash-hint">Shell mode · runs in the session folder; the output joins the conversation</div>}
     </div>
   );
