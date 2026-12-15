@@ -315,7 +315,8 @@ describe("alerts in the app", () => {
     expect(document.title).toBe(TITLE);
     await sock.push({ type: "card", card: approval("a2") });
     expect(document.title).toBe(`(1) ${TITLE}`);
-    expect(screen.getByRole("button", { name: "Alerts" })).toBeTruthy();
+    // Alerts live in the ⋯ menu, in the strip and in the drawer header.
+    expect(screen.getAllByRole("button", { name: "More" }).length).toBeGreaterThan(0);
     show();
     expect(document.title).toBe(TITLE);
   });

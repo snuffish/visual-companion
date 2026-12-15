@@ -6,7 +6,7 @@
  *
  * Set CHROME to the browser binary when it is not /usr/bin/google-chrome-stable.
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -741,8 +741,9 @@ const STAGES: Stage[] = [
       await page.getByLabel("Message for the whole screen").fill("B: the underline reads clearly and leaves room for more tabs");
       await page.getByRole("button", { name: "Send to Claude" }).click();
       await page.waitForTimeout(400);
+      await page.getByRole("button", { name: "More" }).first().click();
       await page.getByRole("button", { name: "⇩ Export" }).click();
-      await page.locator('button[title*="export.html"]').waitFor({ state: "attached" });
+      for (let i = 0; i < 100 && !existsSync(join(files.dir, "export.html")); i++) await page.waitForTimeout(100);
       await page.goto(pathToFileURL(join(files.dir, "export.html")).href);
       await page.waitForTimeout(600);
     },
@@ -1206,14 +1207,12 @@ const STAGES: Stage[] = [
     name: "screen-strip",
     setup: screenNav,
     after: async (page) => {
-      await page.getByRole("button", { name: /show the strip/ }).click();
     },
   },
   {
     name: "screen-fan",
     setup: screenNav,
     after: async (page) => {
-      await page.getByRole("button", { name: /show the strip/ }).click();
       await page.getByRole("button", { name: /^01 header-styles/ }).click();
     },
   },
@@ -1221,7 +1220,6 @@ const STAGES: Stage[] = [
     name: "screen-sheet",
     setup: screenNav,
     after: async (page) => {
-      await page.getByRole("button", { name: /show the strip/ }).click();
       await page.getByRole("button", { name: /Sheet/ }).click();
     },
   },
@@ -1288,6 +1286,7 @@ const STAGES: Stage[] = [
     after: async (page, files) => {
       // A skill's session note: listed under the repository's records.
       saveSkillRecord(files, { skill: "triage", slug: "42", markdown: "# Triage of PR 42\n\n## Decided\n\n- **t3** Fix: held until the fix is at the PR head\n- **c2** Reply: posted\n" });
+      await page.getByRole("button", { name: "More" }).first().click();
       await page.getByRole("button", { name: /History/ }).click();
       await page.getByRole("tab", { name: "Decisions" }).click();
       await page.frameLocator("iframe.record-mockup").locator("#save").waitFor();

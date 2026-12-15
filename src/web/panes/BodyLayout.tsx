@@ -15,12 +15,21 @@ export function BodyLayout(props: {
   /** No clicks, focus or keys reach the body while Claude Code starts. */
   inert?: boolean;
   rail: ReactNode;
+  /** The 44 px strip left of the drawer (desktop only). */
+  strip?: ReactNode;
+  /** A bar across the top of the stage: the connection lost. */
+  banner?: ReactNode;
+  /** Claude's last reply, floating over the stage while the drawer is closed. */
+  latest?: ReactNode;
   children: ReactNode;
 }) {
   const className = ["body", props.phone && "phone", props.maximized && !props.phone && "max"].filter(Boolean).join(" ");
   return (
     <div className={className} inert={props.inert}>
+      {!props.phone && props.strip}
+      {!props.phone && props.latest}
       <RailSplit split={props.split} rail={props.rail} railHidden={props.phone && props.tab !== "chat"} paneHidden={props.phone && props.tab !== "screen"}>
+        {!props.phone && props.banner}
         {props.children}
       </RailSplit>
     </div>

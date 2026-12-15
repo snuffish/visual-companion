@@ -37,7 +37,7 @@ function Bar({ pct }: { pct: number }) {
 }
 
 /** The limit that matters most right now: the fullest window. */
-const tightest = (limits: RateLimit[]) =>
+export const tightest = (limits: RateLimit[]) =>
   limits.filter((r) => r.utilization !== null).sort((a, b) => (b.utilization ?? 0) - (a.utilization ?? 0))[0];
 
 /** Context, the tightest limit and the cost in one line, `38% · 5h 22% · $1.84`, for the phone's ⋯ menu. */

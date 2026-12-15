@@ -131,7 +131,7 @@ describe.skipIf(!canRun)("end to end: notes on the live app", () => {
     await f.locator("h1").click();
     // The frame keeps keys held with Ctrl or Cmd to itself, as screen frames do: Send from the pane.
     await page.locator(".pane.live .sfoot").click({ position: { x: 2, y: 2 } });
-    await page.keyboard.press("Control+Shift+Enter");
+    await page.keyboard.press("ControlOrMeta+Shift+Enter");
     await expect.poll(() => sends.length).toBe(1);
     expect(sends[0]).toContain("Welcome back");
   });

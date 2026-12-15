@@ -12,6 +12,8 @@
  * - phone:   the same data, for a 375px viewport (open it with `&pointer=coarse`).
  * - working:  the chat with Claude working (no screen or card waits, so the live row shows).
  * - question: the chat with a question stub, its question open beside it.
+ * - app-shell: two topics (transcript v1 to v6 sent with pick A, then chrome-desktop waiting), a contract at ✓2 ○3,
+ *   the chat drawer closed behind the waiting screen: the state of `redesign-app-shell-directions-v3.html`.
  * - screen-nav: nine screens in five topics (`scripts/screen-nav-data.ts`), the last waiting; phone with `&pointer=coarse`.
  * Rows a cold load can't show (open popovers and menus, hover and active states) are judged on headless shots.
  */
@@ -107,7 +109,26 @@ async function screens(hub: Hub): Promise<void> {
   void hub.screens.show("chrome-desktop.html", SCREEN(7));
 }
 
+/** The contract of the app-shell redesign, part way: two rows agreed, three still open. */
+function appShellContract(hub: Hub): void {
+  const row = (id: string, agreed: boolean) => ({ id, region: "App shell", label: id, look: "dark", content: id, lines: 1, replaces: "", agreed, note: "" });
+  hub.contracts.save({
+    screen: "chrome-desktop-v2.html",
+    version: 1,
+    state: "proposed",
+    reminded: false,
+    file: "contract-chrome-desktop-v2-1.html",
+    rows: [row("strip-chat", true), row("strip-status", true), row("drawer-header", false), row("tb-title", false), row("inspector", false)],
+    updatedAt: Date.now(),
+  } as never);
+}
+
 const STATES: Record<string, (hub: Hub) => void | Promise<void>> = {
+  "app-shell": async (hub) => {
+    chat(hub);
+    appShellContract(hub);
+    await screens(hub);
+  },
   desktop: async (hub) => {
     chat(hub);
     await screens(hub);

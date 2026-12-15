@@ -68,15 +68,14 @@ describe("topic steps", () => {
     expect(src()).toBe(h2.url);
     expect(visible().classList.contains("preview")).toBe(false);
     expect(at()).toBe("01 / 03");
-    expect(visible().querySelector(".frame-cap")?.textContent).toBe("01 / 03 ▾· header · v2 of 2");
+    expect(visible().querySelector(".pane-ver")?.textContent).toBe(" · v2");
   });
 });
 
 describe("the strip and the version fan", () => {
-  it("is closed at the start; the frame number opens it with one frame per topic", async () => {
+  it("is always open, with one frame per topic", async () => {
     await start();
-    expect(document.querySelector(".strip")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Topic 2 of 3: show the strip/ }));
+    expect(document.querySelector(".strip.contact-strip")).not.toBeNull();
     const strip = screen.getByRole("toolbar", { name: "Screens by topic" });
     const frames = within(strip).getAllByRole("button").filter((b) => b.classList.contains("strip-frame"));
     expect(frames.map((f) => f.getAttribute("aria-label"))).toEqual(["01 header, 2 versions, waiting", "02 nav, waiting", "03 empty, sent A"]);
@@ -90,7 +89,6 @@ describe("the strip and the version fan", () => {
 
   it("a stack fans its versions out; a sent one opens read-only and the fan closes, focus back on the stack", async () => {
     await start();
-    fireEvent.click(screen.getByRole("button", { name: /show the strip/ }));
     const stack = screen.getByRole("button", { name: /^01 header/ });
     stack.focus();
     fireEvent.click(stack);
@@ -110,9 +108,8 @@ describe("the strip and the version fan", () => {
 
   it("Escape closes the fan and leaves maximize as it was", async () => {
     await start();
-    press("f", "KeyF");
+    // The waiting screen already closed the chat drawer, which is what maximize is.
     expect(document.querySelector(".body.max")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /show the strip/ }));
     fireEvent.click(screen.getByRole("button", { name: /^01 header/ }));
     await act(settle);
     const v1 = within(screen.getByRole("toolbar", { name: "Versions of header" })).getAllByRole("button")[0]!;
@@ -150,7 +147,6 @@ describe("the sheet", () => {
 
   it("Escape shrinks the sheet and keeps maximize", async () => {
     await start();
-    press("f", "KeyF");
     press("s", "KeyS");
     press("Escape", "Escape");
     expect(visible().classList.contains("sheet-open")).toBe(false);
@@ -197,7 +193,6 @@ describe("the Go to finder", () => {
 
   it("Escape closes it at once while maximized; maximize stays and focus returns to ⌕ Go to", async () => {
     await start();
-    press("f", "KeyF");
     const button = screen.getByRole("button", { name: "⌕ Go to" });
     expect(button.querySelector(".kbd")?.textContent).toBe("G S");
     button.focus();
@@ -226,7 +221,6 @@ describe("the Go to finder", () => {
 describe("a topic's second version", () => {
   it("turns the focused strip frame into a stack and keeps focus on it", async () => {
     const { sock } = await start();
-    fireEvent.click(screen.getByRole("button", { name: /Topic 2 of 3: show the strip/ }));
     const frame = () => within(screen.getByRole("toolbar", { name: "Screens by topic" })).getByRole("button", { name: /^02 nav/ });
     frame().focus();
     expect(frame().classList.contains("stack")).toBe(false);
@@ -293,7 +287,7 @@ describe("on the phone", () => {
 
   it("the sheet's topic line drops the word: 01 · 2", async () => {
     await startPhone();
-    fireEvent.click(screen.getByRole("button", { name: /Topic 2 of 3: show the strip/ }));
+    fireEvent.click(screen.getByRole("button", { name: /show the strip/ }));
     fireEvent.click(screen.getByRole("button", { name: /Sheet/ }));
     expect(visible().querySelector(".sheet-topic")?.textContent).toBe("header01 · 2");
     expect(visible().querySelector(".pane-file")?.textContent).toBe("Sheet · 4 screens");
@@ -329,7 +323,7 @@ describe("on the phone", () => {
   it("the sheet keeps the pane's frame mounted", async () => {
     await startPhone();
     const frame = visible().querySelector("iframe.screen-frame");
-    fireEvent.click(screen.getByRole("button", { name: /Topic 2 of 3: show the strip/ }));
+    fireEvent.click(screen.getByRole("button", { name: /show the strip/ }));
     fireEvent.click(screen.getByRole("button", { name: /Sheet/ }));
     expect(screen.getByRole("region", { name: "Every screen, by topic" })).toBeTruthy();
     expect(visible().querySelector("iframe.screen-frame")).toBe(frame);
