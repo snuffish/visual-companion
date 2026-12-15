@@ -83,7 +83,11 @@ node <this skill's folder>/schematic.mjs check <folder>/<slug>.circuit.json <tmp
 
 ## Create
 
-C0. **Resume.** Follow `../_shared/resume.md`: skill `circuit`, slug `<slug>` once the brief names one. A record with written files: say which folder holds the board and offer review of it.
+C0. **Resume.** Before the brief, since no slug is known yet:
+   - List the boards this skill wrote: `rg --files -g '*.circuit.json' <repo root, or the current folder outside a repository>`. Each one's folder is a board, and its file name gives the slug.
+   - For each slug, follow `../_shared/resume.md` (skill `circuit`, slug `<slug>`).
+   - With any board found, say in chat which folders hold boards and what each is (the record's board title, or the `.circuit.json`'s `board`). Then ask whether to design a different board or review one of these, and wait for the answer. The brief comes only for a new board.
+   - When the brief then names a slug that is already a folder, `write` refuses it: ask for another slug before step C2.
 
 C1. **Brief** (`circuit-<slug>-brief.html`).
    - Form fields only, no `.options`: purpose, power input (USB, a battery and its chemistry, a bench supply, with voltage and current), main IC (or "pick for me"), connectors, interfaces (I²C, SPI, UART, USB, GPIO counts), size or cost limits, and the slug (lowercase letters, digits, `-`).
