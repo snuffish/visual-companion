@@ -6,7 +6,7 @@ import { VIEWPORTS } from "../../shared/frame-protocol";
 /** Zoom steps for a pane's frame; 1 is the screen at its own size. */
 export const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2] as const;
 
-const step = (zoom: number, dir: 1 | -1) => {
+export const step = (zoom: number, dir: 1 | -1) => {
   const at = ZOOMS.findIndex((z) => z === zoom);
   return ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (at < 0 ? ZOOMS.indexOf(1) : at) + dir))];
 };

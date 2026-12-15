@@ -130,7 +130,7 @@ export function ContactStrip({ browse, current }: { browse: ScreenBrowse; curren
     focused.current = (e.target as HTMLElement).closest<HTMLElement>("[data-topic]");
   };
   return (
-    <Toolbar className="strip" aria-label="Screens by topic" onFocus={track}>
+    <Toolbar className="strip contact-strip" aria-label="Screens by topic" onFocus={track}>
       {browse.topics.map((topic) => {
         if (topic.versions.length > 1) return <VersionFan key={topic.number} topic={topic} browse={browse} current={current} />;
         const card = topic.versions[0]!;

@@ -886,3 +886,47 @@ button .kbd, [role="radio"] .kbd { margin: 0; color: var(--fg-3); border-color: 
 .composer-hint { margin-top: var(--space-1); color: var(--fg-3); font-size: var(--text-xs); }
 .drawer-status > span + span::before { content: "· "; }
 .more-pop .more-action, .more-pop button.more-action:has(> .kbd) { justify-content: space-between; }
+
+/* App shell, pane: one toolbar, the always-open strip, a dotted stage with a floating view pill and inspector. */
+.pane-toolbar { justify-content: flex-start; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
+.pane-toolbar .steps { flex: none; }
+.pane-toolbar .pane-title { font-size: var(--text-md); line-height: var(--leading-md); font-weight: 600; color: var(--fg); flex: 0 1000 auto; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-toolbar .pane-title + .pane-file, .pane-toolbar .pane-ver { flex: none; font: 400 var(--text-xs)/1 var(--font-mono); color: var(--fg-2); white-space: nowrap; }
+.pane-toolbar .pane-title + .pane-file { margin-left: calc(-1 * var(--space-2)); }
+.pane-toolbar .pane-ver { margin-left: calc(-1 * var(--space-2)); }
+.pane-toolbar .pane-actions { margin-left: auto; }
+.pane-toolbar .contract-chip { flex: none; }
+/* DEPARTURE (agreed in the app-shell contract): the mode buttons are borderless; the one that is on fills with the primary. */
+.pane-toolbar .tools :is(.mode-on, .mode-off) { border-color: transparent; }
+.pane-toolbar .tools .mode-on { background: var(--primary); color: var(--on-primary); }
+.pane-toolbar .tools .mode-on .kbd { color: inherit; border-color: currentColor; }
+.pane.preview .pane-toolbar > span:first-child::before { content: none; }
+.pane.preview .pane-toolbar .pane-title::before { content: "Earlier · "; color: var(--warning); }
+.draw-row { justify-content: flex-start; }
+.stage-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
+/* DEPARTURE: dots on the 16px grid instead of ruled lines. */
+.stage-wrap > .frame-stage { padding: var(--space-4); background-image: radial-gradient(var(--line-frame) 1px, transparent 1px); background-size: 16px 16px; background-position: 0 0; }
+.frame-stage.zoomed { overflow: auto; }
+@container pane (min-width: 1236px) { .stage-wrap > .frame-stage { padding-right: calc(224px + 2 * var(--space-4)); } }
+.view-pill { position: absolute; left: var(--space-4); bottom: var(--space-4); z-index: 5; flex-wrap: nowrap; justify-content: flex-start; padding: var(--space-1) var(--space-2); background: var(--surface-raised); border: var(--rule) solid var(--line-pop); border-radius: var(--radius-0); max-width: calc(100% - 2 * var(--space-4)); }
+.view-pill .tokens-panel { top: auto; bottom: calc(100% + var(--space-1)); left: 0; right: auto; }
+/* DEPARTURE: the inspector floats over the stage and holds the send controls. */
+.inspector.sfoot { position: absolute; top: var(--space-4); right: var(--space-4); z-index: 5; width: 224px; max-height: calc(100% - 2 * var(--space-4)); overflow: auto; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--space-2); padding: var(--space-3); background: var(--surface-raised); color: var(--fg); border: var(--rule) solid var(--line-pop); border-radius: var(--radius-0); }
+.insp-chip { display: none; width: 100%; align-items: center; justify-content: flex-start; gap: var(--space-1); padding: 0; background: transparent; border: 0; color: var(--fg); font-size: var(--text-sm); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insp-body { display: flex; flex-direction: column; gap: var(--space-2); }
+.insp-title { font: var(--text-xs)/1 var(--font-mono); color: var(--fg-2); }
+.insp-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); color: var(--fg); }
+.insp-row { font-size: var(--text-sm); color: var(--fg-2); }
+.inspector .carried { font: var(--text-xs)/var(--leading-xs) var(--font-mono); color: var(--fg-2); }
+.send-area { display: flex; flex-direction: column; gap: var(--space-2); }
+.send-area > :is(.screen-note, .verdict, .accept, .send) { width: 100%; min-width: 0; margin: 0; justify-content: center; }
+.inspector .sent-note { margin-left: 0; }
+@container pane (max-width: 1235px) {
+  .inspector.sfoot { top: auto; bottom: var(--space-4); width: auto; max-width: min(420px, calc(100% - 2 * var(--space-4))); }
+  .inspector.sfoot[data-open="true"] { width: 224px; }
+  .insp-chip { display: flex; }
+  .insp-body { display: none; }
+  .inspector[data-open="true"] .insp-body { display: flex; }
+}
+.first-visit { display: block; color: var(--fg-3); font-size: var(--text-sm); }
+.latest-line { bottom: calc(var(--space-4) + var(--control-md) + var(--space-6)); }

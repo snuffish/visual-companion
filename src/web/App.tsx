@@ -686,12 +686,24 @@ function AppBody({ connect }: { connect: boolean }) {
       onBack={() => setConfirming(true)}
     />
   );
-  const banner =
-    !state.connected && !state.stopped && !connecting ? (
-      <div className="stage-banner" role="status">
-        ✗ {state.unreachable ? "Can't reach vc. If it stopped, run vc again and open the link it prints." : "Reconnecting…"}
-      </div>
-    ) : undefined;
+  const contractChip = state.contract ? <ContractChip contract={state.contract} onSave={(screen) => send({ type: "save-decision", screen })} /> : undefined;
+  // Across the top of the stage: the connection lost, the session stopped, or not on a subscription.
+  const bannerText = connecting
+    ? null
+    : state.stopped
+      ? badge.text
+      : !state.connected
+        ? state.unreachable
+          ? "Reconnecting… Can't reach vc. If it stopped, run vc again and open the link it prints."
+          : "Reconnecting…"
+        : state.auth === "failed"
+          ? badge.text
+          : null;
+  const banner = bannerText ? (
+    <div className="stage-banner" role="status">
+      ✗ {bannerText}
+    </div>
+  ) : undefined;
   const latest =
     maximized && !latestHidden && chatInfo.latest ? (
       <aside className="latest-line" aria-label="Claude's last reply">
@@ -826,6 +838,8 @@ function AppBody({ connect }: { connect: boolean }) {
               onMaximize={toggleMax}
               onFrameKey={onFrameKey}
               maximized={maximized}
+              contract={contractChip}
+              offline={!state.connected}
               draftKey={state.screen?.id === active.id && state.threadId ? screenDraftKey(state.threadId, active.file) : undefined}
               onAccept={state.screen ? () => void acceptScreen() : undefined}
               inbox={
@@ -899,6 +913,7 @@ function AppBody({ connect }: { connect: boolean }) {
               onFrameKey={onFrameKey}
               maximized={maximized}
               screen={previewed}
+              contract={contractChip}
               disabled
               onSend={() => {}}
               onEvent={() => {}}
@@ -909,8 +924,23 @@ function AppBody({ connect }: { connect: boolean }) {
           )}
           {!active && !previewed && !liveOpen && !showSurfaces && (
             <div className="pane">
+              {!phone && (
+                <div className="pane-h pane-toolbar">
+                  <span className="pane-title">No screen yet</span>
+                  <span className="row pane-actions tools">
+                    {!state.stopped && (
+                      <button className="mode-off" title="Your running app, to use and leave notes on" onClick={() => setLiveOpen(true)}>
+                        ● Live
+                        <Kbd hotkey={LIVE_KEY} />
+                      </button>
+                    )}
+                  </span>
+                  {contractChip}
+                </div>
+              )}
               <div className="pane-empty">
                 {state.stopped ? "This session has stopped." : "Screens Claude shows appear here."}
+                {!state.stopped && state.screens.length === 0 && <span className="first-visit">Pick, comment or draw on them, then Send. Claude builds from what you send.</span>}
                 {state.stopped && state.resumable && (
                   <div className="resume-actions">
                     <button className="btn-blue" onClick={() => send({ type: "resume-session" })}>

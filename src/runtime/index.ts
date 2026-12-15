@@ -58,6 +58,66 @@ export type Runtime = {
   apply: (s: unknown, opts?: { from?: string; carried?: boolean }) => void;
 };
 
+/**
+ * Pinch and pan for a zoomed stage: Ctrl+wheel (a trackpad pinch) asks the pane for a zoom step, and Space held
+ * with a drag asks it to scroll. The frame itself never zooms or scrolls for either.
+ */
+function installPanZoom(doc: Document, win: Window, post: Post): void {
+  let last = 0;
+  doc.addEventListener(
+    "wheel",
+    (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - last < 120 || e.deltaY === 0) return;
+      last = now;
+      post({ vc: "screen", type: "zoom", dir: e.deltaY < 0 ? 1 : -1 });
+    },
+    { passive: false },
+  );
+  let space = false;
+  let from: { x: number; y: number } | null = null;
+  // Space belongs to a focused control (a button, a checkbox, a field); only a bare page pans.
+  const typing = (t: EventTarget | null) => {
+    const el = t as HTMLElement | null;
+    return Boolean(el?.matches) && (el!.isContentEditable || el!.matches("input, textarea, select, button, a, summary, [tabindex], [role=button]"));
+  };
+  doc.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || typing(e.target)) return;
+    space = true;
+    e.preventDefault();
+  });
+  doc.addEventListener("keyup", (e) => {
+    if (e.code !== "Space") return;
+    space = false;
+    from = null;
+  });
+  win.addEventListener("blur", () => {
+    space = false;
+    from = null;
+  });
+  doc.addEventListener(
+    "mousedown",
+    (e) => {
+      if (!space) return;
+      e.preventDefault();
+      e.stopPropagation();
+      from = { x: e.screenX, y: e.screenY };
+    },
+    true,
+  );
+  doc.addEventListener("mousemove", (e) => {
+    if (!from) return;
+    if (e.buttons === 0) return void (from = null);
+    const dx = from.x - e.screenX;
+    const dy = from.y - e.screenY;
+    from = { x: e.screenX, y: e.screenY };
+    if (dx || dy) post({ vc: "screen", type: "pan", dx, dy });
+  });
+  doc.addEventListener("mouseup", () => void (from = null));
+}
+
 export function install(doc: Document, post: Post): Runtime {
   const win = doc.defaultView!;
   const root = doc.getElementById("vc-screen") ?? doc.body;
@@ -308,6 +368,9 @@ export function install(doc: Document, post: Post): Runtime {
   report();
   postEditMode();
   post({ vc: "screen", type: "accept", available: acceptable() });
+  const heading = root.querySelector("h1, h2")?.textContent?.replace(/\s+/g, " ").trim();
+  if (heading) post({ vc: "screen", type: "title", title: heading.slice(0, 120) });
+  installPanZoom(doc, win, post);
   const asked = askedLayout(root);
   if (asked) post({ vc: "screen", type: "layout", layout: asked });
   return { state, setCommentMode, commentMode: () => commenting, setDrawMode, drawMode: () => draw.active(), setEditMode, editMode: () => edits.active(), handle, apply };

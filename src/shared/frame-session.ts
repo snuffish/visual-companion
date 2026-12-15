@@ -42,6 +42,8 @@ export type FrameSnapshot = {
   acceptable: boolean;
   /** The earlier version whose picks were put back, for the header. */
   carriedFrom: string | null;
+  /** The screen's first h1 or h2 text; null until it reports one. */
+  title: string | null;
   /** The footer's note, kept with the draft. */
   note: string;
   /** The picks as the frame last reported them. */
@@ -72,6 +74,7 @@ const INITIAL: FrameSnapshot = {
   editable: false,
   acceptable: false,
   carriedFrom: null,
+  title: null,
   note: "",
   state: EMPTY_STATE,
 };
@@ -191,6 +194,9 @@ export class FrameSession {
         return true;
       case "accept":
         this.set({ acceptable: m.available === true });
+        return true;
+      case "title":
+        this.set({ title: typeof m.title === "string" && m.title.trim() ? m.title.trim().slice(0, 120) : null });
         return true;
       default:
         return false;

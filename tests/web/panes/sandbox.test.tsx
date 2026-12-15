@@ -347,7 +347,6 @@ describe("web components per Build contract", () => {
     const key = (name: string) => (screen.queryByRole("button", { name }) ?? screen.getByRole("radio", { name })).querySelector(".kbd")?.textContent;
     expect(key("✎ Comment")).toBe("C");
     expect(key("▭ Draw")).toBe("D");
-    expect(key("⤢ Maximize")).toBe("F");
     expect(key("Previous topic")).toMatch(/←/);
     expect(key("Next topic")).toMatch(/→/);
     expect(key("Send to Claude")).toMatch(/↵|Enter/);
