@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runWhy } from "../../../src/server/cli/decisions.js";
@@ -103,6 +103,16 @@ describe("server/why.ts", () => {
     await expect(runWhy(root, "7")).rejects.toThrow(/no decision record 0007/);
     await expect(runWhy(join(root, "src"), "../../x.ts")).rejects.toThrow(/not inside the repository/);
     expect((await runWhy(join(root, "src"), "toolbar.tsx:2")).records[0]!.match).toBe("line");
+  });
+
+  it("vc why: a repo reached through a symlink resolves paths against git's real root", async () => {
+    const { root } = repo();
+    const link = join(tempDir(), "link");
+    symlinkSync(root, link);
+    expect((await runWhy(join(link, "src"), "toolbar.tsx:2")).records[0]!.match).toBe("line");
+    expect(repoPath(root, link, join(link, "src", "toolbar.tsx"))).toBe("src/toolbar.tsx");
+    expect(repoPath(root, link, "src/not-yet.ts")).toBe("src/not-yet.ts");
+    expect(repoPath(root, link, "../x.ts")).toBeNull();
   });
 
   it("mcp__vc__why is read-only and allowed without a card from vc's own server", async () => {
