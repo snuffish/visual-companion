@@ -25,7 +25,8 @@ export interface AppDialogProps {
 /**
  * The app's modal dialog on ui-sdk's Dialog: focus trap, Escape, outside press and focus return come
  * from the library. The hotkey scope wraps it, so the page's shortcuts pause while it is open.
- * It is controlled: the owner decides when it is open.
+ * It is controlled: the owner decides when it is open. It renders in place, not in a portal, so a parent's
+ * descendant selectors (`.msg-images img`) reach its content: scope them to the parent's own children.
  */
 export function AppDialog({ scope, label, open, onOpenChange, onClosed, dismissible = true, className, children }: AppDialogProps) {
   return (

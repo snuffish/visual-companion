@@ -11,6 +11,7 @@ import {
 } from "@ui-sdk/react/trigger-menu";
 import type { SlashCommandInfo } from "../../shared/protocol";
 import { insideOpenFence } from "./fences";
+import { ImageView } from "./ImageView";
 import { dataUrl, imageFiles, type Attachment } from "./images";
 
 const MENU_MAX = 8;
@@ -179,8 +180,8 @@ export function Composer(props: {
         <div className="attachments">
           {attachments.map((a, i) => (
             <span key={a.id} className="thumb">
-              <img src={dataUrl(a)} alt={`Pasted image ${i + 1}`} />
-              <button aria-label={`Remove image ${i + 1}`} onClick={() => props.onRemoveAttachment?.(a.id)}>
+              <ImageView src={dataUrl(a)} alt={`Pasted image ${i + 1}`} />
+              <button className="thumb-remove" aria-label={`Remove image ${i + 1}`} onClick={() => props.onRemoveAttachment?.(a.id)}>
                 ×
               </button>
             </span>

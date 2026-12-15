@@ -50,6 +50,9 @@
 /* Comfortable density on touch screens: a 5px unit, 24/36px controls, a 48px bar. Type sizes stay. */
 :root[data-pointer="coarse"] { --density: 1.25; --control-sm: 24px; --control-md: 36px; --bar-h: 48px; }
 @media (max-width: 767px) { :root { --bar-h: 48px; } }
+/* Full-window overlays start below the top bar where one shows (the phone, a handed-over session); the desktop shell has none. */
+:root { --top-h: 0px; }
+:root:has(.app > .bar) { --top-h: var(--bar-h); }
 /* The stage's roles: the pane, and the popovers that open over it. */
 :is(.pane, .question-pop, .inbox-pop, .tokens-pop, .tokens-panel, .fan-pop, .finder-pop, .sf-body, .record-mockup, .stage-scope) {
   --surface: var(--neutral-100); --surface-raised: var(--neutral-50); --surface-high: var(--neutral-200);
@@ -224,10 +227,18 @@ body.resizing iframe { pointer-events: none; }
 /* Pasted images and quotes */
 .attachments { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-bottom: var(--space-1); }
 .thumb { position: relative; width: 56px; height: 56px; border-radius: var(--radius-1); overflow: hidden; border: var(--rule) solid var(--line); background: var(--surface-raised); }
-.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.thumb button { position: absolute; top: var(--space-half); right: var(--space-half); width: 18px; height: 18px; line-height: 16px; padding: 0; border-radius: var(--radius-full); border: none; background: var(--surface); color: var(--fg); font-size: var(--text-base); }
+.thumb .img-view > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .img-view { width: 100%; height: 100%; }
+.thumb .thumb-remove { position: absolute; top: var(--space-half); right: var(--space-half); width: 18px; height: 18px; line-height: 16px; padding: 0; border-radius: var(--radius-full); border: none; background: var(--surface); color: var(--fg); font-size: var(--text-base); }
 .msg-images { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-bottom: var(--space-1); }
-.msg-images img { max-width: 160px; max-height: 120px; border-radius: var(--radius-0); display: block; }
+.msg-images .img-view > img { max-width: 160px; max-height: 120px; border-radius: var(--radius-0); display: block; }
+/* An image thumbnail is a button that opens the image at full size in a dialog. */
+.img-view { display: block; padding: 0; border: 0; border-radius: inherit; background: none; cursor: zoom-in; }
+.img-view:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
+.dialog.image-viewer { width: fit-content; max-width: calc(100vw - 2 * var(--space-8)); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.image-viewer-bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: var(--rule) solid var(--line); }
+.image-viewer-name { margin-right: auto; font-size: var(--text-sm); color: var(--fg-2); }
+.image-viewer-img { display: block; max-width: calc(100vw - 2 * var(--space-8)); max-height: calc(100dvh - 4 * var(--space-8)); object-fit: contain; margin: 0 auto; }
 .quote-btn { position: fixed; z-index: 30; transform: translateX(-50%); background: var(--primary); color: var(--on-primary); border: none; border-radius: var(--radius-1); padding: 0 var(--space-3); height: var(--control-md); font-size: var(--text-sm); font-weight: 600; }
 .quote-btn:hover { background: var(--primary-hover); }
 
@@ -411,7 +422,7 @@ button.frame-no { color: var(--fg); text-decoration: underline dotted; text-unde
 .finder-empty { color: var(--fg-2); font-size: var(--text-sm); padding: var(--space-1); }
 .finder-empty:not([data-empty]) { display: none; }
 /* The phone's finder: a panel over the pane under the bar, in place of the popover. */
-.dialog.finder-panel { inset: var(--bar-h) 0 0 0; z-index: 51; width: 100vw; max-width: none; height: calc(100dvh - var(--bar-h)); max-height: none; margin: 0; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); border: 0; border-top: var(--rule) solid var(--line-pop); border-radius: 0; background: var(--surface-raised); color: var(--fg); overflow: hidden; text-align: left; }
+.dialog.finder-panel { inset: var(--top-h) 0 0 0; z-index: 51; width: 100vw; max-width: none; height: calc(100dvh - var(--top-h)); max-height: none; margin: 0; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); border: 0; border-top: var(--rule) solid var(--line-pop); border-radius: 0; background: var(--surface-raised); color: var(--fg); overflow: hidden; text-align: left; }
 .finder-panel-h { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .finder-panel-h > h2 { margin: 0; font: 600 var(--text-md)/var(--leading-md) var(--font-ui); }
 .finder-close { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; background: transparent; border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); color: var(--fg); }
@@ -475,7 +486,7 @@ button.frame-no { color: var(--fg); text-decoration: underline dotted; text-unde
 .q-answer:disabled { background: var(--primary-disabled); color: var(--on-primary-disabled); }
 
 /* Back to CLI */
-.shade { position: fixed; inset: var(--bar-h) 0 0 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.shade { position: fixed; inset: var(--top-h) 0 0 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .dialog { width: 440px; max-width: calc(100% - 32px); background: var(--surface-raised); border: var(--rule) solid var(--line-control); border-radius: var(--radius-0); padding: var(--space-4); color: var(--fg); }
 .dialog h4 { margin: 0 0 var(--space-2); font-size: var(--text-md); line-height: var(--leading-md); }
 .dialog ul { margin: 0 0 var(--space-3); padding-left: var(--space-4); font-size: var(--text-sm); color: var(--fg-2); }
@@ -483,7 +494,7 @@ button.frame-no { color: var(--fg); text-decoration: underline dotted; text-unde
 
 /* Connecting overlay: the Back to CLI dialog's shade and card over the body while Claude Code starts.
    Under .shade (50), so Back to CLI's dialog opens over it. App makes .body inert beneath it. */
-.connecting { position: fixed; inset: var(--bar-h) 0 0 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 45; }
+.connecting { position: fixed; inset: var(--top-h) 0 0 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 45; }
 .connecting-card { width: 400px; max-width: calc(100% - 24px); background: var(--surface-raised); border: var(--rule) solid var(--line-control); border-radius: var(--radius-0); padding: var(--space-4); color: var(--fg); text-align: left; }
 .connecting-brand { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding-bottom: var(--space-3); margin-bottom: var(--space-3); border-bottom: var(--rule) solid var(--line); }
 .connecting-title { font-size: var(--text-xl); line-height: var(--leading-xl); letter-spacing: -0.01em; font-weight: 700; color: var(--fg); }
@@ -546,7 +557,7 @@ button .kbd, [role="radio"] .kbd { margin: 0; color: var(--fg-3); border-color: 
 .shortcuts-help { min-height: 16px; margin: var(--space-3) 0; font-size: var(--text-sm); color: var(--fg-3); }
 
 /* History panel */
-.history { position: fixed; inset: var(--bar-h) 0 0 0; z-index: 45; display: flex; background: var(--surface); color: var(--fg); }
+.history { position: fixed; inset: var(--top-h) 0 0 0; z-index: 45; display: flex; background: var(--surface); color: var(--fg); }
 .history-list { width: 340px; flex-shrink: 0; border-right: var(--rule) solid var(--line); overflow: hidden; display: flex; flex-direction: column; }
 .history-top { flex-shrink: 0; }
 .history-head { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-3) var(--space-3) var(--space-1); }
@@ -777,7 +788,7 @@ button .kbd, [role="radio"] .kbd { margin: 0; color: var(--fg-3); border-color: 
 .pane.surfaces .sf-tabs [data-slot="tabs-tab"].mode-on { font-weight: 600; }
 
 /* Lane C: History on ui-sdk (dialog, tabs, session tree, segmented control). */
-.dialog.history-dialog { inset: var(--bar-h) 0 0 0; z-index: 51; width: 100vw; max-width: none; height: calc(100vh - var(--bar-h)); max-height: none; margin: 0; padding: 0; border: none; border-radius: 0; background: var(--surface); overflow: hidden; }
+.dialog.history-dialog { inset: var(--top-h) 0 0 0; z-index: 51; width: 100vw; max-width: none; height: calc(100vh - var(--top-h)); max-height: none; margin: 0; padding: 0; border: none; border-radius: 0; background: var(--surface); overflow: hidden; }
 .dialog.history-dialog .history { position: static; inset: auto; z-index: auto; width: 100%; height: 100%; display: grid; grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .history-panel, .history-body { display: contents; }
 .history-tabs { grid-column: 1; grid-row: 1; border-right: var(--rule) solid var(--line); }
@@ -814,7 +825,7 @@ button .kbd, [role="radio"] .kbd { margin: 0; color: var(--fg-3); border-color: 
 .phone-bar .bar-usage { height: auto; padding: 0; border: 0; background: transparent; font: var(--text-xs)/1 var(--font-mono); color: var(--fg-2); }
 .bar-more { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; background: transparent; border: var(--rule) solid var(--line-control); border-radius: var(--radius-1); color: var(--fg); font-size: var(--text-lg); line-height: 1; }
 .bar-more:hover, .bar-more[data-open] { background: var(--surface-raised); }
-.bar-more-scrim { position: fixed; inset: var(--bar-h) 0 0 0; z-index: 40; background: var(--scrim); }
+.bar-more-scrim { position: fixed; inset: var(--top-h) 0 0 0; z-index: 40; background: var(--scrim); }
 .bar-more-menu { width: 250px; min-width: 0; padding: 0; background: var(--surface-raised); color: var(--fg); border: var(--rule) solid var(--line-pop); border-radius: var(--radius-0); box-shadow: none; }
 .bar-more-menu .bar-more-info { display: block; margin: 0; padding: 0; }
 .bar-more-menu .bar-more-row { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; margin: 0; padding: 0 var(--space-3); border-bottom: var(--rule) solid var(--line); border-radius: 0; background: transparent; color: var(--fg); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-transform: none; letter-spacing: 0; }

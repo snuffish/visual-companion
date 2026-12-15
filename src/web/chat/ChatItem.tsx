@@ -6,6 +6,7 @@ import { OverlayScope } from "../chrome/Hotkeys";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { CodeBlock, CodePreview } from "./CodeBlock";
 import { splitFences } from "./fences";
+import { ImageView } from "./ImageView";
 import { dataUrl } from "./images";
 import { Thinking, toolStatus } from "./Progress";
 import { AGENT_TOOLS } from "./Subagents";
@@ -154,7 +155,7 @@ export function ChatItem({
         {images.length > 0 && (
           <div className="msg-images">
             {images.map((img, i) => (
-              <img key={i} src={dataUrl(img)} alt={`Image ${i + 1}`} />
+              <ImageView key={i} src={dataUrl(img)} alt={`Image ${i + 1}`} />
             ))}
           </div>
         )}

@@ -47,6 +47,9 @@ describe.skipIf(!canRun)("end to end: chrome popovers, toasts and the divider", 
     await more.click();
     await expect.poll(() => menu.count()).toBe(1);
     expect(await page.locator(".bar-more-scrim").count()).toBe(1);
+    // The phone has a top bar: the scrim starts under it, not over it.
+    const bar = (await page.locator(".app > .bar").boundingBox())!;
+    expect((await page.locator(".bar-more-scrim").boundingBox())!.y).toBe(bar.y + bar.height);
     await page.keyboard.press("Escape");
     await expect.poll(() => menu.count()).toBe(0);
     expect(await page.locator(".bar-more-scrim").count()).toBe(0);

@@ -56,7 +56,7 @@ Agreed in Visual Companion on 2026-12-11 (desktop and phone mockups and build co
   - `--space-1` 4, `-2` 8, `-3` 12, `-4` 16, `-6` 24, `-8` 32, `-12` 48, `-16` 64.
   - `--space-half` (2px) is for key hints and chips only.
   - `--space-3` is the packed workhorse: inset of the bar, rail, popovers and messages. `--space-4` insets the pane, stage and dialogs.
-- **Controls:** `--control-sm` 20px (step arrows, toggles), `--control-md` 28px (buttons, inputs), `--bar-h` 40px.
+- **Controls:** `--control-sm` 20px (step arrows, toggles), `--control-md` 28px (buttons, inputs), `--bar-h` 40px. Full-window overlays (History, Subagents, the finder, scrims) start at `--top-h`: `--bar-h` where a top bar renders (the phone, a handed-over session), 0 in the desktop shell.
 - **Fixed widths:** `--strip-frame-w` 112px (a frame in the screen strip, the version fan and the sheet; also the sheet's label column), `--finder-w` 380px (the Go to finder popover).
 - **Radii:**
   - `--radius-0` for frames, panes, messages, popovers and dialogs.

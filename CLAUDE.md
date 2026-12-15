@@ -2,6 +2,7 @@
 
 - Typecheck with `npm run typecheck`, which covers both the server and web configs.
 - Run `npm run build` before `npm run test:e2e`.
+- `tests/e2e` typechecks without the DOM lib: pass `page.evaluate` a string script, not a function that names `document`.
 - Regenerate `docs/images` with `npm run docs:screenshots`.
 - Run `npm run build` once before `vc --dev`; server changes still need a vc restart.
 - Before changing how `src/web` looks (colours, type, spacing, a new element in a bar or pane), read `DESIGN.md`: role tokens only, no new sizes or radii, the phone and touch rules.
