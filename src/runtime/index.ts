@@ -59,8 +59,10 @@ export type Runtime = {
 };
 
 /**
- * Pinch and pan for a zoomed stage: Ctrl+wheel (a trackpad pinch) asks the pane for a zoom step, and Space held
- * with a drag asks it to scroll. The frame itself never zooms or scrolls for either.
+ * Pinch and pan: Ctrl+wheel (a trackpad pinch) asks the pane for a zoom step; the frame itself never zooms. Space
+ * held with a drag scrolls the frame's own page first, since at the pane's fit width the frame keeps the stage's
+ * size and its overflow scrolls inside it, and asks the pane to scroll the stage by what is left (a fixed width
+ * that zoom makes larger than the stage).
  */
 function installPanZoom(doc: Document, win: Window, post: Post): void {
   let last = 0;
@@ -77,7 +79,10 @@ function installPanZoom(doc: Document, win: Window, post: Post): void {
     { passive: false },
   );
   let space = false;
-  let from: { x: number; y: number } | null = null;
+  /** Screen coordinates are the pane's pixels, client coordinates the frame's: they differ by the pane's zoom. */
+  let from: { x: number; y: number; cx: number; cy: number } | null = null;
+  /** The part of a stage move (screen pixels) the frame's own scroll did not take. */
+  const rest = (screen: number, want: number, got: number) => (want ? Math.round(screen * (1 - got / want)) : screen);
   // Space belongs to a focused control (a button, a checkbox, a field); only a bare page pans.
   const typing = (t: EventTarget | null) => {
     const el = t as HTMLElement | null;
@@ -103,16 +108,21 @@ function installPanZoom(doc: Document, win: Window, post: Post): void {
       if (!space) return;
       e.preventDefault();
       e.stopPropagation();
-      from = { x: e.screenX, y: e.screenY };
+      from = { x: e.screenX, y: e.screenY, cx: e.clientX, cy: e.clientY };
     },
     true,
   );
   doc.addEventListener("mousemove", (e) => {
     if (!from) return;
     if (e.buttons === 0) return void (from = null);
-    const dx = from.x - e.screenX;
-    const dy = from.y - e.screenY;
-    from = { x: e.screenX, y: e.screenY };
+    const cx = from.cx - e.clientX;
+    const cy = from.cy - e.clientY;
+    const x0 = win.scrollX;
+    const y0 = win.scrollY;
+    if (cx || cy) win.scrollBy(cx, cy);
+    const dx = rest(from.x - e.screenX, cx, win.scrollX - x0);
+    const dy = rest(from.y - e.screenY, cy, win.scrollY - y0);
+    from = { x: e.screenX, y: e.screenY, cx: e.clientX, cy: e.clientY };
     if (dx || dy) post({ vc: "screen", type: "pan", dx, dy });
   });
   doc.addEventListener("mouseup", () => void (from = null));

@@ -45,6 +45,54 @@ describe("the frame's title, pinch and pan", () => {
     expect(posted.some((m) => m.type === "pan")).toBe(false);
   });
 
+  describe("Space+drag scrolls the frame's own page before the stage", () => {
+    let scroll: { x: number; y: number };
+    let max: { x: number; y: number };
+    // A document of its own: earlier tests' listeners stay on the shared one.
+    let doc: Document;
+    beforeEach(() => {
+      scroll = { x: 0, y: 0 };
+      const f = document.createElement("iframe");
+      document.body.append(f);
+      doc = f.contentDocument!;
+      doc.body.innerHTML = '<main id="vc-screen"><h1>Wide</h1></main>';
+      const win = f.contentWindow!;
+      Object.defineProperty(win, "scrollX", { configurable: true, get: () => scroll.x });
+      Object.defineProperty(win, "scrollY", { configurable: true, get: () => scroll.y });
+      win.scrollBy = ((x: number, y: number) => {
+        scroll = { x: Math.min(max.x, Math.max(0, scroll.x + x)), y: Math.min(max.y, Math.max(0, scroll.y + y)) };
+      }) as typeof win.scrollBy;
+    });
+    const drag = (to: { screenX: number; screenY: number; clientX: number; clientY: number }) => {
+      install(doc, (m) => posted.push(m));
+      const win = doc.defaultView!;
+      doc.dispatchEvent(new win.KeyboardEvent("keydown", { code: "Space", key: " ", cancelable: true }));
+      doc.dispatchEvent(new win.MouseEvent("mousedown", { screenX: 100, screenY: 100, clientX: 50, clientY: 50, cancelable: true }));
+      doc.dispatchEvent(new win.MouseEvent("mousemove", { ...to, buttons: 1 }));
+    };
+
+    it("moves the frame's page by the drag in frame pixels and asks nothing of the stage while the page can scroll", () => {
+      max = { x: 1000, y: 1000 };
+      // The pane zooms the frame 2×: 40 screen pixels left is 20 frame pixels.
+      drag({ screenX: 60, screenY: 100, clientX: 30, clientY: 50 });
+      expect(scroll).toEqual({ x: 20, y: 0 });
+      expect(posted.some((m) => m.type === "pan")).toBe(false);
+    });
+
+    it("hands the whole move to the stage when the frame's page cannot scroll", () => {
+      max = { x: 0, y: 0 };
+      drag({ screenX: 60, screenY: 100, clientX: 30, clientY: 50 });
+      expect(posted).toContainEqual({ vc: "screen", type: "pan", dx: 40, dy: 0 });
+    });
+
+    it("hands the stage what is left when the frame's page reaches its edge", () => {
+      max = { x: 10, y: 0 };
+      drag({ screenX: 60, screenY: 100, clientX: 30, clientY: 50 });
+      expect(scroll.x).toBe(10);
+      expect(posted).toContainEqual({ vc: "screen", type: "pan", dx: 20, dy: 0 });
+    });
+  });
+
   it("Space on a focused control is left to the control", () => {
     document.body.insertAdjacentHTML("beforeend", "<button id=b>go</button>");
     install(document, (m) => posted.push(m));

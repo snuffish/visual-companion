@@ -151,7 +151,7 @@ const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 /** The screen pane: header, cross-origin frame, footer summary and Send (pick A layout, pick B comments). */
 export const ScreenPane = forwardRef<ScreenPaneHandle, Props>(function ScreenPane({ screen, sent, disabled, onSend, onEvent, onSelection, nav, preview, hidden, draftKey, onCompare, onLive, onSurfaces, onMaximize, maximized, onFrameKey, inbox, onAccept, contract, offline }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
-  /** The scrolling stage: a zoomed frame is bigger than it, and Space+drag in the frame pans it. */
+  /** The scrolling stage: a zoomed fixed-width frame is bigger than it, and Space+drag in the frame pans it once the frame's own page has scrolled as far as it goes. */
   const stage = useRef<HTMLDivElement>(null);
   /** Below 1236px the inspector is a chip until it is opened (a container query hides the rest). */
   const [inspectorOpen, setInspectorOpen] = useState(false);
